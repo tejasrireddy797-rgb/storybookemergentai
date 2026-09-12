@@ -69,9 +69,13 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
 - Shared BookReader component (Viewer + Gift). Counter now labels 'Cover' / 'Page N of M' / 'Your prayer' /
   'Closing blessing' (fixes "more pages than requested" confusion); prompt forces EXACTLY N pages.
 - Landing hero shows a real generated sample ("Photo → Page") from /public/samples.
-- OpenAI BYOK path implemented (story_service: gpt-5.4 text, gpt-image-1.5 images.edit with refs) behind
-  AI_PROVIDER env (currently "emergent"); user's OpenAI account has NO credits (429 insufficient_quota) → keep
-  Universal Key until user adds OpenAI credits, then set AI_PROVIDER=openai and restart backend. OpenAI path UNTESTED.
+- OpenAI BYOK path implemented (story_service: text + gpt-image-1.5 images.edit with refs) behind AI_PROVIDER env.
+### 2026-06-12 (iteration 5)
+- **Switched to OpenAI (user's own key)**: AI_PROVIDER=openai, OPENAI_TEXT_MODEL=gpt-5.6-luna,
+  OPENAI_IMAGE_MODEL=gpt-image-1.5 in backend/.env. Verified with a real 5-page generation with a reference
+  photo (book 6aa5dd830c56fbae17bec2f1 "Anna's Garden of Grace") — no fallback triggered. Likeness quality is
+  clearly better than Gemini. Universal Key (Claude+Gemini) remains as automatic fallback on OpenAI errors.
+- Homepage hero sample replaced with the OpenAI-generated page.
 - Testing agent iteration_4: 11/11 backend, all frontend flows pass (incl. one real generation with a photo).
 
 ## Known issues / blockers
@@ -83,7 +87,6 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
 
 ## Backlog
 ### P1
-- Switch to OpenAI (AI_PROVIDER=openai) once user adds credits; test images.edit likeness quality.
 - Fill COMPANY info (legal name, URL, emails) in frontend/src/lib/legal.js at final stage.
 - Re-run generation + moderation tests after key top-up; verify full Stripe payment → download.
 - Provision claimable Stripe sandbox + catalog when proxy recovers.

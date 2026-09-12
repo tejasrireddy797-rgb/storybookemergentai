@@ -13,7 +13,7 @@ from models import CreateStoryInput
 API_KEY = os.environ.get("EMERGENT_LLM_KEY")
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
-OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.4")
+OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.6-luna")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1.5")
 
 
