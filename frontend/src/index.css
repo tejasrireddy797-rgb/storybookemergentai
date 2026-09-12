@@ -1,0 +1,80 @@
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Figtree:wght@400;500;600;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 40 40% 98%;
+        --foreground: 30 8% 16%;
+        --card: 0 0% 100%;
+        --card-foreground: 30 8% 16%;
+        --popover: 0 0% 100%;
+        --popover-foreground: 30 8% 16%;
+        --primary: 36 20% 49%;
+        --primary-foreground: 40 40% 98%;
+        --secondary: 96 12% 49%;
+        --secondary-foreground: 40 40% 98%;
+        --muted: 40 20% 94%;
+        --muted-foreground: 30 6% 40%;
+        --accent: 40 30% 90%;
+        --accent-foreground: 30 8% 16%;
+        --destructive: 0 72% 46%;
+        --destructive-foreground: 40 40% 98%;
+        --border: 34 18% 86%;
+        --input: 34 18% 86%;
+        --ring: 36 20% 49%;
+        --radius: 0.5rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    body {
+        margin: 0;
+        background-color: #fdfbf7;
+        color: #2d2a26;
+        font-family: "Figtree", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+    ::selection {
+        background: #d4b872;
+        color: #2d2a26;
+    }
+}
+
+.font-serif {
+    font-family: "Cormorant Garamond", Georgia, serif;
+}
+
+/* Subtle paper grain overlay */
+.grain::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.glass-nav {
+    background: rgba(253, 251, 247, 0.72);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(92, 77, 60, 0.1);
+}
+
+.soft-shadow {
+    box-shadow: 0 8px 32px rgba(92, 77, 60, 0.1);
+}
+
+.book-page {
+    background:
+        radial-gradient(circle at 0% 50%, rgba(92, 77, 60, 0.06), transparent 6%),
+        #fffdf9;
+}
