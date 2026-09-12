@@ -5,13 +5,25 @@ import json
 import os
 import uuid
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.llm.chat import ImageContent, LlmChat, UserMessage
 from PIL import Image
 
 from models import CreateStoryInput
 
 API_KEY = os.environ.get("EMERGENT_LLM_KEY")
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.4")
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1.5")
+
+
+def use_openai() -> bool:
+    return os.environ.get("AI_PROVIDER", "emergent").lower() == "openai" and bool(OPENAI_KEY)
+
+
+def _openai_client():
+    from openai import AsyncOpenAI
+    return AsyncOpenAI(api_key=OPENAI_KEY, timeout=180.0, max_retries=1)
 
 
 def _compress(mime: str, b64: str) -> str:
@@ -70,7 +82,8 @@ Christian tradition: {data.tradition}
 Christian values / themes to celebrate: {values}
 Tone: {data.tone}
 Extra personal details: {data.details or "none"}
-Number of story pages: {data.page_count}
+People shown in the customer's reference photos: {data.photo_notes or "none provided"}
+Number of story pages: EXACTLY {data.page_count} — the "pages" array MUST contain exactly {data.page_count} items, no more and no fewer (the cover, dedication, and closing blessing are separate and do not count as pages).
 Bible verse rule: {verse_block}
 Custom prayer rule: {prayer_block}
 
@@ -96,15 +109,8 @@ Rules:
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
 
 
-async def _generate_story_json(data: CreateStoryInput) -> dict:
-    chat = LlmChat(
-        api_key=API_KEY,
-        session_id=f"story-{uuid.uuid4()}",
-        system_message=CONTENT_POLICY,
-    ).with_model("anthropic", "claude-sonnet-4-6")
-
-    reply = await chat.send_message(UserMessage(text=_build_prompt(data)))
-    text = reply.strip()
+def _parse_json(text: str) -> dict:
+    text = text.strip()
     if text.startswith("```"):
         text = text.split("```", 2)[1]
         if text.startswith("json"):
@@ -119,12 +125,67 @@ async def _generate_story_json(data: CreateStoryInput) -> dict:
         raise
 
 
-async def _generate_image(prompt: str, art_style: str) -> str:
+async def _openai_story_json(data: CreateStoryInput) -> dict:
+    r = await _openai_client().chat.completions.create(
+        model=OPENAI_TEXT_MODEL,
+        messages=[{"role": "system", "content": CONTENT_POLICY}, {"role": "user", "content": _build_prompt(data)}],
+        response_format={"type": "json_object"},
+    )
+    return _parse_json(r.choices[0].message.content or "{}")
+
+
+async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
+    client = _openai_client()
+    async with IMAGE_CONCURRENCY:
+        if refs:
+            handles = []
+            for i, r in enumerate(refs):
+                h = io.BytesIO(base64.b64decode(r))
+                h.name = f"reference-{i + 1}.jpg"
+                handles.append(h)
+            res = await client.images.edit(model=OPENAI_IMAGE_MODEL, image=handles, prompt=full_prompt,
+                                           input_fidelity="high", quality="medium", size="1024x1024", output_format="jpeg", n=1)
+        else:
+            res = await client.images.generate(model=OPENAI_IMAGE_MODEL, prompt=full_prompt, quality="medium",
+                                               size="1024x1024", output_format="jpeg", n=1)
+    b64 = res.data[0].b64_json if res.data else ""
+    return _compress("image/jpeg", b64) if b64 else ""
+
+
+async def _generate_story_json(data: CreateStoryInput) -> dict:
+    if use_openai():
+        try:
+            return await _openai_story_json(data)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[story_gen] openai failed, falling back to universal key: {str(exc)[:120]}")
+    chat = LlmChat(
+        api_key=API_KEY,
+        session_id=f"story-{uuid.uuid4()}",
+        system_message=CONTENT_POLICY,
+    ).with_model("anthropic", "claude-sonnet-4-6")
+
+    reply = await chat.send_message(UserMessage(text=_build_prompt(data)))
+    return _parse_json(reply)
+
+
+async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = None, photo_notes: str = "") -> str:
     full_prompt = (
         f"{art_style} children's storybook illustration. {prompt}. "
         "Warm, wholesome, reverent Christian family art, soft natural lighting, "
         "gentle earthy palette. Absolutely no text, letters, or words in the image."
     )
+    if refs:
+        full_prompt += (
+            " The attached reference photos show the real people this story is about"
+            + (f" ({photo_notes.strip()})" if photo_notes.strip() else "")
+            + ". Keep their likeness recognizable (face shape, hair, skin tone, age) while rendering them in the illustration style. "
+            "Depict them modestly and respectfully."
+        )
+    if use_openai():
+        try:
+            return await _openai_image(full_prompt, refs)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[image_gen] openai failed, falling back to universal key: {str(exc)[:120]}")
     try:
         async with IMAGE_CONCURRENCY:
             chat = LlmChat(
@@ -135,7 +196,7 @@ async def _generate_image(prompt: str, art_style: str) -> str:
                 modalities=["image", "text"]
             )
             _, images = await chat.send_message_multimodal_response(
-                UserMessage(text=full_prompt)
+                UserMessage(text=full_prompt, file_contents=[ImageContent(r) for r in (refs or [])])
             )
         if images:
             img = images[0]
@@ -145,7 +206,7 @@ async def _generate_image(prompt: str, art_style: str) -> str:
     return ""
 
 
-async def generate_storybook(data: CreateStoryInput) -> dict:
+async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = None) -> dict:
     story = await _generate_story_json(data)
 
     if not story.get("allowed", True):
@@ -157,9 +218,9 @@ async def generate_storybook(data: CreateStoryInput) -> dict:
     pages = story.get("pages", [])[: data.page_count]
     art_style = data.art_style or "Soft Watercolor"
 
-    image_tasks = [_generate_image(story.get("cover_illustration_prompt", story.get("title", "")), art_style)]
+    image_tasks = [_generate_image(story.get("cover_illustration_prompt", story.get("title", "")), art_style, refs, data.photo_notes)]
     for p in pages:
-        image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style))
+        image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style, refs, data.photo_notes))
 
     images = await asyncio.gather(*image_tasks)
     cover_image = images[0]

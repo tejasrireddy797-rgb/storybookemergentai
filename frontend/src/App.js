@@ -18,6 +18,7 @@ import Download from "@/pages/Download";
 import About from "@/pages/About";
 import Contact from "@/pages/Contact";
 import Legal from "@/pages/Legal";
+import Gift from "@/pages/Gift";
 
 const guard = (el) => <ProtectedRoute>{el}</ProtectedRoute>;
 
@@ -41,6 +42,7 @@ function App() {
                         <Route path="/ai-disclosure" element={<Legal slug="ai-disclosure" />} />
                         <Route path="/cookie-policy" element={<Legal slug="cookie-policy" />} />
                         <Route path="/photo-policy" element={<Legal slug="photo-policy" />} />
+                        <Route path="/gift/:token" element={<Gift />} />
 
                         <Route path="/dashboard" element={guard(<Dashboard />)} />
                         <Route path="/create" element={guard(<Create />)} />

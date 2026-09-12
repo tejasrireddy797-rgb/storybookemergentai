@@ -76,16 +76,32 @@ export default function Landing() {
                                 className="w-full h-[460px] object-cover"
                             />
                         </div>
-                        <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-5 soft-shadow border border-black/5 max-w-[220px] -rotate-2">
+                        <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-5 soft-shadow border border-black/5 max-w-[220px] -rotate-2 hidden sm:block">
                             <Feather className="w-5 h-5 text-brand-gold mb-2" />
                             <p className="font-serif text-lg leading-snug">Where faith and memories become stories.</p>
                         </div>
+                        {/* Real generated sample */}
+                        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.6 }}
+                            className="absolute -bottom-10 -right-4 sm:-right-8 w-[250px] sm:w-[290px] bg-[#fffdf9] rounded-2xl soft-shadow border border-black/5 overflow-hidden rotate-2"
+                            data-testid="hero-sample">
+                            <div className="relative">
+                                <img src="/samples/sample-illustration.jpg" alt="A real storybook page illustrated from a family photo" className="w-full h-40 sm:h-48 object-cover" />
+                                <div className="absolute -bottom-5 left-4 flex items-center gap-1.5">
+                                    <img src="/samples/sample-photo.jpg" alt="The real photo this page was painted from" className="w-12 h-12 rounded-full object-cover border-2 border-white soft-shadow" />
+                                    <span className="bg-brand-gold text-brand-ink text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full">Photo → Page</span>
+                                </div>
+                            </div>
+                            <div className="px-4 pt-7 pb-4">
+                                <p className="text-[10px] tracking-[0.25em] uppercase text-brand-sage font-medium">Real generated page</p>
+                                <p className="mt-1 font-serif text-sm leading-relaxed text-brand-ink">Sarah lifted her eyes to the morning sky and whispered a quiet thank-you for another beautiful day…</p>
+                            </div>
+                        </motion.div>
                     </motion.div>
                 </div>
             </section>
 
             {/* Occasions */}
-            <section className="max-w-6xl mx-auto px-6 py-20 border-t border-black/5">
+            <section className="max-w-6xl mx-auto px-6 pt-24 pb-20 border-t border-black/5">
                 <div className="max-w-xl mb-12">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">For every occasion</p>
                     <h2 className="font-serif text-4xl font-medium tracking-tight">A story for the moments that matter</h2>

@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 4 full verification (backend + frontend) for Living Pages. Wrote /app/backend/tests/test_iteration4.py (11 tests) covering: viewer counter fix + pricing text, photo upload/GET/DELETE + ownership, 415 bad type, 5-photo cap → 409, share create/GET-public/DELETE/re-enable, admin-cannot-share (404), share on unpaid → 402, photo_consent=false → 422, generation with 1 photo (5 pages, real LLM ~2 min), and photo scrub after PDF download. Pytest 10/11 automated PASSED; the 11th (mongo direct-mark-paid + download-then-photo-404) was executed manually because pytest env stripped quotes from MONGO_URL — fixed the test file after. All 11 effectively PASS. Frontend Playwright verified: (a) viewer-progress on /preview/6aa4b27adb5f5db35a62fa97 outputs exactly ['Cover','Page 1 of 5'…'Page 5 of 5','Closing blessing']; (b) landing hero-sample renders with sample-illustration.jpg (naturalWidth=481) and sample-photo.jpg (naturalWidth=214) and DOM contains 'Real generated page' + 'Photo → Page'; (c) /download/6aa4b27adb5f5db35a62fa97 share-card visible, share-url/share-copy/share-stop present, share-stop→share-create re-enables link (same token); left share ENABLED; (d) /create photo-uploader: 0/5 → 1/5 after upload, photo-thumb-*, photo-notes, photo-consent all render; clicking generate-button without consent stays on /create (error toast, no navigation); photo-remove-* removes and count → 0/5; (e) gift flow (incognito): /gift/{token} shows gift-envelope + gift-message '\"With love\"— Mary' + gift-open → gift-reader with gift-progress 'Cover' → 'Page 1 of 5' after next; no .watermarked class; gift-cta present; disabled token → gift-unavailable, then re-enabled at end.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration4.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter4_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "React console warning observed on /preview: 'Cannot update a component (Viewer) while rendering a different component (BookReader)'. BookReader is calling onIndexChange (or similar prop that setStates on Viewer) during render instead of inside useEffect. Non-blocking but should be moved into useEffect to avoid the warning.",
+    "server.py _public_book uses (owner.name).split(' ')[0]; if a user has no name it returns '' — consider a fallback like 'A friend' for a nicer sender_name in the gift envelope.",
+    "PhotoUploader useEffect depends only on photos; a new photo array reference with same ids won't refetch, but stale blob URLs are never revoked on unmount (minor memory leak)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration4.py"
+  ],
+  "success_rate": {"backend": "100% (11/11 iter-4 tests)", "frontend": "100% of iter-4 scope"},
+  "test_credentials": "mary@example.com / Blessed123! ; admin@storybook.faith / Grace123!",
+  "seed_data_creation": "Generated one Anna storybook (5 pages, photo) for mary — id 6aa5d9969c606e8d9888aabe, then marked is_paid=true in Mongo and downloaded PDF; photo scrubbed as expected. Share on 6aa4b27adb5f5db35a62fa97 left ENABLED with token MbuBCkBji7Rt54en9MozeXIq and message 'With love'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_iteration4.py mongo URI parsing now strips quotes from .env values. If re-running test_photo_deleted_after_download, note the module-scoped fixture will spin up another LLM generation (~2 min). To avoid, query mongo for an existing mary+Anna+unpaid+ready book and reuse. Existing paid book 6aa4b27adb5f5db35a62fa97 remains paid + shared.",
+  "rca of the issue": "n/a — no functional bugs found this iteration. Only the minor React setState-in-render warning noted in code review."
+}

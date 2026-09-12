@@ -6,7 +6,7 @@ TIERS = {
         "amount": 799,
         "lookup_key": "lp_blessing_5",
         "tagline": "A short, heartfelt blessing.",
-        "features": ["5 illustrated story pages", "Personalized names & details", "Dedication & closing blessing", "PDF + image download"],
+        "features": ["5 illustrated story pages + cover & closing blessing", "Personalized names & details", "Dedication & closing blessing", "PDF + image download"],
     },
     "storybook_10": {
         "id": "storybook_10",
@@ -16,7 +16,7 @@ TIERS = {
         "lookup_key": "lp_storybook_10",
         "tagline": "Our most-loved keepsake.",
         "popular": True,
-        "features": ["10 illustrated story pages", "Personalized names & details", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
+        "features": ["10 illustrated story pages + cover & closing blessing", "Personalized names & details", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
     },
     "premium_15": {
         "id": "premium_15",
@@ -25,7 +25,7 @@ TIERS = {
         "amount": 2499,
         "lookup_key": "lp_premium_15",
         "tagline": "A fuller journey of faith.",
-        "features": ["15 illustrated story pages", "Richer, multi-chapter narrative", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
+        "features": ["15 illustrated story pages + cover & closing blessing", "Richer, multi-chapter narrative", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
     },
     "deluxe_20": {
         "id": "deluxe_20",
@@ -34,7 +34,7 @@ TIERS = {
         "amount": 3499,
         "lookup_key": "lp_deluxe_20",
         "tagline": "The complete heirloom edition.",
-        "features": ["20 illustrated story pages", "Epic, chapter-style narrative", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
+        "features": ["20 illustrated story pages + cover & closing blessing", "Epic, chapter-style narrative", "Your chosen Bible verse", "Dedication & closing blessing", "PDF + image download"],
     },
 }
 

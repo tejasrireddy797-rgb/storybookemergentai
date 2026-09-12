@@ -1,21 +1,27 @@
 import asyncio
+import base64
+import io
 import logging
 import os
 import re
+import secrets
+import uuid
 
 from bson import ObjectId
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Response, UploadFile
+from PIL import Image
 from starlette.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
 from database import client, db  # noqa: E402
-from models import ContactInput, CreateStoryInput, Storybook, utcnow_iso  # noqa: E402
+from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from pricing import PAGE_COUNTS, public_pricing, tier_for_pages  # noqa: E402
+from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
 from story_service import RefusalError, generate_storybook  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
@@ -24,6 +30,8 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="Faith Storybook API")
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
+MAX_PHOTOS = 5
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
 
 @api_router.get("/")
@@ -43,9 +51,101 @@ async def contact(body: ContactInput):
     return {"id": str(res.inserted_id), "ok": True}
 
 
-async def _run_generation(book_id: ObjectId, body: CreateStoryInput):
+# ---------- Photos ----------
+def _shrink_photo(data: bytes) -> bytes:
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    img.thumbnail((768, 768))
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=85, optimize=True)
+    return out.getvalue()
+
+
+@api_router.post("/photos", status_code=201)
+async def upload_photo(file: UploadFile = File(...), current=Depends(get_current_user)):
+    if (file.content_type or "") not in ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"):
+        raise HTTPException(status_code=415, detail="Please upload a JPG, PNG, or WEBP photo")
+    data = await file.read()
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Each photo must be 5 MB or smaller")
+    active = await db.photos.count_documents({"user_id": str(current["_id"]), "is_deleted": False, "storybook_id": None})
+    if active >= MAX_PHOTOS:
+        raise HTTPException(status_code=409, detail=f"You can attach up to {MAX_PHOTOS} photos per storybook")
     try:
-        generated = await generate_storybook(body)
+        small = await asyncio.to_thread(_shrink_photo, data)
+    except Exception:
+        raise HTTPException(status_code=415, detail="That file doesn't look like a valid photo")
+    path = f"{APP_NAME}/uploads/{current['_id']}/{uuid.uuid4()}.jpg"
+    try:
+        result = await asyncio.to_thread(put_object, path, small, "image/jpeg")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("photo upload failed")
+        raise HTTPException(status_code=502, detail=f"Photo storage unavailable: {str(exc)[:80]}")
+    photo = Photo(user_id=str(current["_id"]), storage_path=result["path"], original_filename=file.filename or "",
+                  size=result.get("size", len(small)))
+    res = await db.photos.insert_one(photo.to_mongo())
+    return {"id": str(res.inserted_id), "size": photo.size, "original_filename": photo.original_filename}
+
+
+async def _owned_photo(photo_id: str, current) -> dict:
+    try:
+        doc = await db.photos.find_one({"_id": ObjectId(photo_id), "is_deleted": False})
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid photo id")
+    if not doc or doc.get("user_id") != str(current["_id"]):
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return doc
+
+
+@api_router.get("/photos/{photo_id}")
+async def get_photo(photo_id: str, current=Depends(get_current_user)):
+    doc = await _owned_photo(photo_id, current)
+    data, ctype = await asyncio.to_thread(get_object, doc["storage_path"])
+    return Response(data, media_type=ctype or "image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+async def _delete_photos(photo_docs: list[dict]):
+    for doc in photo_docs:
+        await asyncio.to_thread(scrub_object, doc["storage_path"])
+        await db.photos.update_one({"_id": doc["_id"]}, {"$set": {"is_deleted": True, "deleted_at": utcnow_iso()}})
+
+
+@api_router.delete("/photos/{photo_id}")
+async def delete_photo(photo_id: str, current=Depends(get_current_user)):
+    doc = await _owned_photo(photo_id, current)
+    await _delete_photos([doc])
+    return {"ok": True}
+
+
+async def _delete_book_photos(book: dict):
+    if not book.get("photo_ids") or book.get("photos_deleted_at"):
+        return
+    ids = [ObjectId(p) for p in book["photo_ids"] if ObjectId.is_valid(p)]
+    docs = [d async for d in db.photos.find({"_id": {"$in": ids}, "is_deleted": False})]
+    await _delete_photos(docs)
+    await db.storybooks.update_one({"_id": book["_id"]}, {"$set": {"photos_deleted_at": utcnow_iso()}})
+
+
+async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
+    refs = []
+    for pid in photo_ids[:MAX_PHOTOS]:
+        if not ObjectId.is_valid(pid):
+            continue
+        doc = await db.photos.find_one({"_id": ObjectId(pid), "user_id": user_id, "is_deleted": False})
+        if not doc:
+            continue
+        try:
+            data, _ = await asyncio.to_thread(get_object, doc["storage_path"])
+            if data:
+                refs.append(base64.b64encode(data).decode())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("could not load reference photo %s: %s", pid, exc)
+    return refs
+
+
+async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: str):
+    try:
+        refs = await _load_refs(body.photo_ids, user_id) if body.photo_ids else []
+        generated = await generate_storybook(body, refs)
         await db.storybooks.update_one({"_id": book_id}, {"$set": {**generated, "status": "ready", "error": ""}})
     except RefusalError as exc:
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "refused", "error": exc.message}})
@@ -59,6 +159,8 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput):
 async def create_storybook(body: CreateStoryInput, current=Depends(get_current_user)):
     if body.page_count not in PAGE_COUNTS:
         raise HTTPException(status_code=422, detail=f"Page count must be one of {PAGE_COUNTS}")
+    if body.photo_ids and not body.photo_consent:
+        raise HTTPException(status_code=422, detail="Please confirm you have permission to use the photos")
     tier = tier_for_pages(body.page_count)
     book = Storybook(
         user_id=str(current["_id"]),
@@ -74,11 +176,16 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         page_count=body.page_count,
         tier_id=tier["id"],
         custom_prayer_request=body.custom_prayer_request,
+        photo_ids=body.photo_ids[:MAX_PHOTOS],
+        photo_notes=body.photo_notes,
         status="generating",
     )
     result = await db.storybooks.insert_one(book.to_mongo())
     book.id = str(result.inserted_id)
-    task = asyncio.create_task(_run_generation(result.inserted_id, body))
+    if body.photo_ids:
+        ids = [ObjectId(p) for p in body.photo_ids if ObjectId.is_valid(p)]
+        await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
+    task = asyncio.create_task(_run_generation(result.inserted_id, body, str(current["_id"])))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return book.model_dump(by_alias=False)
@@ -123,6 +230,9 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
         raise HTTPException(status_code=402, detail="Please complete your purchase to download this storybook")
     pdf = await asyncio.to_thread(build_pdf, doc)
     slug = re.sub(r"[^a-z0-9]+", "-", doc.get("title", "storybook").lower()).strip("-") or "storybook"
+    task = asyncio.create_task(_delete_book_photos(doc))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
     if format == "zip":
         data = await asyncio.to_thread(build_zip, doc, pdf)
         return Response(data, media_type="application/zip",
@@ -131,16 +241,49 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
                     headers={"Content-Disposition": f'attachment; filename="{slug}.pdf"'})
 
 
+# ---------- Gift sharing ----------
+def _public_book(doc: dict, owner: dict | None) -> dict:
+    book = Storybook.from_mongo(doc).model_dump(by_alias=False)
+    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error"):
+        book.pop(k, None)
+    book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
+    return book
+
+
+@api_router.post("/storybooks/{book_id}/share")
+async def share_storybook(book_id: str, body: ShareInput, current=Depends(get_current_user)):
+    doc = await _owned_book(book_id, current)
+    if not doc.get("is_paid"):
+        raise HTTPException(status_code=402, detail="Unlock the storybook to share it as a gift")
+    token = doc.get("share_token") or secrets.token_urlsafe(18)
+    await db.storybooks.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"share_token": token, "share_message": body.message.strip(), "share_enabled": True, "shared_at": utcnow_iso()}},
+    )
+    return {"share_token": token, "share_path": f"/gift/{token}", "share_message": body.message.strip(), "share_enabled": True}
+
+
+@api_router.delete("/storybooks/{book_id}/share")
+async def unshare_storybook(book_id: str, current=Depends(get_current_user)):
+    doc = await _owned_book(book_id, current)
+    await db.storybooks.update_one({"_id": doc["_id"]}, {"$set": {"share_enabled": False}})
+    return {"ok": True, "share_enabled": False}
+
+
+@api_router.get("/shared/{token}")
+async def get_shared(token: str):
+    doc = await db.storybooks.find_one({"share_token": token, "share_enabled": True, "is_paid": True, "status": "ready"})
+    if not doc:
+        raise HTTPException(status_code=404, detail="This gift link is no longer available")
+    owner = await db.users.find_one({"_id": ObjectId(doc["user_id"])}) if ObjectId.is_valid(doc.get("user_id", "")) else None
+    return _public_book(doc, owner)
+
+
 @api_router.delete("/storybooks/{book_id}")
 async def delete_storybook(book_id: str, current=Depends(get_current_user)):
-    try:
-        res = await db.storybooks.delete_one(
-            {"_id": ObjectId(book_id), "user_id": str(current["_id"])}
-        )
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid storybook id")
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Storybook not found")
+    doc = await _owned_book(book_id, current)
+    await _delete_book_photos(doc)
+    await db.storybooks.delete_one({"_id": doc["_id"]})
     return {"ok": True}
 
 

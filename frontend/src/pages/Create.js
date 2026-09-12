@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import PhotoUploader from "@/components/PhotoUploader";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
@@ -36,6 +37,9 @@ export default function Create() {
     });
     const [values, setValues] = useState(["Love", "Faith in God", "Gratitude"]);
     const [wantPrayer, setWantPrayer] = useState(false);
+    const [photos, setPhotos] = useState([]);
+    const [photoNotes, setPhotoNotes] = useState("");
+    const [photoConsent, setPhotoConsent] = useState(false);
 
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
     const toggleValue = (v) =>
@@ -49,9 +53,17 @@ export default function Create() {
             toast.error("Please enter who this story is for.");
             return;
         }
+        if (photos.length && !photoConsent) {
+            toast.error("Please confirm you have permission to use the photos.");
+            return;
+        }
         setLoading(true);
         try {
-            const payload = { ...form, values, custom_prayer_request: wantPrayer ? form.custom_prayer_request : "" };
+            const payload = {
+                ...form, values,
+                custom_prayer_request: wantPrayer ? form.custom_prayer_request : "",
+                photo_ids: photos.map((p) => p.id), photo_notes: photoNotes, photo_consent: photoConsent,
+            };
             const { data } = await api.post("/storybooks", payload);
             navigate(`/preview/${data.id}`);
         } catch (err) {
@@ -158,7 +170,7 @@ export default function Create() {
                     {/* Book size */}
                     <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8">
                         <Label className="text-base">Book size</Label>
-                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Preview is always free — you only pay to download.</p>
+                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — you only pay to download.</p>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="tier-group">
                             {PAGE_TIERS.map((t) => {
                                 const active = form.page_count === t.pages;
@@ -201,6 +213,9 @@ export default function Create() {
                                 className="h-11 bg-white mt-3" data-testid="input-verse-ref" />
                         </div>
                     </div>
+
+                    <PhotoUploader photos={photos} onChange={setPhotos} notes={photoNotes} onNotes={setPhotoNotes}
+                        consent={photoConsent} onConsent={setPhotoConsent} />
 
                     {/* Custom prayer add-on */}
                     <div className={`rounded-2xl border p-6 sm:p-8 transition-colors ${wantPrayer ? "bg-white border-brand-gold/60 soft-shadow" : "bg-white border-black/5 soft-shadow"}`}>

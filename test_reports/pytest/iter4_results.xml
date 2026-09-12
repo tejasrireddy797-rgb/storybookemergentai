@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="11" time="55.606" timestamp="2026-09-12T23:00:24.388566+00:00" hostname="agent-env-dc4f375c-d2ba-48fe-abb8-ad2b98498afd"><testcase classname="tests.test_iteration4" name="test_paid_book_has_page_count_pages" time="1.336" /><testcase classname="tests.test_iteration4" name="test_pricing_features_text" time="0.133" /><testcase classname="tests.test_iteration4" name="test_photo_upload_get_delete" time="1.808" /><testcase classname="tests.test_iteration4" name="test_photo_upload_bad_type" time="0.136" /><testcase classname="tests.test_iteration4" name="test_photo_limit_6th_returns_409" time="3.376" /><testcase classname="tests.test_iteration4" name="test_share_flow_paid_book" time="1.269" /><testcase classname="tests.test_iteration4" name="test_admin_cannot_share_mary_book" time="0.126" /><testcase classname="tests.test_iteration4" name="test_share_unpaid_book_returns_402" time="3.972" /><testcase classname="tests.test_iteration4" name="test_photo_consent_required" time="0.688" /><testcase classname="tests.test_iteration4" name="test_generation_with_photo" time="41.988" /><testcase classname="tests.test_iteration4" name="test_photo_deleted_after_download" time="0.066"><failure message="pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'">backend/tests/test_iteration4.py:257: in test_photo_deleted_after_download
+    asyncio.run(mark_paid())
+/usr/local/lib/python3.11/asyncio/runners.py:190: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+backend/tests/test_iteration4.py:252: in mark_paid
+    cli = motor.motor_asyncio.AsyncIOMotorClient(env["MONGO_URL"])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/core.py:148: in __init__
+    delegate = self.__delegate_class__(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/pymongo/mongo_client.py:771: in __init__
+    res = uri_parser.parse_uri(
+/root/.venv/lib/python3.11/site-packages/pymongo/uri_parser.py:497: in parse_uri
+    raise InvalidURI(f"Invalid URI scheme: URI must begin with '{SCHEME}' or '{SRV_SCHEME}'")
+E   pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'</failure></testcase></testsuite></testsuites>

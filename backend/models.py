@@ -59,6 +59,9 @@ class CreateStoryInput(BaseModel):
     page_count: int = Field(default=5, ge=5, le=20)
     art_style: str = "Soft Watercolor"
     custom_prayer_request: str = Field(default="", max_length=1000)
+    photo_ids: List[str] = Field(default=[], max_length=5)
+    photo_notes: str = Field(default="", max_length=300)
+    photo_consent: bool = False
 
 
 class Storybook(BaseDocument):
@@ -78,6 +81,12 @@ class Storybook(BaseDocument):
     tier_id: str = ""
     custom_prayer_request: str = ""
     custom_prayer: str = ""
+    photo_ids: List[str] = []
+    photo_notes: str = ""
+    photos_deleted_at: Optional[str] = None
+    share_token: Optional[str] = None
+    share_message: str = ""
+    share_enabled: bool = False
     cover_image: str = ""
     pages: List[StoryPage] = []
     closing_blessing: str = ""
@@ -87,6 +96,21 @@ class Storybook(BaseDocument):
     paid_at: Optional[str] = None
     order_id: Optional[str] = None
     created_at: str = Field(default_factory=utcnow_iso)
+
+
+class Photo(BaseDocument):
+    user_id: str
+    storage_path: str
+    original_filename: str = ""
+    content_type: str = "image/jpeg"
+    size: int = 0
+    storybook_id: Optional[str] = None
+    is_deleted: bool = False
+    created_at: str = Field(default_factory=utcnow_iso)
+
+
+class ShareInput(BaseModel):
+    message: str = Field(default="", max_length=600)
 
 
 class ContactInput(BaseModel):

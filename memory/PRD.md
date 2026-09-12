@@ -60,6 +60,20 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
   email) still to be filled at final stage.
 - Testing agent iteration_3: backend 14/14, frontend all pass.
 
+### 2026-06-12 (iteration 4)
+- Photo upload (max 5, ≤5MB, shrunk to 768px JPEG) via Emergent object storage (backend/storage.py);
+  photos passed as Gemini reference images; consent checkbox required; photos scrubbed (zero-byte overwrite +
+  is_deleted) after first paid download or storybook deletion. Endpoints: POST/GET/DELETE /api/photos.
+- Gift sharing: POST/DELETE /api/storybooks/{id}/share (paid only), public GET /api/shared/{token}, page /gift/:token
+  (envelope with note → BookReader). Share card on Download page.
+- Shared BookReader component (Viewer + Gift). Counter now labels 'Cover' / 'Page N of M' / 'Your prayer' /
+  'Closing blessing' (fixes "more pages than requested" confusion); prompt forces EXACTLY N pages.
+- Landing hero shows a real generated sample ("Photo → Page") from /public/samples.
+- OpenAI BYOK path implemented (story_service: gpt-5.4 text, gpt-image-1.5 images.edit with refs) behind
+  AI_PROVIDER env (currently "emergent"); user's OpenAI account has NO credits (429 insufficient_quota) → keep
+  Universal Key until user adds OpenAI credits, then set AI_PROVIDER=openai and restart backend. OpenAI path UNTESTED.
+- Testing agent iteration_4: 11/11 backend, all frontend flows pass (incl. one real generation with a photo).
+
 ## Known issues / blockers
 - Universal LLM key balance was restored (LLM check OK on 2026-06-12); user could not switch to own keys —
   keep Universal Key. Watch balance.
@@ -69,8 +83,7 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
 
 ## Backlog
 ### P1
-- Photo upload (max 5 photos, deleted after download) — user interested; needs object storage playbook +
-  Gemini reference-image prompting. Legal text already covers it.
+- Switch to OpenAI (AI_PROVIDER=openai) once user adds credits; test images.edit likeness quality.
 - Fill COMPANY info (legal name, URL, emails) in frontend/src/lib/legal.js at final stage.
 - Re-run generation + moderation tests after key top-up; verify full Stripe payment → download.
 - Provision claimable Stripe sandbox + catalog when proxy recovers.
