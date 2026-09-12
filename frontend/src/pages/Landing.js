@@ -5,7 +5,7 @@ import Footer from "@/components/Footer";
 import CookieBanner from "@/components/CookieBanner";
 import { Button } from "@/components/ui/button";
 import { HERO_OCCASIONS, PAGE_TIERS, money } from "@/lib/options";
-import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, Church, Download, ArrowRight } from "lucide-react";
+import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, Church, Download, ArrowRight, Cross, HandHeart, Lock, Trash2 } from "lucide-react";
 
 const fadeUp = {
     hidden: { opacity: 0, y: 24 },
@@ -37,8 +37,8 @@ export default function Landing() {
                             variants={fadeUp} initial="hidden" animate="show" custom={2}
                             className="mt-6 text-lg text-brand-ink2 leading-relaxed max-w-lg"
                         >
-                            Create a personalized, wholesome Christian storybook — with original
-                            illustrations — as a heartfelt keepsake for the ones you love.
+                            Create a personalized, wholesome Christian storybook with beautiful
+                            illustrations — a heartfelt keepsake celebrating faith, family, and the people you love.
                         </motion.p>
                         <motion.div
                             variants={fadeUp} initial="hidden" animate="show" custom={3}
@@ -46,7 +46,7 @@ export default function Landing() {
                         >
                             <Link to="/register">
                                 <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-start">
-                                    Create a Storybook
+                                    Create Your Story
                                 </Button>
                             </Link>
                             <Link to="/login">
@@ -78,7 +78,7 @@ export default function Landing() {
                         </div>
                         <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-5 soft-shadow border border-black/5 max-w-[220px] -rotate-2">
                             <Feather className="w-5 h-5 text-brand-gold mb-2" />
-                            <p className="font-serif text-lg leading-snug">"May God bless you always."</p>
+                            <p className="font-serif text-lg leading-snug">Where faith and memories become stories.</p>
                         </div>
                     </motion.div>
                 </div>
@@ -110,8 +110,85 @@ export default function Landing() {
                     ))}
                 </div>
                 <Link to="/occasions" className="inline-flex items-center gap-2 mt-8 text-sm font-medium text-brand-sage hover:text-brand-sageDark" data-testid="landing-all-occasions">
-                    Browse all 28 occasions <ArrowRight className="w-4 h-4" />
+                    Explore all 28 occasions <ArrowRight className="w-4 h-4" />
                 </Link>
+            </section>
+
+            {/* Made with faith at the heart */}
+            <section className="bg-brand-sageDark text-white">
+                <div className="max-w-6xl mx-auto px-6 py-20 grid lg:grid-cols-[1fr_1.4fr] gap-12 items-start" data-testid="faith-section">
+                    <div>
+                        <Cross className="w-7 h-7 text-brand-gold mb-5" strokeWidth={1.5} />
+                        <p className="text-xs tracking-[0.3em] uppercase text-brand-sageLight font-medium mb-3">Made with faith at the heart</p>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight leading-tight">Every story is designed to celebrate faith, family, prayer, gratitude, love, hope, and God's goodness.</h2>
+                        <p className="mt-5 text-white/75 leading-relaxed">Welcoming to Christians of every tradition — Catholic, Protestant, Orthodox, and more — with stories that are gentle, reverent, and true to the values you hold dear.</p>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-5">
+                        {[
+                            [Heart, "Faith & Family", "Stories celebrating the people God has placed in our lives."],
+                            [HandHeart, "Prayer & Blessings", "Personalized stories woven with prayers and meaningful blessings."],
+                            [BookOpen, "Scripture & Hope", "Stories inspired by Christian teachings and the Scripture you provide."],
+                            [Sparkles, "Life's Milestones", "Birthdays, baptisms, weddings, anniversaries, graduations, and more."],
+                        ].map(([Icon, h, d]) => (
+                            <div key={h} className="rounded-2xl bg-white/[0.06] border border-white/10 p-6 backdrop-blur-sm">
+                                <Icon className="w-5 h-5 text-brand-gold mb-3" strokeWidth={1.5} />
+                                <h3 className="font-serif text-2xl font-medium">{h}</h3>
+                                <p className="mt-2 text-sm text-white/75 leading-relaxed">{d}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* A gift they'll remember */}
+            <section className="max-w-6xl mx-auto px-6 py-20" data-testid="gift-section">
+                <div className="max-w-xl mb-12">
+                    <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">For the people you love</p>
+                    <h2 className="font-serif text-4xl font-medium tracking-tight">A gift they'll remember</h2>
+                    <p className="mt-4 text-brand-ink2 leading-relaxed">Some gifts are opened once. Some become part of a family's story.</p>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    {[
+                        ["For your child", "A birthday story they'll treasure.", "Birthday Blessing"],
+                        ["For your spouse", "A story celebrating your journey together.", "Anniversary"],
+                        ["For your parents", "A heartfelt tribute to the people who raised you.", "Friendship & Family Appreciation"],
+                        ["For a new baby", "A story celebrating God's precious gift.", "Baby Shower & New Baby"],
+                        ["For your church family", "A meaningful keepsake for special celebrations.", "Church Celebration"],
+                    ].map(([h, d, occ], i) => (
+                        <Link key={h} to={`/create?occasion=${encodeURIComponent(occ)}`}
+                            className={`group rounded-2xl border border-black/5 p-6 transition-transform hover:-translate-y-1 ${i % 2 ? "bg-brand-bgAlt" : "bg-white soft-shadow"}`}>
+                            <span className="font-serif text-4xl text-brand-sandLight select-none">{i + 1}</span>
+                            <h3 className="font-serif text-2xl font-medium mt-2 leading-snug">{h}</h3>
+                            <p className="mt-2 text-sm text-brand-ink2 leading-relaxed">{d}</p>
+                            <span className="mt-4 inline-flex items-center gap-1 text-sm text-brand-sage font-medium">Start <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" /></span>
+                        </Link>
+                    ))}
+                </div>
+            </section>
+
+            {/* Trust */}
+            <section className="border-t border-black/5 bg-white">
+                <div className="max-w-6xl mx-auto px-6 py-16 grid lg:grid-cols-[1fr_1fr] gap-10 items-center" data-testid="trust-section">
+                    <div>
+                        <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Your memories stay yours</p>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Private, respectful, and faith-centered</h2>
+                        <p className="mt-4 text-brand-ink2 leading-relaxed">The names, memories, and details you share are used only to create your story. We don't sell your information, and we never use your personal memories for advertising without your permission.</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                        {[
+                            [Lock, "Private by default", "Your storybooks are visible only to you."],
+                            [Heart, "Your memories belong to you", "You keep ownership of everything you share."],
+                            [Trash2, "Delete anytime", "Remove any storybook from your library in one click."],
+                            [Cross, "Faith-centered content", "Every story honors our Christian content promise."],
+                        ].map(([Icon, h, d]) => (
+                            <div key={h} className="bg-white rounded-2xl border border-black/5 p-5">
+                                <Icon className="w-5 h-5 text-brand-sage mb-2" strokeWidth={1.5} />
+                                <h3 className="font-medium">{h}</h3>
+                                <p className="text-sm text-brand-ink2 mt-1 leading-relaxed">{d}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
             </section>
 
             {/* How it works */}
@@ -123,10 +200,10 @@ export default function Landing() {
                     </div>
                     <div className="grid md:grid-cols-4 gap-8">
                         {[
-                            { icon: BookOpen, t: "Choose the occasion", d: "Pick an occasion, Christian tradition, and the values you want to celebrate." },
-                            { icon: Sparkles, t: "We craft the story", d: "A wholesome, faith-centered story is written and illustrated page by page." },
-                            { icon: Heart, t: "Preview for free", d: "Read every page and see every illustration before you decide." },
-                            { icon: Download, t: "Unlock & download", d: "Pay once for a print-ready PDF and every illustration — yours forever." },
+                            { icon: BookOpen, t: "Choose your occasion", d: "Birthday, baptism, wedding, anniversary, Christmas, and more." },
+                            { icon: Heart, t: "Share your memories", d: "Add names, special moments, a prayer, or a message from your heart." },
+                            { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful, faith-filled illustrated story." },
+                            { icon: Download, t: "Preview & keep it forever", d: "Preview your creation, then download your finished storybook." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -170,14 +247,15 @@ export default function Landing() {
                     Our content promise
                 </h2>
                 <p className="mt-6 text-lg text-brand-ink2 leading-relaxed">
-                    We create only wholesome, faith-centered stories that celebrate Christian values,
-                    family, love, kindness, and hope. We never generate vulgar, hateful, violent, or
-                    otherwise inappropriate content — and we never invent Bible quotations. When you'd
-                    like a verse included, you supply the exact text you cherish.
+                    We create wholesome, faith-centered stories that celebrate Christian values, family,
+                    love, kindness, hope, and the goodness of God. We do not create vulgar, hateful,
+                    sexually explicit, violent, or otherwise inappropriate content. We never invent or
+                    misrepresent Scripture — when a Bible verse is included, we use verified Scripture
+                    text or the exact text provided by you.
                 </p>
                 <Link to="/register">
                     <Button className="mt-10 h-12 px-8 bg-brand-sage hover:bg-brand-sageDark text-white rounded-full text-base" data-testid="promise-cta">
-                        Begin your storybook
+                        Create Your Story
                     </Button>
                 </Link>
             </section>

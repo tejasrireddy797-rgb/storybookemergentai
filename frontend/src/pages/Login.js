@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth, formatApiErrorDetail } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PasswordInput from "@/components/PasswordInput";
 import { Label } from "@/components/ui/label";
 import { BookHeart, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -63,9 +64,8 @@ export default function Login() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="password">Password</Label>
-                            <Input id="password" type="password" required value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                className="h-11 bg-white" data-testid="login-password" />
+                            <PasswordInput id="password" required value={password}
+                                onChange={(e) => setPassword(e.target.value)} testId="login-password" />
                         </div>
                         <Button type="submit" disabled={loading}
                             className="w-full h-11 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full"

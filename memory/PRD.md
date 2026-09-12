@@ -49,14 +49,29 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
 - Testing agent iteration_2: backend 14/16 (2 failures = LLM budget exhausted, not code), frontend all pass.
   Stripe hosted checkout completion not automated.
 
+### 2026-06-12 (iteration 3)
+- Fixed viewer page-text clipping (scrollable/auto-scaled text pane, tested on 3 viewports).
+- Password show/hide toggle on Login/Register (components/PasswordInput.js).
+- Homepage per user's Changes.docx: "Create Your Story" CTA, new hero copy & content promise, sections
+  "Made with faith at the heart", "A gift they'll remember", trust section, 4-step How it works.
+- Packages renamed: Little Blessing / Heartfelt Story / Beautiful Keepsake / Treasured Story.
+- Legal pages rewritten from user's PRIVACY POLICY.docx (Texas law, no refunds after download, uploads
+  deleted after download) + new /photo-policy. COMPANY placeholders in lib/legal.js (legal name, URL,
+  email) still to be filled at final stage.
+- Testing agent iteration_3: backend 14/14, frontend all pass.
+
 ## Known issues / blockers
-- **Universal LLM key budget exhausted** (Budget exceeded 1.30/1.00) → generation fails until user tops up.
+- Universal LLM key balance was restored (LLM check OK on 2026-06-12); user could not switch to own keys —
+  keep Universal Key. Watch balance.
 - Stripe claimable sandbox provisioning failing (proxy 500) → retry `POST /stripe/sandboxes` later, then write
   STRIPE_* env vars and create catalog (setup_stripe.py not yet written).
 - End-to-end paid download not verified with a real Stripe test-card payment (only checkout URL creation).
 
 ## Backlog
 ### P1
+- Photo upload (max 5 photos, deleted after download) — user interested; needs object storage playbook +
+  Gemini reference-image prompting. Legal text already covers it.
+- Fill COMPANY info (legal name, URL, emails) in frontend/src/lib/legal.js at final stage.
 - Re-run generation + moderation tests after key top-up; verify full Stripe payment → download.
 - Provision claimable Stripe sandbox + catalog when proxy recovers.
 - Photo upload (object storage) to personalize illustrations.

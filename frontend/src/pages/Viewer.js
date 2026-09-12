@@ -122,7 +122,7 @@ export default function Viewer() {
 
             {/* Book */}
             <div className="flex-1 flex items-center justify-center px-4 pb-6 overflow-hidden">
-                <div className="relative w-full max-w-4xl aspect-[4/3] sm:aspect-[16/10]">
+                <div className="relative w-full max-w-4xl h-[72vh] min-h-[420px] sm:h-auto sm:aspect-[16/10] sm:max-h-[78vh]">
                     <AnimatePresence mode="wait" custom={dir}>
                         <motion.div
                             key={index}
@@ -139,7 +139,7 @@ export default function Viewer() {
                                     <div className="relative bg-brand-bgAlt hidden sm:block">
                                         {book.cover_image && <img src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
                                     </div>
-                                    <div className="flex flex-col justify-center p-8 sm:p-12 text-center">
+                                    <div className="flex flex-col justify-center p-8 sm:p-12 text-center overflow-y-auto page-text">
                                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">{book.occasion}</p>
                                         <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight mt-4 leading-tight text-brand-ink">{book.title}</h1>
                                         {book.subtitle && <p className="mt-4 font-serif text-xl italic text-brand-ink2">{book.subtitle}</p>}
@@ -149,8 +149,8 @@ export default function Viewer() {
                             )}
 
                             {slide.type === "page" && (
-                                <div className="w-full h-full grid sm:grid-cols-2">
-                                    <div className="relative bg-brand-bgAlt min-h-[38%]">
+                                <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2">
+                                    <div className="relative bg-brand-bgAlt overflow-hidden">
                                         {slide.image_base64 ? (
                                             <img src={slide.image_base64} alt={`Page ${slide.page_number}`} className="w-full h-full object-cover" />
                                         ) : (
@@ -159,22 +159,26 @@ export default function Viewer() {
                                             </div>
                                         )}
                                     </div>
-                                    <div className="flex flex-col justify-center p-8 sm:p-12">
-                                        <span className="font-serif text-6xl text-brand-sandLight leading-none select-none">{slide.page_number}</span>
-                                        <p className="mt-5 font-serif text-2xl sm:text-[1.6rem] leading-relaxed text-brand-ink">{slide.text}</p>
+                                    <div className="flex flex-col p-6 sm:p-10 min-h-0">
+                                        <span className="font-serif text-5xl text-brand-sandLight leading-none select-none shrink-0">{slide.page_number}</span>
+                                        <div className="mt-4 flex-1 min-h-0 overflow-y-auto pr-2 page-text" data-testid="page-text">
+                                            <p className={`font-serif leading-relaxed text-brand-ink ${
+                                                slide.text.length > 520 ? "text-base sm:text-lg" : slide.text.length > 340 ? "text-lg sm:text-xl" : "text-xl sm:text-2xl"
+                                            }`}>{slide.text}</p>
+                                        </div>
                                     </div>
                                 </div>
                             )}
 
                             {slide.type === "prayer" && (
-                                <div className="w-full h-full flex flex-col items-center justify-center text-center p-10" data-testid="slide-prayer">
+                                <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text" data-testid="slide-prayer">
                                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">A prayer for {book.recipient_name}</p>
                                     <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.custom_prayer}</p>
                                 </div>
                             )}
 
                             {slide.type === "closing" && (
-                                <div className="w-full h-full flex flex-col items-center justify-center text-center p-10">
+                                <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text">
                                     <BookHeart className="w-8 h-8 text-brand-gold mb-6" strokeWidth={1.5} />
                                     {book.closing_blessing && (
                                         <p className="font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.closing_blessing}</p>

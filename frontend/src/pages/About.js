@@ -6,7 +6,7 @@ import { Heart, ShieldCheck, BookOpen, Church } from "lucide-react";
 const PILLARS = [
     { icon: Church, h: "Broadly Christian", d: "We serve believers across traditions — Catholic, Protestant, Orthodox, and more — with gentle, theologically respectful stories." },
     { icon: ShieldCheck, h: "Wholesome by design", d: "Three layers of safety guard every story: your request is screened, generation follows strict rules, and the finished book is reviewed." },
-    { icon: BookOpen, h: "Scripture, honored", d: "We never invent a verse. When you want Scripture in your book, you paste the exact words you cherish and we place them with care." },
+    { icon: BookOpen, h: "Scripture, honored", d: "We never invent or misrepresent Scripture. When a Bible verse is included, we use verified Scripture text or the exact text you provide." },
     { icon: Heart, h: "Made to be kept", d: "Print-ready PDFs and every illustration are yours to print, frame, and pass down." },
 ];
 

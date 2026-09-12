@@ -90,10 +90,10 @@ export const HERO_OCCASIONS = [
 ];
 
 export const PAGE_TIERS = [
-    { pages: 5, name: "Blessing Book", price: 7.99 },
-    { pages: 10, name: "Storybook", price: 14.99, popular: true },
-    { pages: 15, name: "Premium Story", price: 24.99 },
-    { pages: 20, name: "Deluxe Story", price: 34.99 },
+    { pages: 5, name: "Little Blessing", price: 7.99 },
+    { pages: 10, name: "Heartfelt Story", price: 14.99, popular: true },
+    { pages: 15, name: "Beautiful Keepsake", price: 24.99 },
+    { pages: 20, name: "Treasured Story", price: 34.99 },
 ];
 
 export const CUSTOM_PRAYER_PRICE = 2.99;

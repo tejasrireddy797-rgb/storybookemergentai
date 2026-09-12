@@ -27,6 +27,7 @@ const COLS = [
             ["Refund Policy", "/refund-policy"],
             ["Copyright Policy", "/copyright"],
             ["Cookie Policy", "/cookie-policy"],
+            ["Photo Upload Policy", "/photo-policy"],
         ],
     },
 ];
@@ -41,8 +42,8 @@ export default function Footer() {
                         <span className="font-serif text-2xl font-medium text-brand-ink">Living Pages</span>
                     </Link>
                     <p className="mt-3 text-sm text-brand-ink2 leading-relaxed max-w-xs">
-                        Wholesome, personalized Christian storybooks — written and illustrated with love for
-                        the people you cherish.
+                        Where faith and memories become stories. Wholesome, personalized Christian
+                        storybooks for the people you cherish.
                     </p>
                 </div>
                 {COLS.map((c) => (

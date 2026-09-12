@@ -1,7 +1,7 @@
 TIERS = {
     "blessing_5": {
         "id": "blessing_5",
-        "name": "Blessing Book",
+        "name": "Little Blessing",
         "pages": 5,
         "amount": 799,
         "lookup_key": "lp_blessing_5",
@@ -10,7 +10,7 @@ TIERS = {
     },
     "storybook_10": {
         "id": "storybook_10",
-        "name": "Storybook",
+        "name": "Heartfelt Story",
         "pages": 10,
         "amount": 1499,
         "lookup_key": "lp_storybook_10",
@@ -20,7 +20,7 @@ TIERS = {
     },
     "premium_15": {
         "id": "premium_15",
-        "name": "Premium Story",
+        "name": "Beautiful Keepsake",
         "pages": 15,
         "amount": 2499,
         "lookup_key": "lp_premium_15",
@@ -29,7 +29,7 @@ TIERS = {
     },
     "deluxe_20": {
         "id": "deluxe_20",
-        "name": "Deluxe Story",
+        "name": "Treasured Story",
         "pages": 20,
         "amount": 3499,
         "lookup_key": "lp_deluxe_20",

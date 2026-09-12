@@ -40,6 +40,7 @@ function App() {
                         <Route path="/copyright" element={<Legal slug="copyright" />} />
                         <Route path="/ai-disclosure" element={<Legal slug="ai-disclosure" />} />
                         <Route path="/cookie-policy" element={<Legal slug="cookie-policy" />} />
+                        <Route path="/photo-policy" element={<Legal slug="photo-policy" />} />
 
                         <Route path="/dashboard" element={guard(<Dashboard />)} />
                         <Route path="/create" element={guard(<Create />)} />

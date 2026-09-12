@@ -57,6 +57,11 @@ def test_pricing():
     assert tiers["storybook_10"]["price"] == 14.99
     assert tiers["premium_15"]["price"] == 24.99
     assert tiers["deluxe_20"]["price"] == 34.99
+    # New tier names (iteration 3 rename)
+    assert tiers["blessing_5"]["name"] == "Little Blessing"
+    assert tiers["storybook_10"]["name"] == "Heartfelt Story"
+    assert tiers["premium_15"]["name"] == "Beautiful Keepsake"
+    assert tiers["deluxe_20"]["name"] == "Treasured Story"
     addons = {a["id"]: a for a in data["addons"]}
     assert addons["custom_prayer"]["price"] == 2.99
 

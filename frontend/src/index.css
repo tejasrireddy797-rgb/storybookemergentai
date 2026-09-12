@@ -89,3 +89,15 @@
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Ctext x='130' y='95' text-anchor='middle' transform='rotate(-24 130 95)' font-family='Georgia,serif' font-size='22' letter-spacing='4' fill='rgba(92,77,60,0.22)'%3ELIVING PAGES PREVIEW%3C/text%3E%3C/svg%3E");
     background-repeat: repeat;
 }
+
+.page-text {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(150, 129, 102, 0.35) transparent;
+}
+.page-text::-webkit-scrollbar {
+    width: 6px;
+}
+.page-text::-webkit-scrollbar-thumb {
+    background: rgba(150, 129, 102, 0.35);
+    border-radius: 3px;
+}

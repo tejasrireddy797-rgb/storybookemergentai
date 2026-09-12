@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 3 verification for Living Pages: BUG-FIX (viewer text overflow) + password toggles + homepage copy/sections + tier rename + legal + photo-policy. Backend pytest: 14/14 passing (2 LLM-generation tests still skipped due to Emergent LLM budget exhaustion carried over from iter 2). Verified GET /api/pricing tier names -> Little Blessing / Heartfelt Story / Beautiful Keepsake / Treasured Story at 7.99/14.99/24.99/34.99. Frontend Playwright coverage: (1) Homepage: hero-start='Create Your Story', hero description contains 'heartfelt keepsake celebrating faith, family, and the people you love', faith-section, gift-section, trust-section all present, content promise 'never invent or misrepresent Scripture' present, landing-all-occasions text='Explore all 28 occasions', landing-pricing shows all 4 new tier names. (2) Login page login-password-toggle switches password<->text and login still succeeds -> /dashboard. (3) Register page register-password-toggle switches password<->text. (4) Legal pages: /privacy contains the deletion sentence, /terms mentions Texas, /refund-policy contains 'No Refunds After Download', /copyright, /ai-disclosure, /cookie-policy render, /photo-policy renders with title 'Customer Content and Photo Upload Policy', footer-link-photo-policy present. (5) /pricing shows all 4 renamed tiers, /checkout/6aa4b27adb5f5db35a62fa97 order summary shows 'Little Blessing · 5 pages' + $7.99 + Pay $7.99 button. (6) /create tier-5 card shows 'Little Blessing $7.99'. (7) BUG VERIFY: Opened /preview/6aa4b27adb5f5db35a62fa97 (5-page ready book) at 1920x800, 1280x720 and 390x844. For each of the 5 page slides, measured [data-testid=page-text] scrollHeight/clientHeight, overflowY, parent clipping. Desktop 1920x800 & 1280x720: scrollHeight==clientHeight (no overflow) and elBottom < parentBottom (text fully visible within card, not clipped). Mobile 390x844: scrollHeight > clientHeight (scrollable=true), overflow-y=auto, scrolling to el.scrollHeight succeeds (scrollTop+clientHeight reaches scrollHeight) so last line is reachable. On all viewports clipsWithinParent=true. Bug is FIXED.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/storybooks background generation", "issue": "LLM budget exhaustion carried over from iteration 2 (Emergent key daiar4l8kscs73e8a9pg). Not re-tested; generation tests kept skipped. Non-blocking for iter-3 scope."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Carry-over from iter 2) Refresh/increase Emergent LLM key budget so story generation resumes; then re-run test_generation_ready & test_content_moderation_refused."
+  ],
+  "critical_code_review_comments": [
+    "Viewer page-text scroll container works well: overflow-y:auto + scrollable when text overflows on small viewports, but visually there is no scrollbar indicator on mobile — consider adding a subtle bottom fade or scroll hint so users know to scroll on long pages.",
+    "PasswordInput toggle correctly flips input type; ensure aria-label announces 'Show password' / 'Hide password' state (accessibility nit).",
+    "Legal content is embedded in JS; consider markdown-driven pages for easier future updates (non-blocking)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (14/14 in-scope; 2 generation tests skipped due to env)", "frontend": "100% of iter-3 scope"},
+  "test_credentials": "mary@example.com / Blessed123! ; admin@storybook.faith / Grace123!",
+  "seed_data_creation": "Ephemeral registration users + contact message; existing ready book 6aa4b27adb5f5db35a62fa97 reused.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All iter-3 features verified. Generation still blocked by LLM budget (see iter 2 rca). Ready book 6aa4b27adb5f5db35a62fa97 remains unpaid; viewer bug fix confirmed across 1920x800, 1280x720, 390x844.",
+  "rca of the issue": "n/a — all iter-3 targets pass."
+}
