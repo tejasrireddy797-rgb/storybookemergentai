@@ -3,48 +3,64 @@
 ## Original Problem Statement
 A Christian faith-based personalized storybook generator for adults creating wholesome, uplifting,
 family-friendly gifts. Celebrates Christian values (love, kindness, forgiveness, hope, gratitude,
-prayer, family, faith). Supports Christian occasions (birthdays, weddings, anniversaries, baby
-showers, baptism, graduations, Christmas, Easter, church celebrations, Bible-inspired stories).
-Must respect the customer's Christian tradition, never invent Bible quotations (customer supplies
-exact verse text), and politely refuse inappropriate requests with a wholesome alternative.
+prayer, family, faith). Supports Christian occasions. Must respect the customer's Christian tradition,
+never invent Bible quotations (customer supplies exact verse text), and politely refuse inappropriate
+requests with a wholesome alternative. Users preview for free and pay to download (PDF + images).
 
 ## Architecture
 - **Frontend**: React (CRA + craco), Tailwind, shadcn/ui, framer-motion. Organic & Earthy theme
-  (Cormorant Garamond headings, Figtree body; sand/sage palette).
-- **Backend**: FastAPI, Motor (MongoDB). Modules: database.py, models.py, auth.py, story_service.py, server.py.
-- **Auth**: JWT (HS256) email/password, bcrypt hashing, token in body (localStorage `fs_token`) + httpOnly cookie.
-- **AI (Universal EMERGENT_LLM_KEY)**: Claude Sonnet 4.6 writes the story JSON; Gemini
-  `gemini-3.1-flash-image-preview` (Nano Banana) paints cover + per-page illustrations (generated in parallel).
-- **Moderation**: content policy baked into the system prompt; model returns `allowed:false` → 422 refusal.
+  (Cormorant Garamond headings, Figtree body; sand/sage palette). Shared `PageShell` (Navbar+Footer+CookieBanner).
+- **Backend**: FastAPI, Motor (MongoDB). Modules: database.py, models.py, auth.py, story_service.py,
+  pricing.py, payments.py, pdf_service.py (reportlab), server.py.
+- **Auth**: JWT (HS256) email/password, bcrypt, token in body (localStorage `fs_token`) + httpOnly cookie.
+- **AI (Universal EMERGENT_LLM_KEY)**: Claude Sonnet 4.6 writes story JSON (incl. optional custom prayer);
+  Gemini `gemini-3.1-flash-image-preview` paints cover + pages (semaphore 6, compressed to JPEG ≤1024px).
+- **Async generation**: POST /api/storybooks → 202 `{id,status:"generating"}`; background task → `ready|refused|failed`.
+  Frontend Preview polls every 4s.
+- **Payments**: Stripe (Flow A code path, raw `stripe` SDK). Sandbox provisioning (`POST /stripe/sandboxes`)
+  returned 500 repeatedly on 2026-06-12 → currently running on shared `sk_test_emergent` via emergent proxy.
+  Prices looked up by lookup_key (`lp_blessing_5`, …) with `price_data` fallback. Tax mode "full" with
+  automatic fallbacks. Webhook `/api/stripe/webhook`; `/api/payments/status/{session}` polls Stripe directly.
+- **Downloads**: `GET /api/storybooks/{id}/download?format=pdf|zip` — 402 unless `is_paid`.
 
-## User Personas
-- Parents/grandparents making a keepsake for a child's birthday/baptism.
-- Believers creating gifts for weddings, anniversaries, memorials, encouragement.
+## Pricing (implemented)
+5-page Blessing Book $7.99 · 10-page Storybook $14.99 · 15-page Premium $24.99 · 20-page Deluxe $34.99 ·
+Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons NOT built.)
 
-## Core Requirements (static)
-- Wholesome Christian-only content; refuse & redirect disallowed requests.
-- Never fabricate Bible verses; use customer-supplied exact text.
-- Personalized multi-page illustrated storybooks; saved per user; revisitable.
+## Routes (frontend)
+/ /occasions /pricing /about /contact /privacy /terms /refund-policy /copyright /ai-disclosure /cookie-policy
+(public) · /dashboard /create /preview/:id (/book/:id alias) /checkout/:id /payment/success /orders /download/:id (auth)
 
-## Implemented (2026-06-12)
-- JWT auth (register/login/logout/me), admin seeding, unique email index.
-- Storybook creation form (recipient, occasion, tradition, values chips, tone, art style, page count, details, optional verse).
-- Story + illustration generation, saved to MongoDB.
-- My Storybooks library (list, open, delete w/ confirm).
-- Immersive storybook viewer (cover → pages → closing blessing) with slide navigation + keyboard arrows.
-- Landing page with occasions, how-it-works, content promise.
-- Verified end-to-end (testing agent: 100% backend, 100% frontend).
+## API
+- Auth: POST /api/auth/register|login|logout, GET /api/auth/me
+- GET /api/pricing · POST /api/contact
+- POST /api/storybooks (202) · GET /api/storybooks · GET/DELETE /api/storybooks/{id} · GET /api/storybooks/{id}/download
+- POST /api/payments/checkout {storybook_id, origin_url} · GET /api/payments/status/{session_id} · POST /api/stripe/webhook
+- GET /api/orders
 
-## Backlog / Remaining
+## Implemented
+### 2026-06-12 (iteration 1)
+- JWT auth, storybook creation form, story + illustrations, library, immersive viewer, landing.
+### 2026-06-12 (iteration 2)
+- 28 occasions grouped (Occasions page), tier selector (5/10/15/20), custom prayer add-on.
+- Async generation with status polling; refusal/failed screens.
+- Stripe checkout → payment success polling → Download (PDF + ZIP); watermarked preview until paid.
+- My Orders, Contact (saved to `contact_messages`), Pricing, About, 6 legal pages, Footer, cookie banner.
+- Testing agent iteration_2: backend 14/16 (2 failures = LLM budget exhausted, not code), frontend all pass.
+  Stripe hosted checkout completion not automated.
+
+## Known issues / blockers
+- **Universal LLM key budget exhausted** (Budget exceeded 1.30/1.00) → generation fails until user tops up.
+- Stripe claimable sandbox provisioning failing (proxy 500) → retry `POST /stripe/sandboxes` later, then write
+  STRIPE_* env vars and create catalog (setup_stripe.py not yet written).
+- End-to-end paid download not verified with a real Stripe test-card payment (only checkout URL creation).
+
+## Backlog
 ### P1
-- Photo upload of family pictures (object storage) to personalize illustrations.
-- Payments & pricing tiers (5/10/15/20-page products) via Stripe; preview-then-pay gating.
-- PDF export / download of finished storybook.
+- Re-run generation + moderation tests after key top-up; verify full Stripe payment → download.
+- Provision claimable Stripe sandbox + catalog when proxy recovers.
+- Photo upload (object storage) to personalize illustrations.
 ### P2
-- Voice narration add-on (TTS) and animated video export.
-- Move base64 images to object storage/GridFS (avoid 16MB doc limit at high page counts).
-- Regenerate individual page / illustration; custom prayer add-on.
-- Login brute-force lockout.
-
-## Next Tasks
-- Add photo upload + Stripe pricing when user confirms which to prioritize.
+- Admin view for contact messages & flagged-content human review queue.
+- Voice narration, animated video, extra revision add-ons.
+- Login brute-force lockout; regenerate single page.

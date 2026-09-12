@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import api from "@/lib/api";
+import { bookPrice, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, Loader2, ArrowLeft, BookHeart } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, ArrowLeft, BookHeart, Lock, Download, HeartHandshake, AlertTriangle } from "lucide-react";
+
+const GEN_STEPS = ["Praying over the details…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
 
 export default function Viewer() {
     const { id } = useParams();
@@ -12,17 +15,31 @@ export default function Viewer() {
     const [notFound, setNotFound] = useState(false);
     const [index, setIndex] = useState(0);
     const [dir, setDir] = useState(1);
+    const [tick, setTick] = useState(0);
 
     useEffect(() => {
-        api.get(`/storybooks/${id}`)
-            .then(({ data }) => setBook(data))
-            .catch(() => setNotFound(true));
+        let timer;
+        const load = async () => {
+            try {
+                const { data } = await api.get(`/storybooks/${id}`);
+                setBook(data);
+                if (data.status === "generating") {
+                    setTick((t) => t + 1);
+                    timer = setTimeout(load, 4000);
+                }
+            } catch (_) {
+                setNotFound(true);
+            }
+        };
+        load();
+        return () => clearTimeout(timer);
     }, [id]);
 
     const slides = useMemo(() => {
         if (!book) return [];
         const arr = [{ type: "cover" }];
         (book.pages || []).forEach((p) => arr.push({ type: "page", ...p }));
+        if (book.custom_prayer) arr.push({ type: "prayer" });
         arr.push({ type: "closing" });
         return arr;
     }, [book]);
@@ -56,7 +73,36 @@ export default function Viewer() {
             </div>
         );
 
+    if (book.status === "generating")
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid="generating-overlay">
+                <div className="text-center max-w-md">
+                    <BookHeart className="w-12 h-12 text-brand-sand mx-auto animate-pulse" strokeWidth={1.5} />
+                    <p className="font-serif text-3xl sm:text-4xl mt-6">{GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
+                    <p className="text-brand-ink2 mt-3 leading-relaxed">
+                        We're crafting a {book.page_count}-page faith-filled story for {book.recipient_name} and painting each
+                        illustration. This usually takes 1–3 minutes — you can safely leave and find it in My Storybooks.
+                    </p>
+                    <Loader2 className="w-5 h-5 animate-spin text-brand-sand mx-auto mt-6" />
+                    <Link to="/dashboard" className="inline-block mt-6 text-sm underline text-brand-ink2" data-testid="generating-back">Go to My Storybooks</Link>
+                </div>
+            </div>
+        );
+
+    if (book.status === "refused" || book.status === "failed")
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid={`viewer-${book.status}`}>
+                <div className="text-center max-w-md bg-white rounded-3xl border border-black/5 soft-shadow p-10">
+                    {book.status === "refused" ? <HeartHandshake className="w-10 h-10 text-brand-sage mx-auto" strokeWidth={1.5} /> : <AlertTriangle className="w-10 h-10 text-destructive mx-auto" strokeWidth={1.5} />}
+                    <h1 className="font-serif text-3xl mt-5">{book.status === "refused" ? "Let's try a different story" : "Something went wrong"}</h1>
+                    <p className="text-brand-ink2 mt-3 leading-relaxed" data-testid="viewer-error-message">{book.error}</p>
+                    <Button onClick={() => navigate("/create")} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6" data-testid="viewer-try-again">Start again</Button>
+                </div>
+            </div>
+        );
+
     const slide = slides[index];
+    const locked = !book.is_paid;
 
     return (
         <div className="min-h-screen bg-brand-sageDark flex flex-col" data-testid="viewer">
@@ -85,7 +131,7 @@ export default function Viewer() {
                             animate={{ opacity: 1, x: 0, rotateY: 0 }}
                             exit={{ opacity: 0, x: dir > 0 ? -60 : 60 }}
                             transition={{ duration: 0.4, ease: "easeInOut" }}
-                            className="absolute inset-0 rounded-2xl overflow-hidden soft-shadow book-page"
+                            className={`absolute inset-0 rounded-2xl overflow-hidden soft-shadow book-page ${locked ? "watermarked" : ""}`}
                             data-testid={`slide-${index}`}
                         >
                             {slide.type === "cover" && (
@@ -120,6 +166,13 @@ export default function Viewer() {
                                 </div>
                             )}
 
+                            {slide.type === "prayer" && (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-center p-10" data-testid="slide-prayer">
+                                    <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">A prayer for {book.recipient_name}</p>
+                                    <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.custom_prayer}</p>
+                                </div>
+                            )}
+
                             {slide.type === "closing" && (
                                 <div className="w-full h-full flex flex-col items-center justify-center text-center p-10">
                                     <BookHeart className="w-8 h-8 text-brand-gold mb-6" strokeWidth={1.5} />
@@ -150,6 +203,25 @@ export default function Viewer() {
                         </button>
                     )}
                 </div>
+            </div>
+
+            {/* Unlock / download bar */}
+            <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
+                {locked ? (
+                    <>
+                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to download the PDF and all illustrations.</p>
+                        <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-unlock">
+                            <Download className="w-4 h-4" /> Unlock & download · {money(bookPrice(book))}
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <p className="text-sm text-white/80">This storybook is yours. Download it anytime.</p>
+                        <Button onClick={() => navigate(`/download/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-download">
+                            <Download className="w-4 h-4" /> Download
+                        </Button>
+                    </>
+                )}
             </div>
         </div>
     );

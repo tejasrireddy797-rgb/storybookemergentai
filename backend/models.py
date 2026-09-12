@@ -56,13 +56,14 @@ class CreateStoryInput(BaseModel):
     details: str = ""
     bible_verse: str = ""
     bible_reference: str = ""
-    page_count: int = Field(default=5, ge=3, le=7)
+    page_count: int = Field(default=5, ge=5, le=20)
     art_style: str = "Soft Watercolor"
+    custom_prayer_request: str = Field(default="", max_length=1000)
 
 
 class Storybook(BaseDocument):
     user_id: str
-    title: str
+    title: str = ""
     subtitle: str = ""
     dedication: str = ""
     recipient_name: str
@@ -73,7 +74,23 @@ class Storybook(BaseDocument):
     art_style: str = ""
     bible_verse: str = ""
     bible_reference: str = ""
+    page_count: int = 5
+    tier_id: str = ""
+    custom_prayer_request: str = ""
+    custom_prayer: str = ""
     cover_image: str = ""
     pages: List[StoryPage] = []
     closing_blessing: str = ""
+    status: str = "generating"
+    error: str = ""
+    is_paid: bool = False
+    paid_at: Optional[str] = None
+    order_id: Optional[str] = None
     created_at: str = Field(default_factory=utcnow_iso)
+
+
+class ContactInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    email: EmailStr
+    subject: str = Field(default="", max_length=120)
+    message: str = Field(min_length=5, max_length=3000)

@@ -1,0 +1,42 @@
+{
+  "summary": "Backend pytest: 14/16 passing (87.5%). All new endpoints verified: /api/pricing (4 tiers + custom_prayer addon at correct prices), /api/contact (201 success + 422 for invalid email), auth, /api/storybooks 202 async create + 422 for invalid page_count, download 402 unpaid + 409 while generating, ownership 404 for other users, /api/payments/checkout returns real Stripe checkout URL (https://checkout.stripe.com/...) and $7.99 order.initiated for 5-page book, /api/payments/status returns 'pending', /api/orders lists the order, /api/payments/checkout 409 for still-generating book. 2 tests failed due to critical env issue: LLM budget exhausted (litellm.RateLimitError 'Budget has been exceeded! Key=daiar4l8kscs73e8a9pg') — story generation is currently broken, blocking test_generation_ready and test_content_moderation_refused. Payment/download tests were retargeted to the pre-seeded ready book 6aa4b27adb5f5db35a62fa97 and pass. Frontend: All 10 public pages render with heading+footer; navbar links, cookie banner + accept-dismiss all working; 28 occasion cards; 4 pricing tiers; contact form submits and shows contact-success; login → /dashboard OK; /orders loads; /create?occasion=Wedding&pages=5 preselects tier-5 with $7.99 total, addon-prayer-toggle reveals input-prayer-request and total updates to $10.98 when prayer text is entered; viewer for existing paid preview shows watermarked slides + viewer-actionbar + viewer-unlock button showing '$7.99'; /checkout/:id shows checkout-title, $7.99 summary-total, and pay-button; /download/:id for unpaid book shows download-locked + download-go-checkout. Stripe hosted checkout completion was NOT automated (out-of-scope; reported per request note) — verified via backend that /api/payments/status returns pending as required.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/storybooks background _run_generation", "issue": "Story generation currently fails with 'litellm.RateLimitError: Budget has been exceeded! Key=daiar4l8kscs73e8a9pg (sk-...)'. All new storybooks end up with status='failed' after ~10-20s. The 202 accept path works fine, but every generation attempt errors out on the LLM budget. This blocks: content moderation refusal path, real end-to-end generation, and effectively the whole product flow.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/storybooks (list)", "issue": "Old/legacy storybooks in DB may have is_paid=null instead of false (observed on the pre-seeded ready book). Frontend logic treats falsy values correctly, so functional impact is nil, but consider a migration/default in the response serializer."},
+      {"endpoint": "auth/login", "issue": "No brute-force lockout after 5 failed attempts (playbook expectation from prev iteration still open)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "URGENT: LLM budget for key daiar4l8kscs73e8a9pg is exhausted — top up / rotate the Emergent LLM key so that story generation can succeed. Nothing wrong in code; the litellm call raises RateLimitError from the upstream OpenAI account. Once the key is refreshed, re-run test_generation_ready and test_content_moderation_refused which will validate ready pipeline + refusal path.",
+    "Consider adding a brute-force lockout (5 fails) on /api/auth/login per playbook.",
+    "Backfill is_paid=false on legacy storybook documents (currently null on pre-seeded book)."
+  ],
+  "critical_code_review_comments": [
+    "story generation failure surfaces the raw litellm error string in book.error — fine for debugging but leaks provider info to end users; consider masking to a generic 'temporarily unavailable' message when the failure is a RateLimit/Budget exception.",
+    "payments.py _line_item falls back to price_data even when Price.list fails silently — good, but the emergent stripe proxy path 'sk_test_emergent' is enabled by default; ensure production sets a real STRIPE_SECRET_KEY.",
+    "server.py in-memory _bg_tasks set is not durable — if the worker restarts mid-generation, the storybook will remain stuck in 'generating' forever. Consider a heartbeat/timeout sweeper that marks stale generating books as failed after N minutes.",
+    "Storing base64 images in Mongo docs remains a scale concern (from prev iteration)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "87.5% (14/16, 2 failing due to LLM budget env issue, not code)", "frontend": "100% of testable flows (Stripe hosted checkout completion not automated)"},
+  "test_credentials": "mary@example.com / Blessed123! ; admin@storybook.faith / Grace123! ; Stripe test card 4242 4242 4242 4242",
+  "seed_data_creation": "Registered ephemeral 'other_*' users for ownership tests. Contact-message doc inserted. 2 short-lived storybooks created during test_download_while_generating & test_checkout_on_generating_returns_409 (deleted). Real Stripe checkout sessions created against existing ready book 6aa4b27adb5f5db35a62fa97 (payment_transactions + orders rows inserted, status pending).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Existing ready 5-page book id 6aa4b27adb5f5db35a62fa97 belongs to mary@example.com and is unpaid — reuse for checkout/download tests without waiting for generation. Story generation is currently completely broken due to Emergent LLM key budget exhaustion (litellm.RateLimitError). Once the key is refreshed, re-run only the 2 generation tests: `pytest backend/tests/backend_test.py::test_generation_ready backend/tests/backend_test.py::test_content_moderation_refused -v`. Frontend Stripe checkout completion is not automated in these tests — main agent should manually complete a Stripe test purchase (4242…) to validate /payment/success → /download/:id → PDF/ZIP download and viewer showing viewer-download instead of viewer-unlock, and the /orders row transitioning to status='paid'.",
+  "rca of the issue": "Root cause of the 2 backend test failures: the Emergent LLM proxy key 'daiar4l8kscs73e8a9pg' has exceeded its budget quota, so litellm's OpenAI chat completion call returns a RateLimitError. In story_service.generate_storybook this propagates as a plain Exception (not RefusalError), so _run_generation writes status='failed' with error='Could not generate the story: …Budget has been exceeded!…'. Reproduction: POST /api/storybooks with any valid payload and poll — status transitions generating→failed in ~10-20s. Mitigation: (1) refresh/increase the Emergent LLM key budget, (2) optionally add a RateLimit-specific except branch that returns a friendlier error and possibly retries once, (3) add a stale-generating sweeper to prevent stuck rows if the worker dies mid-run."
+}

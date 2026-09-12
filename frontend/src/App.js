@@ -9,6 +9,17 @@ import Register from "@/pages/Register";
 import Dashboard from "@/pages/Dashboard";
 import Create from "@/pages/Create";
 import Viewer from "@/pages/Viewer";
+import Occasions from "@/pages/Occasions";
+import Pricing from "@/pages/Pricing";
+import Checkout from "@/pages/Checkout";
+import PaymentSuccess from "@/pages/PaymentSuccess";
+import Orders from "@/pages/Orders";
+import Download from "@/pages/Download";
+import About from "@/pages/About";
+import Contact from "@/pages/Contact";
+import Legal from "@/pages/Legal";
+
+const guard = (el) => <ProtectedRoute>{el}</ProtectedRoute>;
 
 function App() {
     return (
@@ -19,30 +30,25 @@ function App() {
                         <Route path="/" element={<Landing />} />
                         <Route path="/login" element={<Login />} />
                         <Route path="/register" element={<Register />} />
-                        <Route
-                            path="/dashboard"
-                            element={
-                                <ProtectedRoute>
-                                    <Dashboard />
-                                </ProtectedRoute>
-                            }
-                        />
-                        <Route
-                            path="/create"
-                            element={
-                                <ProtectedRoute>
-                                    <Create />
-                                </ProtectedRoute>
-                            }
-                        />
-                        <Route
-                            path="/book/:id"
-                            element={
-                                <ProtectedRoute>
-                                    <Viewer />
-                                </ProtectedRoute>
-                            }
-                        />
+                        <Route path="/occasions" element={<Occasions />} />
+                        <Route path="/pricing" element={<Pricing />} />
+                        <Route path="/about" element={<About />} />
+                        <Route path="/contact" element={<Contact />} />
+                        <Route path="/privacy" element={<Legal slug="privacy" />} />
+                        <Route path="/terms" element={<Legal slug="terms" />} />
+                        <Route path="/refund-policy" element={<Legal slug="refund-policy" />} />
+                        <Route path="/copyright" element={<Legal slug="copyright" />} />
+                        <Route path="/ai-disclosure" element={<Legal slug="ai-disclosure" />} />
+                        <Route path="/cookie-policy" element={<Legal slug="cookie-policy" />} />
+
+                        <Route path="/dashboard" element={guard(<Dashboard />)} />
+                        <Route path="/create" element={guard(<Create />)} />
+                        <Route path="/preview/:id" element={guard(<Viewer />)} />
+                        <Route path="/book/:id" element={guard(<Viewer />)} />
+                        <Route path="/checkout/:id" element={guard(<Checkout />)} />
+                        <Route path="/payment/success" element={guard(<PaymentSuccess />)} />
+                        <Route path="/orders" element={guard(<Orders />)} />
+                        <Route path="/download/:id" element={guard(<Download />)} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                 </BrowserRouter>

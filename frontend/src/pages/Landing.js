@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
+import CookieBanner from "@/components/CookieBanner";
 import { Button } from "@/components/ui/button";
-import { HERO_OCCASIONS } from "@/lib/options";
-import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, Church } from "lucide-react";
+import { HERO_OCCASIONS, PAGE_TIERS, money } from "@/lib/options";
+import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, Church, Download, ArrowRight } from "lucide-react";
 
 const fadeUp = {
     hidden: { opacity: 0, y: 24 },
@@ -107,6 +109,9 @@ export default function Landing() {
                         </motion.div>
                     ))}
                 </div>
+                <Link to="/occasions" className="inline-flex items-center gap-2 mt-8 text-sm font-medium text-brand-sage hover:text-brand-sageDark" data-testid="landing-all-occasions">
+                    Browse all 28 occasions <ArrowRight className="w-4 h-4" />
+                </Link>
             </section>
 
             {/* How it works */}
@@ -116,11 +121,12 @@ export default function Landing() {
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Simple & prayerful</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">How it works</h2>
                     </div>
-                    <div className="grid md:grid-cols-3 gap-8">
+                    <div className="grid md:grid-cols-4 gap-8">
                         {[
                             { icon: BookOpen, t: "Choose the occasion", d: "Pick an occasion, Christian tradition, and the values you want to celebrate." },
                             { icon: Sparkles, t: "We craft the story", d: "A wholesome, faith-centered story is written and illustrated page by page." },
-                            { icon: Heart, t: "Keep & share", d: "Preview your storybook, revisit it anytime, and share the blessing." },
+                            { icon: Heart, t: "Preview for free", d: "Read every page and see every illustration before you decide." },
+                            { icon: Download, t: "Unlock & download", d: "Pay once for a print-ready PDF and every illustration — yours forever." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -134,8 +140,31 @@ export default function Landing() {
                 </div>
             </section>
 
+            {/* Pricing teaser */}
+            <section className="max-w-6xl mx-auto px-6 py-20">
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+                    <div className="max-w-xl">
+                        <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Pay only to download.</h2>
+                    </div>
+                    <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">
+                        See full pricing <ArrowRight className="w-4 h-4" />
+                    </Link>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="landing-pricing">
+                    {PAGE_TIERS.map((t) => (
+                        <Link key={t.pages} to={`/create?pages=${t.pages}`}
+                            className={`rounded-2xl p-6 border transition-transform hover:-translate-y-1 ${t.popular ? "bg-brand-sageDark text-white border-brand-sageDark" : "bg-white border-black/5 soft-shadow"}`}>
+                            <p className={`text-xs tracking-[0.2em] uppercase font-medium ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>{t.pages} pages</p>
+                            <p className="font-serif text-2xl font-medium mt-1">{t.name}</p>
+                            <p className="font-serif text-4xl mt-4">{money(t.price)}</p>
+                        </Link>
+                    ))}
+                </div>
+            </section>
+
             {/* Content promise */}
-            <section className="max-w-4xl mx-auto px-6 py-24 text-center">
+            <section className="max-w-4xl mx-auto px-6 py-24 text-center border-t border-black/5">
                 <Church className="w-8 h-8 text-brand-sage mx-auto mb-6" strokeWidth={1.5} />
                 <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight leading-snug">
                     Our content promise
@@ -153,10 +182,8 @@ export default function Landing() {
                 </Link>
             </section>
 
-            <footer className="border-t border-black/5 py-10 text-center text-sm text-brand-ink2">
-                <p className="font-serif text-xl text-brand-ink mb-1">Living Pages</p>
-                <p>Wholesome Christian storybooks, made with love.</p>
-            </footer>
+            <Footer />
+            <CookieBanner />
         </div>
     );
 }

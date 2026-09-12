@@ -26,7 +26,16 @@ export default function Dashboard() {
             setBooks([]);
         }
     };
-    useEffect(() => { load(); }, []);
+    useEffect(() => {
+        load();
+        const t = setInterval(() => {
+            setBooks((b) => {
+                if (b && b.some((x) => x.status === "generating")) load();
+                return b;
+            });
+        }, 6000);
+        return () => clearInterval(t);
+    }, []);
 
     const remove = async () => {
         const id = toDelete;
@@ -51,11 +60,16 @@ export default function Dashboard() {
                         </p>
                         <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight">My Storybooks</h1>
                     </div>
-                    <Button onClick={() => navigate("/create")}
-                        className="bg-brand-sand hover:bg-brand-sandDark text-white rounded-full h-11 px-6 gap-2"
-                        data-testid="dashboard-create">
-                        <Plus className="w-4 h-4" /> New Storybook
-                    </Button>
+                    <div className="flex gap-3">
+                        <Link to="/orders">
+                            <Button variant="outline" className="rounded-full h-11 px-6" data-testid="dashboard-orders">My Orders</Button>
+                        </Link>
+                        <Button onClick={() => navigate("/create")}
+                            className="bg-brand-sand hover:bg-brand-sandDark text-white rounded-full h-11 px-6 gap-2"
+                            data-testid="dashboard-create">
+                            <Plus className="w-4 h-4" /> New Storybook
+                        </Button>
+                    </div>
                 </div>
 
                 {books === null ? (
@@ -78,17 +92,22 @@ export default function Dashboard() {
                                 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
                                 transition={{ duration: 0.4, delay: i * 0.05 }}
                                 className="group relative">
-                                <Link to={`/book/${b.id}`} data-testid={`book-card-${b.id}`}
+                                <Link to={`/preview/${b.id}`} data-testid={`book-card-${b.id}`}
                                     className="block rounded-xl overflow-hidden border border-black/5 bg-white soft-shadow transition-transform duration-200 hover:-translate-y-1">
-                                    <div className="aspect-[3/4] bg-brand-bgAlt overflow-hidden">
+                                    <div className="aspect-[3/4] bg-brand-bgAlt overflow-hidden relative">
                                         {b.cover_image ? (
                                             <img src={b.cover_image} alt={b.title}
                                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
                                         ) : (
                                             <div className="w-full h-full flex items-center justify-center">
-                                                <BookOpen className="w-10 h-10 text-brand-sandLight" />
+                                                {b.status === "generating" ? <Loader2 className="w-8 h-8 text-brand-sand animate-spin" /> : <BookOpen className="w-10 h-10 text-brand-sandLight" />}
                                             </div>
                                         )}
+                                        <span className={`absolute bottom-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide ${
+                                            b.is_paid ? "bg-brand-sage text-white" : b.status === "generating" ? "bg-brand-gold text-brand-ink" : b.status === "ready" ? "bg-white/90 text-brand-ink2" : "bg-destructive/90 text-white"
+                                        }`} data-testid={`book-status-${b.id}`}>
+                                            {b.is_paid ? "Purchased" : b.status === "generating" ? "Creating…" : b.status === "ready" ? "Preview" : b.status === "refused" ? "Declined" : "Failed"}
+                                        </span>
                                     </div>
                                     <div className="p-4">
                                         <p className="text-[11px] tracking-[0.15em] uppercase text-brand-sage font-medium">{b.occasion}</p>

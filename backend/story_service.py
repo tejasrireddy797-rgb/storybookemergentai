@@ -1,14 +1,28 @@
 import asyncio
 import base64
+import io
 import json
 import os
 import uuid
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
+from PIL import Image
 
 from models import CreateStoryInput
 
 API_KEY = os.environ.get("EMERGENT_LLM_KEY")
+IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+
+
+def _compress(mime: str, b64: str) -> str:
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+        img.thumbnail((1024, 1024))
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=86, optimize=True)
+        return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    except Exception:  # noqa: BLE001
+        return f"data:{mime};base64,{b64}"
 
 CONTENT_POLICY = (
     "You are a Christian faith-based personalized storybook generator. "
@@ -40,6 +54,13 @@ def _build_prompt(data: CreateStoryInput) -> str:
             + (f' — Reference: {data.bible_reference.strip()}' if data.bible_reference.strip() else "")
         )
     values = ", ".join(data.values) if data.values else "love, faith, and gratitude"
+    prayer_block = "No custom prayer requested; leave \"custom_prayer\" as an empty string."
+    if data.custom_prayer_request.strip():
+        prayer_block = (
+            "The customer requested a personalized prayer/message page based on these words: "
+            f'"{data.custom_prayer_request.strip()}". Write a warm 4-7 sentence prayer or message '
+            f"addressed to {data.recipient_name} in \"custom_prayer\" (no invented scripture quotes)."
+        )
     return f"""Create a personalized Christian storybook as a JSON object.
 
 Recipient name: {data.recipient_name}
@@ -51,6 +72,7 @@ Tone: {data.tone}
 Extra personal details: {data.details or "none"}
 Number of story pages: {data.page_count}
 Bible verse rule: {verse_block}
+Custom prayer rule: {prayer_block}
 
 Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
 {{
@@ -63,6 +85,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "pages": [
     {{"text": "2-4 warm sentences of story for this page", "illustration_prompt": "vivid visual scene description, no text/words in the image"}}
   ],
+  "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
 }}
 
@@ -103,19 +126,20 @@ async def _generate_image(prompt: str, art_style: str) -> str:
         "gentle earthy palette. Absolutely no text, letters, or words in the image."
     )
     try:
-        chat = LlmChat(
-            api_key=API_KEY,
-            session_id=f"img-{uuid.uuid4()}",
-            system_message="You are an illustrator that creates wholesome storybook art.",
-        ).with_model("gemini", "gemini-3.1-flash-image-preview").with_params(
-            modalities=["image", "text"]
-        )
-        _, images = await chat.send_message_multimodal_response(
-            UserMessage(text=full_prompt)
-        )
+        async with IMAGE_CONCURRENCY:
+            chat = LlmChat(
+                api_key=API_KEY,
+                session_id=f"img-{uuid.uuid4()}",
+                system_message="You are an illustrator that creates wholesome storybook art.",
+            ).with_model("gemini", "gemini-3.1-flash-image-preview").with_params(
+                modalities=["image", "text"]
+            )
+            _, images = await chat.send_message_multimodal_response(
+                UserMessage(text=full_prompt)
+            )
         if images:
             img = images[0]
-            return f"data:{img['mime_type']};base64,{img['data']}"
+            return _compress(img["mime_type"], img["data"])
     except Exception as exc:  # noqa: BLE001
         print(f"[image_gen] failed: {str(exc)[:120]}")
     return ""
@@ -156,5 +180,6 @@ async def generate_storybook(data: CreateStoryInput) -> dict:
         "dedication": story.get("dedication", ""),
         "cover_image": cover_image,
         "pages": built_pages,
+        "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
         "closing_blessing": story.get("closing_blessing", ""),
     }
