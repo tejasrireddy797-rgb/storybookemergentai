@@ -12,6 +12,13 @@ from models import CreateStoryInput
 
 API_KEY = os.environ.get("EMERGENT_LLM_KEY")
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+CHRISTIAN_VISUAL_RULES = (
+    "This is a Christian storybook: characters must have plain, unmarked foreheads — strictly NO bindi, tilak, "
+    "kumkum, sindoor, or any forehead dot or mark. Do NOT include symbols, garments, idols, or imagery from other "
+    "religions (no Hindu, Buddhist, Islamic, or occult symbols, no statues of deities, no zodiac). Christian imagery "
+    "such as a simple cross, church, open Bible, praying hands, dove, or candlelight is welcome when it fits the scene. "
+    "Clothing is modest, everyday, Western or culturally neutral."
+)
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.6-luna")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1.5")
@@ -94,9 +101,9 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "title": "short evocative storybook title",
   "subtitle": "a gentle one-line subtitle",
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
-  "cover_illustration_prompt": "vivid visual description for the cover art, no text in image",
+  "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
-    {{"text": "2-4 warm sentences of story for this page", "illustration_prompt": "vivid visual scene description, no text/words in the image"}}
+    {{"text": "2-4 warm sentences of story for this page", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
@@ -172,14 +179,16 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
     full_prompt = (
         f"{art_style} children's storybook illustration. {prompt}. "
         "Warm, wholesome, reverent Christian family art, soft natural lighting, "
-        "gentle earthy palette. Absolutely no text, letters, or words in the image."
+        "gentle earthy palette. Absolutely no text, letters, or words in the image. "
+        + CHRISTIAN_VISUAL_RULES
     )
     if refs:
         full_prompt += (
             " The attached reference photos show the real people this story is about"
             + (f" ({photo_notes.strip()})" if photo_notes.strip() else "")
             + ". Keep their likeness recognizable (face shape, hair, skin tone, age) while rendering them in the illustration style. "
-            "Depict them modestly and respectfully."
+            "Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
+            "the forehead must be plain and unmarked."
         )
     if use_openai():
         try:

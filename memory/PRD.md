@@ -91,6 +91,11 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
   refused/failed w/ review toggle), frontend /admin (AdminRoute role check, nav-admin link). Tests 23/23 + 6/6 UI.
 - Deployment check PASS; CORS built from FRONTEND_URL + CORS_ORIGINS; .gitignore excludes memory/test_credentials.md.
 
+### 2026-06-12 (iteration 8)
+- User reported OpenAI images adding a bindi. Added CHRISTIAN_VISUAL_RULES to every illustration prompt (no bindi/
+  tilak/forehead marks, no other religions' symbols, Christian imagery welcome, plain unmarked forehead with refs)
+  and to the story writer's illustration_prompt schema. Verified with a real gpt-image-1.5 render (memory/bindi_check.jpg).
+
 ## Known issues / blockers
 - Preview proxy rewrites cookies to SameSite=None; Partitioned (not an app issue). Frontend uses Bearer tokens.
 - Payment webhook disabled until a real STRIPE_WEBHOOK_SECRET exists (status polling marks orders paid instead).
