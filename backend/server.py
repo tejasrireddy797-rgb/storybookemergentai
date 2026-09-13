@@ -9,7 +9,9 @@ import uuid
 
 from bson import ObjectId
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Response, UploadFile
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from PIL import Image
 from starlette.middleware.cors import CORSMiddleware
 
@@ -32,6 +34,14 @@ api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
 MAX_PHOTOS = 5
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
+MAX_CONCURRENT_GENERATIONS = 2
+MAX_STORYBOOKS_PER_DAY = 6
+MAX_CONTACT_PER_HOUR = 5
+
+
+def _client_ip(request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
 
 
 @api_router.get("/")
@@ -45,8 +55,13 @@ async def pricing():
 
 
 @api_router.post("/contact", status_code=201)
-async def contact(body: ContactInput):
-    doc = {**body.model_dump(), "read": False, "created_at": utcnow_iso()}
+async def contact(body: ContactInput, request: Request):
+    ip = _client_ip(request)
+    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    recent = await db.contact_messages.count_documents({"ip": ip, "created_at": {"$gte": since}})
+    if recent >= MAX_CONTACT_PER_HOUR:
+        raise HTTPException(status_code=429, detail="You've sent several messages recently. Please try again later.")
+    doc = {**body.model_dump(), "ip": ip, "read": False, "created_at": utcnow_iso()}
     res = await db.contact_messages.insert_one(doc)
     return {"id": str(res.inserted_id), "ok": True}
 
@@ -79,7 +94,7 @@ async def upload_photo(file: UploadFile = File(...), current=Depends(get_current
         result = await asyncio.to_thread(put_object, path, small, "image/jpeg")
     except Exception as exc:  # noqa: BLE001
         logger.exception("photo upload failed")
-        raise HTTPException(status_code=502, detail=f"Photo storage unavailable: {str(exc)[:80]}")
+        raise HTTPException(status_code=502, detail="Photo storage is temporarily unavailable. Please try again.")
     photo = Photo(user_id=str(current["_id"]), storage_path=result["path"], original_filename=file.filename or "",
                   size=result.get("size", len(small)))
     res = await db.photos.insert_one(photo.to_mongo())
@@ -151,7 +166,7 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "refused", "error": exc.message}})
     except Exception as exc:  # noqa: BLE001
         logger.exception("story generation failed")
-        msg = "Our story engine is temporarily unavailable. Please try again a little later." if "Budget" in str(exc) or "RateLimit" in str(exc) else f"Could not generate the story: {str(exc)[:150]}"
+        msg = "Our story engine is temporarily unavailable. Please try again a little later."
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed", "error": msg}})
 
 
@@ -161,6 +176,14 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         raise HTTPException(status_code=422, detail=f"Page count must be one of {PAGE_COUNTS}")
     if body.photo_ids and not body.photo_consent:
         raise HTTPException(status_code=422, detail="Please confirm you have permission to use the photos")
+    uid = str(current["_id"])
+    generating = await db.storybooks.count_documents({"user_id": uid, "status": "generating"})
+    if generating >= MAX_CONCURRENT_GENERATIONS:
+        raise HTTPException(status_code=429, detail="You already have storybooks being created. Please wait for them to finish.")
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    today = await db.storybooks.count_documents({"user_id": uid, "created_at": {"$gte": since}})
+    if today >= MAX_STORYBOOKS_PER_DAY:
+        raise HTTPException(status_code=429, detail=f"You can create up to {MAX_STORYBOOKS_PER_DAY} storybook previews per day. Please come back tomorrow.")
     tier = tier_for_pages(body.page_count)
     book = Storybook(
         user_id=str(current["_id"]),

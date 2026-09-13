@@ -134,7 +134,7 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
     except stripe.error.StripeError as exc:
         await db.orders.update_one({"_id": order_res.inserted_id}, {"$set": {"status": "failed", "updated_at": _now()}})
         logger.exception("stripe checkout failed")
-        raise HTTPException(status_code=502, detail=f"Payment provider error: {str(exc)[:120]}")
+        raise HTTPException(status_code=502, detail="Our payment provider could not start checkout. Please try again.")
 
     await db.orders.update_one({"_id": order_res.inserted_id}, {"$set": {"session_id": session.id}})
     await db.payment_transactions.insert_one({
@@ -146,9 +146,9 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
 
 
 @payments_router.get("/payments/status/{session_id}")
-async def payment_status(session_id: str):
+async def payment_status(session_id: str, current=Depends(get_current_user)):
     record = await db.payment_transactions.find_one({"session_id": session_id})
-    if not record:
+    if not record or record.get("user_id") != str(current["_id"]):
         raise HTTPException(status_code=404, detail="Transaction not found")
     if record.get("payment_status") != "paid":
         try:
@@ -164,6 +164,9 @@ async def payment_status(session_id: str):
 
 @payments_router.post("/stripe/webhook")
 async def stripe_webhook(request: Request):
+    if not STRIPE_WEBHOOK_SECRET:
+        logger.warning("stripe webhook received but STRIPE_WEBHOOK_SECRET is not configured; ignoring")
+        raise HTTPException(status_code=503, detail="Webhook not configured")
     payload = await request.body()
     sig = request.headers.get("stripe-signature", "")
     try:

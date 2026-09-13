@@ -78,8 +78,40 @@ async def get_current_user(
 def _set_cookie(response: Response, token: str):
     response.set_cookie(
         key="access_token", value=token, httponly=True, secure=True,
-        samesite="none", max_age=604800, path="/",
+        samesite="lax", max_age=604800, path="/",
     )
+
+
+MAX_FAILED = 5
+LOCKOUT_MINUTES = 15
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else request.client.host if request.client else "unknown")
+
+
+async def _check_lockout(identifier: str):
+    rec = await db.login_attempts.find_one({"identifier": identifier})
+    if rec and rec.get("count", 0) >= MAX_FAILED:
+        locked_until = datetime.fromisoformat(rec["locked_until"]) if rec.get("locked_until") else None
+        if locked_until and locked_until > datetime.now(timezone.utc):
+            raise HTTPException(status_code=429, detail="Too many failed attempts. Please try again in 15 minutes.")
+        await db.login_attempts.delete_one({"identifier": identifier})
+
+
+async def _record_failure(identifier: str):
+    now = datetime.now(timezone.utc)
+    rec = await db.login_attempts.find_one_and_update(
+        {"identifier": identifier},
+        {"$inc": {"count": 1}, "$set": {"updated_at": now.isoformat()}},
+        upsert=True, return_document=True,
+    )
+    if rec and rec.get("count", 0) >= MAX_FAILED:
+        await db.login_attempts.update_one(
+            {"identifier": identifier},
+            {"$set": {"locked_until": (now + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()}},
+        )
 
 
 @auth_router.post("/register")
@@ -102,11 +134,15 @@ async def register(body: RegisterInput, response: Response):
 
 
 @auth_router.post("/login")
-async def login(body: LoginInput, response: Response):
+async def login(body: LoginInput, response: Response, request: Request):
     email = body.email.lower().strip()
+    identifier = f"{_client_ip(request)}:{email}"
+    await _check_lockout(identifier)
     user = await db.users.find_one({"email": email})
     if not user or not verify_password(body.password, user["password_hash"]):
+        await _record_failure(identifier)
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    await db.login_attempts.delete_one({"identifier": identifier})
     token = create_access_token(str(user["_id"]), email)
     _set_cookie(response, token)
     return {"user": _public_user(user), "token": token}
@@ -124,8 +160,12 @@ async def me(current=Depends(get_current_user)):
 
 
 async def seed_admin():
-    admin_email = os.environ.get("ADMIN_EMAIL", "admin@example.com").lower()
-    admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    await db.users.create_index("email", unique=True)
+    await db.login_attempts.create_index("identifier")
+    admin_email = os.environ.get("ADMIN_EMAIL", "").lower()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    if not admin_email or len(admin_password) < 8:
+        return
     existing = await db.users.find_one({"email": admin_email})
     if existing is None:
         await db.users.insert_one({

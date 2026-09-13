@@ -78,7 +78,17 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
 - Homepage hero sample replaced with the OpenAI-generated page.
 - Testing agent iteration_4: 11/11 backend, all frontend flows pass (incl. one real generation with a photo).
 
+### 2026-06-12 (iteration 6 — security audit remediation)
+- Audit (security_audit_agent) found CRITICAL forgeable Stripe webhook (empty secret) + MEDIUM unbounded AI spend.
+- Fixed: webhook → 503 unless STRIPE_WEBHOOK_SECRET set; quotas (2 concurrent generations, 6 storybooks/24h → 429);
+  login lockout 5 fails/15 min per ip:email (login_attempts); password min 8; /api/payments/status requires
+  auth + ownership; contact 5/IP/hour; generic error messages (no str(exc)); cookie SameSite=lax; seed_admin
+  requires ADMIN_PASSWORD ≥ 8 (no weak default). Tests: backend/tests/test_iteration5.py 13/14 (1 proxy false positive).
+- Deferred by user: Admin dashboard, Gift email (needs provider), single-page regenerate.
+
 ## Known issues / blockers
+- Preview proxy rewrites cookies to SameSite=None; Partitioned (not an app issue). Frontend uses Bearer tokens.
+- Payment webhook disabled until a real STRIPE_WEBHOOK_SECRET exists (status polling marks orders paid instead).
 - Universal LLM key balance was restored (LLM check OK on 2026-06-12); user could not switch to own keys —
   keep Universal Key. Watch balance.
 - Stripe claimable sandbox provisioning failing (proxy 500) → retry `POST /stripe/sandboxes` later, then write
