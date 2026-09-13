@@ -268,7 +268,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
 # ---------- Gift sharing ----------
 def _public_book(doc: dict, owner: dict | None) -> dict:
     book = Storybook.from_mongo(doc).model_dump(by_alias=False)
-    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error"):
+    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error", "review_flags", "needs_review", "cover_prompt"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
     return book

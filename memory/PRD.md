@@ -96,6 +96,15 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
   tilak/forehead marks, no other religions' symbols, Christian imagery welcome, plain unmarked forehead with refs)
   and to the story writer's illustration_prompt schema. Verified with a real gpt-image-1.5 render (memory/bindi_check.jpg).
 
+### 2026-06-12 (iteration 9)
+- Automatic illustration review: story_service.review_image (GPT-5.6 Luna vision, Gemini fallback) checks every
+  image for bindi/forehead marks, other-religion symbols, text, immodesty, violence; auto-regenerates once; unresolved
+  → storybook.review_flags + needs_review. Admin Flagged tab lists them with thumbnails + Regenerate button
+  (POST /api/admin/flagged/{id}/regenerate/{page}). Tests 10/10 + UI pass.
+- Lulu Print API playbook retrieved (integration_expert). NOT implemented — needs user: Lulu sandbox client key/secret,
+  POD package ID from Lulu pricing calculator, book format choice. Requires public PDF URLs (serve via tokenized
+  backend endpoint), full-bleed interior (trim+0.25in), cover spread from /cover-dimensions/.
+
 ## Known issues / blockers
 - Preview proxy rewrites cookies to SameSite=None; Partitioned (not an app issue). Frontend uses Bearer tokens.
 - Payment webhook disabled until a real STRIPE_WEBHOOK_SECRET exists (status polling marks orders paid instead).

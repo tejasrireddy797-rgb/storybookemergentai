@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2 } from "lucide-react";
+import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 const TABS = [
@@ -92,29 +92,64 @@ function Orders({ items }) {
 }
 
 function Flagged({ items, reload }) {
+    const [busy, setBusy] = useState("");
     const review = async (b) => {
         await api.patch(`/admin/flagged/${b.id}`, { reviewed: !b.reviewed });
         reload();
     };
+    const regen = async (b, page) => {
+        setBusy(`${b.id}-${page}`);
+        try {
+            const { data } = await api.post(`/admin/flagged/${b.id}/regenerate/${page}`, {}, { timeout: 180000 });
+            toast[data.review?.ok ? "success" : "warning"](data.review?.ok ? "Illustration regenerated and passed review." : `Regenerated but still flagged: ${(data.review?.issues || []).join(", ")}`);
+            reload();
+        } catch (err) {
+            toast.error(formatApiErrorDetail(err.response?.data?.detail));
+        } finally { setBusy(""); }
+    };
     if (!items.length) return <p className="text-brand-ink2 py-10 text-center" data-testid="admin-empty">Nothing flagged — every story passed.</p>;
     return (
         <div className="space-y-3">
-            {items.map((b) => (
-                <div key={b.id} className={`bg-white rounded-2xl border p-5 ${b.reviewed ? "border-black/5 opacity-75" : "border-destructive/40 soft-shadow"}`} data-testid={`admin-flagged-${b.id}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${b.status === "refused" ? "bg-brand-gold/25 text-brand-sandDark" : "bg-destructive/10 text-destructive"}`}>{b.status === "refused" ? "Declined by content policy" : "Generation failed"}</span>
-                            <p className="font-serif text-xl mt-2">For {b.recipient_name} · {b.occasion}</p>
-                            <p className="text-xs text-brand-ink2">{b.customer?.name} · {b.customer?.email} · {fmt(b.created_at)}</p>
+            {items.map((b) => {
+                const openFlags = (b.review_flags || []).filter((f) => !f.resolved);
+                const kind = b.status === "refused" ? "Declined by content policy" : b.status === "failed" ? "Generation failed" : "Illustration needs review";
+                const kindCls = b.status === "refused" ? "bg-brand-gold/25 text-brand-sandDark" : b.status === "failed" ? "bg-destructive/10 text-destructive" : "bg-brand-sky/30 text-brand-ink";
+                return (
+                    <div key={b.id} className={`bg-white rounded-2xl border p-5 ${b.reviewed ? "border-black/5 opacity-75" : "border-destructive/40 soft-shadow"}`} data-testid={`admin-flagged-${b.id}`}>
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${kindCls}`} data-testid={`admin-flagged-kind-${b.id}`}>{kind}</span>
+                                <p className="font-serif text-xl mt-2">{b.title || `For ${b.recipient_name}`} · {b.occasion}</p>
+                                <p className="text-xs text-brand-ink2">{b.customer?.name} · {b.customer?.email} · {fmt(b.created_at)}</p>
+                            </div>
+                            <div className="flex gap-2">
+                                {b.status === "ready" && <Link to={`/preview/${b.id}`} className="text-sm text-brand-ink2 hover:text-brand-ink self-center">View</Link>}
+                                <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => review(b)} data-testid={`admin-flagged-toggle-${b.id}`}>
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> {b.reviewed ? "Reopen" : "Mark reviewed"}
+                                </Button>
+                            </div>
                         </div>
-                        <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => review(b)} data-testid={`admin-flagged-toggle-${b.id}`}>
-                            <CheckCircle2 className="w-3.5 h-3.5" /> {b.reviewed ? "Reopen" : "Mark reviewed"}
-                        </Button>
+                        {b.error && <p className="mt-3 text-sm text-brand-ink2 leading-relaxed"><span className="font-medium text-brand-ink">Reason:</span> {b.error}</p>}
+                        {b.details && <p className="mt-2 text-sm text-brand-ink2"><span className="font-medium text-brand-ink">Customer details:</span> {b.details}</p>}
+                        {openFlags.length > 0 && (
+                            <div className="mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid={`admin-flag-list-${b.id}`}>
+                                {openFlags.map((f) => (
+                                    <div key={f.page} className="rounded-xl border border-black/5 overflow-hidden bg-brand-bgAlt">
+                                        {b.flagged_images?.[String(f.page)] && <img src={b.flagged_images[String(f.page)]} alt="" className="w-full h-36 object-cover" />}
+                                        <div className="p-3">
+                                            <p className="text-xs font-medium">{f.page === 0 ? "Cover" : `Page ${f.page}`}{f.regenerated ? " · auto-retried" : ""}</p>
+                                            <p className="text-xs text-brand-ink2 mt-1">{(f.issues || []).join("; ")}</p>
+                                            <Button size="sm" className="mt-2 h-8 rounded-full bg-brand-sage text-white gap-1.5" disabled={!!busy} onClick={() => regen(b, f.page)} data-testid={`admin-regen-${b.id}-${f.page}`}>
+                                                {busy === `${b.id}-${f.page}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Regenerate
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
-                    <p className="mt-3 text-sm text-brand-ink2 leading-relaxed"><span className="font-medium text-brand-ink">Reason:</span> {b.error}</p>
-                    {b.details && <p className="mt-2 text-sm text-brand-ink2"><span className="font-medium text-brand-ink">Customer details:</span> {b.details}</p>}
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 }

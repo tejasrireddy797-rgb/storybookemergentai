@@ -88,8 +88,11 @@ class Storybook(BaseDocument):
     share_message: str = ""
     share_enabled: bool = False
     cover_image: str = ""
+    cover_prompt: str = ""
     pages: List[StoryPage] = []
     closing_blessing: str = ""
+    review_flags: List[dict] = []
+    needs_review: bool = False
     status: str = "generating"
     error: str = ""
     is_paid: bool = False

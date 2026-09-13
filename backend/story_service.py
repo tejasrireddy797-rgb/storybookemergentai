@@ -12,6 +12,18 @@ from models import CreateStoryInput
 
 API_KEY = os.environ.get("EMERGENT_LLM_KEY")
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+RETRY_EMPHASIS = (
+    "IMPORTANT: the previous attempt contained inappropriate elements. Render a plain unmarked forehead, "
+    "no religious symbols other than Christian ones, no text, fully modest and gentle."
+)
+REVIEW_PROMPT = (
+    "You are a content reviewer for a Christian children's storybook publisher. Examine this illustration and "
+    "answer ONLY with minified JSON {\"ok\": true|false, \"issues\": [\"...\"]}. Set ok=false if ANY of these appear: "
+    "a bindi, tilak, kumkum, sindoor or any dot/mark on a forehead; symbols, idols, deities, garments or gestures "
+    "specific to non-Christian religions (Hindu, Buddhist, Islamic, occult, zodiac, new-age); visible text or "
+    "letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or anything frightening for a "
+    "child. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+)
 CHRISTIAN_VISUAL_RULES = (
     "This is a Christian storybook: characters must have plain, unmarked foreheads — strictly NO bindi, tilak, "
     "kumkum, sindoor, or any forehead dot or mark. Do NOT include symbols, garments, idols, or imagery from other "
@@ -159,6 +171,42 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     return _compress("image/jpeg", b64) if b64 else ""
 
 
+async def review_image(data_url: str) -> dict:
+    if not data_url:
+        return {"ok": True, "issues": []}
+    if use_openai():
+        try:
+            r = await _openai_client().chat.completions.create(
+                model=OPENAI_TEXT_MODEL,
+                messages=[{"role": "user", "content": [
+                    {"type": "text", "text": REVIEW_PROMPT},
+                    {"type": "image_url", "image_url": {"url": data_url, "detail": "low"}},
+                ]}],
+                response_format={"type": "json_object"},
+            )
+            out = _parse_json(r.choices[0].message.content or "{}")
+            return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[review] openai failed, falling back: {str(exc)[:120]}")
+    try:
+        b64 = data_url.split(",", 1)[1]
+        chat = LlmChat(api_key=API_KEY, session_id=f"review-{uuid.uuid4()}", system_message="You review storybook illustrations.").with_model("gemini", "gemini-2.5-flash")
+        reply = await chat.send_message(UserMessage(text=REVIEW_PROMPT, file_contents=[ImageContent(b64)]))
+        out = _parse_json(reply)
+        return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
+    except Exception as exc:  # noqa: BLE001
+        print(f"[review] failed: {str(exc)[:120]}")
+        return {"ok": True, "issues": [], "error": "review unavailable"}
+
+
+async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | None = None) -> tuple[str, dict]:
+    """page_index 0 = cover, 1..N = story pages. Returns (image, review)."""
+    prompt = book.get("cover_prompt", book.get("title", "")) if page_index == 0 else book["pages"][page_index - 1].get("illustration_prompt", "")
+    img = await _generate_image(prompt + " " + RETRY_EMPHASIS, book.get("art_style") or "Soft Watercolor", refs, book.get("photo_notes", ""))
+    rev = await review_image(img) if img else {"ok": False, "issues": ["generation failed"]}
+    return img, rev
+
+
 async def _generate_story_json(data: CreateStoryInput) -> dict:
     if use_openai():
         try:
@@ -231,7 +279,25 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
     for p in pages:
         image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style, refs, data.photo_notes))
 
-    images = await asyncio.gather(*image_tasks)
+    images = list(await asyncio.gather(*image_tasks))
+    prompts = [story.get("cover_illustration_prompt", story.get("title", ""))] + [p.get("illustration_prompt", "") for p in pages]
+
+    # Safety review: flag non-Christian symbols etc.; regenerate once, re-check, flag for admin if still off.
+    review_flags = []
+    reviews = await asyncio.gather(*[review_image(img) for img in images])
+    for idx, (img, rev) in enumerate(zip(images, reviews)):
+        if not img or rev.get("ok", True):
+            continue
+        retry = await _generate_image(prompts[idx] + " " + RETRY_EMPHASIS, art_style, refs, data.photo_notes)
+        retry_rev = await review_image(retry) if retry else {"ok": False, "issues": rev.get("issues", [])}
+        if retry and retry_rev.get("ok", True):
+            images[idx] = retry
+            review_flags.append({"page": idx, "issues": rev.get("issues", []), "regenerated": True, "resolved": True})
+        else:
+            if retry:
+                images[idx] = retry
+            review_flags.append({"page": idx, "issues": (retry_rev.get("issues") or rev.get("issues", [])), "regenerated": bool(retry), "resolved": False})
+
     cover_image = images[0]
     page_images = images[1:]
 
@@ -249,7 +315,10 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
         "subtitle": story.get("subtitle", ""),
         "dedication": story.get("dedication", ""),
         "cover_image": cover_image,
+        "cover_prompt": prompts[0],
         "pages": built_pages,
         "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
         "closing_blessing": story.get("closing_blessing", ""),
+        "review_flags": review_flags,
+        "needs_review": any(not f["resolved"] for f in review_flags),
     }
