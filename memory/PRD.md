@@ -84,7 +84,12 @@ Add-on: Custom prayer/message page +$2.99. (Narration/animation/revision add-ons
   login lockout 5 fails/15 min per ip:email (login_attempts); password min 8; /api/payments/status requires
   auth + ownership; contact 5/IP/hour; generic error messages (no str(exc)); cookie SameSite=lax; seed_admin
   requires ADMIN_PASSWORD ≥ 8 (no weak default). Tests: backend/tests/test_iteration5.py 13/14 (1 proxy false positive).
-- Deferred by user: Admin dashboard, Gift email (needs provider), single-page regenerate.
+- Deferred by user: Gift email (needs provider), single-page regenerate.
+
+### 2026-06-12 (iteration 7)
+- Admin dashboard: backend/admin.py (require_admin; stats, messages + mark read, orders w/ customer, flagged
+  refused/failed w/ review toggle), frontend /admin (AdminRoute role check, nav-admin link). Tests 23/23 + 6/6 UI.
+- Deployment check PASS; CORS built from FRONTEND_URL + CORS_ORIGINS; .gitignore excludes memory/test_credentials.md.
 
 ## Known issues / blockers
 - Preview proxy rewrites cookies to SameSite=None; Partitioned (not an app issue). Frontend uses Bearer tokens.

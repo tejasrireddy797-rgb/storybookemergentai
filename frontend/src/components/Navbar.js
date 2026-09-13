@@ -48,6 +48,11 @@ export default function Navbar() {
                                 data-testid="nav-orders">
                                 My Orders
                             </Link>
+                            {user.role === "admin" && (
+                                <Link to="/admin" className="hidden sm:inline text-sm font-medium text-brand-gold hover:text-brand-sandDark transition-colors" data-testid="nav-admin">
+                                    Admin
+                                </Link>
+                            )}
                             <Button onClick={() => navigate("/create")}
                                 className="bg-brand-sand hover:bg-brand-sandDark text-white rounded-full px-5" data-testid="nav-create">
                                 Create a Story

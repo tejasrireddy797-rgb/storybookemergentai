@@ -1,0 +1,164 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import PageShell from "@/components/PageShell";
+import api, { formatApiErrorDetail } from "@/lib/api";
+import { money } from "@/lib/options";
+import { Button } from "@/components/ui/button";
+import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2 } from "lucide-react";
+import { toast } from "sonner";
+
+const TABS = [
+    ["messages", "Contact messages", Mail],
+    ["orders", "Orders", Receipt],
+    ["flagged", "Flagged stories", ShieldAlert],
+];
+
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
+
+function Stats({ stats }) {
+    const cards = [
+        [Users, "Customers", stats.users],
+        [BookOpen, "Storybooks", stats.storybooks],
+        [Receipt, "Paid orders", stats.paid_orders],
+        [DollarSign, "Revenue", money(stats.revenue)],
+        [Mail, "Unread messages", stats.unread_messages],
+        [ShieldAlert, "Needs review", stats.flagged],
+    ];
+    return (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="admin-stats">
+            {cards.map(([Icon, label, val]) => (
+                <div key={label} className="bg-white rounded-2xl border border-black/5 soft-shadow p-4">
+                    <Icon className="w-4 h-4 text-brand-sage" />
+                    <p className="font-serif text-3xl mt-2" data-testid={`stat-${label.toLowerCase().replace(/ /g, "-")}`}>{val}</p>
+                    <p className="text-xs text-brand-ink2 mt-0.5">{label}</p>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function Messages({ items, reload }) {
+    const toggle = async (m) => {
+        await api.patch(`/admin/messages/${m.id}`, { read: !m.read });
+        reload();
+    };
+    if (!items.length) return <p className="text-brand-ink2 py-10 text-center" data-testid="admin-empty">No messages yet.</p>;
+    return (
+        <div className="space-y-3">
+            {items.map((m) => (
+                <div key={m.id} className={`bg-white rounded-2xl border p-5 ${m.read ? "border-black/5 opacity-75" : "border-brand-gold/60 soft-shadow"}`} data-testid={`admin-message-${m.id}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p className="font-medium">{m.name} <span className="text-brand-ink2 font-normal">· {m.email}</span></p>
+                            {m.subject && <p className="font-serif text-xl mt-0.5">{m.subject}</p>}
+                        </div>
+                        <div className="flex items-center gap-3 text-xs text-brand-ink2">
+                            {fmt(m.created_at)}
+                            <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => toggle(m)} data-testid={`admin-message-toggle-${m.id}`}>
+                                {m.read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />} {m.read ? "Mark unread" : "Mark read"}
+                            </Button>
+                        </div>
+                    </div>
+                    <p className="mt-3 text-sm text-brand-ink2 whitespace-pre-wrap leading-relaxed">{m.message}</p>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function Orders({ items }) {
+    if (!items.length) return <p className="text-brand-ink2 py-10 text-center" data-testid="admin-empty">No orders yet.</p>;
+    return (
+        <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-x-auto">
+            <table className="w-full text-sm" data-testid="admin-orders-table">
+                <thead className="text-[11px] tracking-[0.15em] uppercase text-brand-sage border-b border-black/5">
+                    <tr>{["Date", "Customer", "Storybook", "Package", "Total", "Status"].map((h) => <th key={h} className="text-left px-4 py-3 font-medium">{h}</th>)}</tr>
+                </thead>
+                <tbody>
+                    {items.map((o) => (
+                        <tr key={o.id} className="border-b border-black/5 last:border-0" data-testid={`admin-order-${o.id}`}>
+                            <td className="px-4 py-3 text-brand-ink2 whitespace-nowrap">{fmt(o.created_at)}</td>
+                            <td className="px-4 py-3">{o.customer?.name}<br /><span className="text-xs text-brand-ink2">{o.customer?.email}</span></td>
+                            <td className="px-4 py-3 font-serif text-base">{o.storybook_title}</td>
+                            <td className="px-4 py-3 text-brand-ink2">{o.tier_name}{o.addons?.length ? " + prayer" : ""}</td>
+                            <td className="px-4 py-3 font-medium">{money(o.amount)}</td>
+                            <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs capitalize ${o.status === "paid" ? "bg-brand-sage/15 text-brand-sageDark" : "bg-black/5 text-brand-ink2"}`}>{o.status}</span></td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
+function Flagged({ items, reload }) {
+    const review = async (b) => {
+        await api.patch(`/admin/flagged/${b.id}`, { reviewed: !b.reviewed });
+        reload();
+    };
+    if (!items.length) return <p className="text-brand-ink2 py-10 text-center" data-testid="admin-empty">Nothing flagged — every story passed.</p>;
+    return (
+        <div className="space-y-3">
+            {items.map((b) => (
+                <div key={b.id} className={`bg-white rounded-2xl border p-5 ${b.reviewed ? "border-black/5 opacity-75" : "border-destructive/40 soft-shadow"}`} data-testid={`admin-flagged-${b.id}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${b.status === "refused" ? "bg-brand-gold/25 text-brand-sandDark" : "bg-destructive/10 text-destructive"}`}>{b.status === "refused" ? "Declined by content policy" : "Generation failed"}</span>
+                            <p className="font-serif text-xl mt-2">For {b.recipient_name} · {b.occasion}</p>
+                            <p className="text-xs text-brand-ink2">{b.customer?.name} · {b.customer?.email} · {fmt(b.created_at)}</p>
+                        </div>
+                        <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => review(b)} data-testid={`admin-flagged-toggle-${b.id}`}>
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {b.reviewed ? "Reopen" : "Mark reviewed"}
+                        </Button>
+                    </div>
+                    <p className="mt-3 text-sm text-brand-ink2 leading-relaxed"><span className="font-medium text-brand-ink">Reason:</span> {b.error}</p>
+                    {b.details && <p className="mt-2 text-sm text-brand-ink2"><span className="font-medium text-brand-ink">Customer details:</span> {b.details}</p>}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+export default function Admin() {
+    const [tab, setTab] = useState("messages");
+    const [stats, setStats] = useState(null);
+    const [data, setData] = useState({});
+    const [loading, setLoading] = useState(false);
+
+    const load = async (which = tab) => {
+        setLoading(true);
+        try {
+            const [{ data: s }, { data: items }] = await Promise.all([api.get("/admin/stats"), api.get(`/admin/${which}`)]);
+            setStats(s);
+            setData((d) => ({ ...d, [which]: items }));
+        } catch (err) {
+            toast.error(formatApiErrorDetail(err.response?.data?.detail));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { load(tab); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const items = data[tab] || [];
+    return (
+        <PageShell wide eyebrow="Admin" title="Living Pages dashboard" intro="Contact messages, orders, and stories that need a human look." testId="admin-page">
+            {stats && <Stats stats={stats} />}
+            <div className="mt-10 flex flex-wrap gap-2 border-b border-black/5 pb-3" data-testid="admin-tabs">
+                {TABS.map(([id, label, Icon]) => (
+                    <button key={id} onClick={() => setTab(id)} data-testid={`admin-tab-${id}`}
+                        className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium transition-colors ${tab === id ? "bg-brand-sageDark text-white" : "text-brand-ink2 hover:bg-black/5"}`}>
+                        <Icon className="w-4 h-4" /> {label}
+                    </button>
+                ))}
+                <Link to="/dashboard" className="ml-auto text-sm text-brand-ink2 hover:text-brand-ink self-center">My storybooks →</Link>
+            </div>
+            <div className="mt-6" data-testid={`admin-panel-${tab}`}>
+                {loading && !items.length ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
+                    tab === "messages" ? <Messages items={items} reload={() => load("messages")} /> :
+                    tab === "orders" ? <Orders items={items} /> :
+                    <Flagged items={items} reload={() => load("flagged")} />}
+            </div>
+        </PageShell>
+    );
+}

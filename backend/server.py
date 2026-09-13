@@ -17,6 +17,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
+from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
 from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
@@ -312,12 +313,13 @@ async def delete_storybook(book_id: str, current=Depends(get_current_user)):
 
 app.include_router(auth_router)
 app.include_router(payments_router)
+app.include_router(admin_router)
 app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=[os.environ.get("FRONTEND_URL", "http://localhost:3000"), "http://localhost:3000"],
+    allow_origins=list({o.strip() for o in [os.environ.get("FRONTEND_URL", ""), *os.environ.get("CORS_ORIGINS", "").split(",")] if o.strip()}),
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -19,8 +19,18 @@ import About from "@/pages/About";
 import Contact from "@/pages/Contact";
 import Legal from "@/pages/Legal";
 import Gift from "@/pages/Gift";
+import Admin from "@/pages/Admin";
+import { useAuth } from "@/context/AuthContext";
 
 const guard = (el) => <ProtectedRoute>{el}</ProtectedRoute>;
+
+function AdminRoute({ children }) {
+    const { user, ready } = useAuth();
+    if (!ready) return null;
+    if (!user) return <Navigate to="/login" replace />;
+    if (user.role !== "admin") return <Navigate to="/dashboard" replace />;
+    return children;
+}
 
 function App() {
     return (
@@ -52,6 +62,7 @@ function App() {
                         <Route path="/payment/success" element={guard(<PaymentSuccess />)} />
                         <Route path="/orders" element={guard(<Orders />)} />
                         <Route path="/download/:id" element={guard(<Download />)} />
+                        <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                 </BrowserRouter>
