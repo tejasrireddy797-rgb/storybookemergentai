@@ -64,3 +64,36 @@ def test_parse_prodigi_webhook_event():
     assert event["external_id"] == "print-abc"
     assert event["status"] == "SHIPPED"
     assert event["tracking_info"]["tracking_number"] == "1Z123"
+
+
+def test_parse_prodigi_webhook_event_alternate_payload_shapes():
+    payload = {
+        "eventType": "PRINT_JOB_STATUS_CHANGED",
+        "print_job": {
+            "print_job_id": "pj_456",
+            "external_id": "print-def",
+            "status": "DELIVERED",
+            "tracking_info": {"carrier": "UPS"},
+        },
+    }
+    event = ProdigiService.parse_status_event(payload)
+    assert event is not None
+    assert event["event_type"] == "PRINT_JOB_STATUS_CHANGED"
+    assert event["job_id"] == "pj_456"
+    assert event["external_id"] == "print-def"
+    assert event["status"] == "DELIVERED"
+    assert event["tracking_info"]["carrier"] == "UPS"
+
+
+def test_parse_prodigi_webhook_event_top_level_event_key():
+    payload = {
+        "event": "PRINT_JOB_STATUS_CHANGED",
+        "id": "pj_789",
+        "external_id": "print-ghi",
+        "status": "IN_PRODUCTION",
+        "tracking_info": {"tracking_number": "TRACK-1"},
+    }
+    event = ProdigiService.parse_status_event(payload)
+    assert event is not None
+    assert event["job_id"] == "pj_789"
+    assert event["status"] == "IN_PRODUCTION"

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import secrets
 import uuid
 
 from bson import ObjectId
@@ -71,6 +72,15 @@ async def _upload_pdf(path: str, data: bytes) -> tuple[str, str]:
     return _asset_url(path, result), pdf_md5sum(data)
 
 
+def _require_webhook_secret(request: Request) -> None:
+    configured = (os.environ.get("PRODIGI_WEBHOOK_SECRET") or "").strip()
+    if not configured:
+        raise HTTPException(status_code=503, detail="Prodigi webhook secret is not configured")
+    sent = (request.headers.get("x-prodigi-webhook-secret") or "").strip()
+    if not sent or not secrets.compare_digest(sent, configured):
+        raise HTTPException(status_code=401, detail="Invalid Prodigi webhook secret")
+
+
 def _serialize(doc: dict) -> dict:
     out = dict(doc)
     out["id"] = str(out.pop("_id"))
@@ -139,6 +149,9 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=502, detail="Prodigi print service is unavailable")
 
     job_id = str(prodigi_resp.get("id") or prodigi_resp.get("job_id") or "")
+    if not job_id:
+        logger.error("prodigi response missing job id: %s", prodigi_resp)
+        raise HTTPException(status_code=502, detail="Prodigi response did not include a print job ID")
     status = str(prodigi_resp.get("status") or "CREATED")
     order = PrintOrder(
         order_id=order_id,
@@ -194,6 +207,7 @@ async def list_print_orders(current=Depends(get_current_user)):
 
 @print_orders_router.post("/webhooks/prodigi")
 async def prodigi_webhook(request: Request):
+    _require_webhook_secret(request)
     payload = await request.json()
     event = prodigi_service.parse_status_event(payload)
     if not event:

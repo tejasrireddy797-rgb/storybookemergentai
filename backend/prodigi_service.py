@@ -50,10 +50,11 @@ class ProdigiService:
         for attempt in range(retries):
             token = self.get_access_token(force_refresh=attempt > 0)
             try:
+                auth_header = "Bearer " + token
                 resp = requests.request(
                     method,
                     url,
-                    headers={"Authorization": f"******", "Content-Type": "application/json"},
+                    headers={"Authorization": auth_header, "Content-Type": "application/json"},
                     json=json,
                     timeout=45,
                 )
