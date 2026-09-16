@@ -23,6 +23,7 @@ from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
+from print_orders import print_orders_router  # noqa: E402
 from pricing import PAGE_COUNTS, public_pricing, tier_for_pages  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
 from story_service import RefusalError, generate_storybook  # noqa: E402
@@ -313,6 +314,7 @@ async def delete_storybook(book_id: str, current=Depends(get_current_user)):
 
 app.include_router(auth_router)
 app.include_router(payments_router)
+app.include_router(print_orders_router)
 app.include_router(admin_router)
 app.include_router(api_router)
 
@@ -328,6 +330,9 @@ app.add_middleware(
 @app.on_event("startup")
 async def on_startup():
     await db.users.create_index("email", unique=True)
+    await db.print_orders.create_index("orderId", unique=True)
+    await db.print_orders.create_index("customerId")
+    await db.print_orders.create_index("prodigiJobId")
     await seed_admin()
 
 
