@@ -96,4 +96,6 @@ def test_parse_prodigi_webhook_event_top_level_event_key():
     event = ProdigiService.parse_status_event(payload)
     assert event is not None
     assert event["job_id"] == "pj_789"
+    assert event["external_id"] == "print-ghi"
     assert event["status"] == "IN_PRODUCTION"
+    assert event["tracking_info"]["tracking_number"] == "TRACK-1"

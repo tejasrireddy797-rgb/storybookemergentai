@@ -87,6 +87,25 @@ def _serialize(doc: dict) -> dict:
     return out
 
 
+def _extract_prodigi_job_id(payload: dict) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    direct = payload.get("id") or payload.get("job_id")
+    if direct:
+        return str(direct)
+    data = payload.get("data")
+    if isinstance(data, dict):
+        nested = data.get("id") or data.get("job_id") or data.get("print_job_id")
+        if nested:
+            return str(nested)
+    pj = payload.get("print_job")
+    if isinstance(pj, dict):
+        nested = pj.get("id") or pj.get("job_id") or pj.get("print_job_id")
+        if nested:
+            return str(nested)
+    return ""
+
+
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
     try:
@@ -141,6 +160,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         }],
         "shipping_address": body.shipping_address.model_dump(),
     }
+    if not prodigi_payload["contact_email"]:
+        raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
     try:
         prodigi_resp = await asyncio.to_thread(prodigi_service.create_print_job, prodigi_payload)
@@ -148,7 +169,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         logger.exception("failed to create prodigi print job")
         raise HTTPException(status_code=502, detail="Prodigi print service is unavailable")
 
-    job_id = str(prodigi_resp.get("id") or prodigi_resp.get("job_id") or "")
+    job_id = _extract_prodigi_job_id(prodigi_resp)
     if not job_id:
         logger.error("prodigi response missing job id: %s", prodigi_resp)
         raise HTTPException(status_code=502, detail="Prodigi response did not include a print job ID")
