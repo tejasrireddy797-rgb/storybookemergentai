@@ -1,1 +1,13 @@
-{\n  "$schema": "https://railway.app/railway.schema.json",\n  "build": {\n    "builder": "nixpacks",\n    "buildCommand": "cd backend && npm install",\n    "startCommand": "cd backend && npm start"\n  },\n  "deploy": {\n    "numReplicas": 1,\n    "startCommand": "cd backend && npm start",\n    "restartPolicyMaxRetries": 10\n  }\n}\n
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "build": {
+    "builder": "nixpacks",
+    "buildCommand": "cd backend && npm install",
+    "startCommand": "cd backend && npm start"
+  },
+  "deploy": {
+    "numReplicas": 1,
+    "startCommand": "cd backend && npm start",
+    "restartPolicyMaxRetries": 10
+  }
+}
