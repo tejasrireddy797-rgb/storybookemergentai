@@ -12,7 +12,7 @@ from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from prodigi_service import prodigi_service
-from storage import APP_NAME, put_object
+from storage import APP_NAME, put_object, scrub_object
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +106,25 @@ def _extract_prodigi_job_id(payload: dict) -> str:
     return ""
 
 
+def _extract_cover_dimensions_pt(payload: dict) -> tuple[float, float] | None:
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    width = data.get("width") or data.get("cover_width") or data.get("width_pt")
+    height = data.get("height") or data.get("cover_height") or data.get("height_pt")
+    if isinstance(data.get("dimensions"), dict):
+        width = width or data["dimensions"].get("width")
+        height = height or data["dimensions"].get("height")
+    try:
+        width_val = float(width)
+        height_val = float(height)
+        if width_val > 0 and height_val > 0:
+            return width_val, height_val
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
     try:
@@ -123,8 +142,16 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
+    cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
+    try:
+        cover_dims = await asyncio.to_thread(prodigi_service.get_cover_dimensions, {"sku": os.environ.get("PRODIGI_SKU", "BOOK-FE-8_3-SQ-HARD-MHK"), "pages": body.page_count})
+        parsed = _extract_cover_dimensions_pt(cover_dims)
+        if parsed:
+            cover_width, cover_height = parsed
+    except Exception:  # noqa: BLE001
+        logger.warning("could not fetch cover dimensions from prodigi; using defaults")
     interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
-    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook)
+    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
     try:
@@ -166,6 +193,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     try:
         prodigi_resp = await asyncio.to_thread(prodigi_service.create_print_job, prodigi_payload)
     except Exception:  # noqa: BLE001
+        await asyncio.to_thread(scrub_object, interior_path)
+        await asyncio.to_thread(scrub_object, cover_path)
         logger.exception("failed to create prodigi print job")
         raise HTTPException(status_code=502, detail="Prodigi print service is unavailable")
 
@@ -205,13 +234,14 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
         try:
             latest = await asyncio.to_thread(prodigi_service.get_print_job, doc["prodigiJobId"])
             status = latest.get("status")
-            if status and status != doc.get("status"):
+            latest_tracking = latest.get("tracking") or {}
+            if (status and status != doc.get("status")) or latest_tracking != (doc.get("trackingInfo") or {}):
                 await db.print_orders.update_one(
                     {"_id": doc["_id"]},
-                    {"$set": {"status": status, "trackingInfo": latest.get("tracking") or {}, "updatedAt": utcnow_iso()}},
+                    {"$set": {"status": status or doc.get("status"), "trackingInfo": latest_tracking, "updatedAt": utcnow_iso()}},
                 )
-                doc["status"] = status
-                doc["trackingInfo"] = latest.get("tracking") or {}
+                doc["status"] = status or doc.get("status")
+                doc["trackingInfo"] = latest_tracking
         except Exception:  # noqa: BLE001
             logger.warning("could not refresh prodigi status for order %s", order_id)
     return _serialize(doc)
@@ -233,6 +263,8 @@ async def prodigi_webhook(request: Request):
     event = prodigi_service.parse_status_event(payload)
     if not event:
         return {"ok": True, "ignored": True}
+    if not event.get("job_id") and not event.get("external_id"):
+        raise HTTPException(status_code=400, detail="Webhook event missing job/order identifier")
 
     if event["job_id"]:
         query = {"prodigiJobId": event["job_id"]}

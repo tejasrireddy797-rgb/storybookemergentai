@@ -1,9 +1,14 @@
 import pytest
+import re
 
 from models import ShippingAddress
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
 from prodigi_service import ProdigiService
+
+
+def _pdf_page_count(pdf_bytes: bytes) -> int:
+    return len(re.findall(rb"/Type /Page\b", pdf_bytes))
 
 
 def test_calculate_costs_supported_page_counts():
@@ -44,6 +49,8 @@ def test_pdf_generation_for_print_formats():
     cover = build_print_cover_pdf(book)
     assert interior.startswith(b"%PDF")
     assert cover.startswith(b"%PDF")
+    assert _pdf_page_count(interior) == 5
+    assert _pdf_page_count(cover) == 1
     assert len(pdf_md5sum(interior)) == 32
     assert len(pdf_md5sum(cover)) == 32
 

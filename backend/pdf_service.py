@@ -8,6 +8,7 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm, inch
+from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 INK = HexColor("#2D2A26")
@@ -166,32 +167,35 @@ def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
     return buf.getvalue()
 
 
-def build_print_cover_pdf(book: dict) -> bytes:
+def build_print_cover_pdf(book: dict, width_pt: float = 43 * cm, height_pt: float = 21 * cm) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=PRINT_PAGE_SIZE,
-        leftMargin=0.35 * inch,
-        rightMargin=0.35 * inch,
-        topMargin=0.35 * inch,
-        bottomMargin=0.35 * inch,
-        title=book.get("title", "Storybook Cover"),
-        author="Living Pages",
-    )
-    w = PRINT_PAGE_SIZE[0] - 0.7 * inch
-    story = [
-        Paragraph(_esc(book.get("title", "")), TITLE),
-        Spacer(1, 10),
-    ]
-    if book.get("subtitle"):
-        story.extend([Paragraph(_esc(book["subtitle"]), SUB), Spacer(1, 10)])
-    cover = _img(book.get("cover_image", ""), w, 4.6 * inch)
-    if cover:
-        story.extend([cover, Spacer(1, 12)])
-    story.append(Paragraph(_esc(book.get("dedication") or book.get("occasion", "")), BODY_C))
-    story.append(PageBreak())
-    story.append(Paragraph("Back Cover", LABEL))
-    story.append(Spacer(1, 12))
-    story.append(Paragraph(_esc(book.get("closing_blessing", "")), BODY))
-    doc.build(story)
+    c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
+    c.setTitle(book.get("title", "Storybook Cover"))
+    c.setAuthor("Living Pages")
+
+    margin = 18
+    front_x = width_pt * 0.55
+    back_x = margin
+    content_w = (width_pt * 0.45) - (margin * 2)
+
+    c.setFillColor(INK)
+    c.setFont("Times-Bold", 24)
+    c.drawString(front_x, height_pt - 64, (book.get("title") or "")[:70])
+    c.setFont("Times-Italic", 14)
+    c.drawString(front_x, height_pt - 88, (book.get("subtitle") or "")[:90])
+
+    c.setFont("Helvetica", 11)
+    c.drawString(back_x, height_pt - 48, "Back Cover")
+    text = c.beginText(back_x, height_pt - 72)
+    text.setFont("Times-Roman", 12)
+    text.setLeading(15)
+    body = (book.get("closing_blessing") or book.get("occasion") or "").strip()
+    for line in body.splitlines()[:18]:
+        text.textLine(line[:110])
+    c.drawText(text)
+
+    c.setStrokeColor(SAND)
+    c.line(width_pt / 2, margin, width_pt / 2, height_pt - margin)
+    c.showPage()
+    c.save()
     return buf.getvalue()
