@@ -200,6 +200,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
 
     job_id = _extract_prodigi_job_id(prodigi_resp)
     if not job_id:
+        await asyncio.to_thread(scrub_object, interior_path)
+        await asyncio.to_thread(scrub_object, cover_path)
         logger.error("prodigi response missing job id: %s", prodigi_resp)
         raise HTTPException(status_code=502, detail="Prodigi response did not include a print job ID")
     status = str(prodigi_resp.get("status") or "CREATED")
@@ -234,7 +236,14 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
         try:
             latest = await asyncio.to_thread(prodigi_service.get_print_job, doc["prodigiJobId"])
             status = latest.get("status")
-            latest_tracking = latest.get("tracking") or {}
+            tracking_in_payload = "tracking" in latest or "tracking_info" in latest
+            latest_tracking = (
+                latest.get("tracking")
+                if "tracking" in latest
+                else latest.get("tracking_info")
+                if "tracking_info" in latest
+                else (doc.get("trackingInfo") or {})
+            )
             if (status and status != doc.get("status")) or latest_tracking != (doc.get("trackingInfo") or {}):
                 await db.print_orders.update_one(
                     {"_id": doc["_id"]},

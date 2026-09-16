@@ -1,7 +1,11 @@
 import pytest
 import re
+import asyncio
+from fastapi import HTTPException
 
 from models import ShippingAddress
+import print_orders
+from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
 from prodigi_service import ProdigiService
@@ -106,3 +110,58 @@ def test_parse_prodigi_webhook_event_top_level_event_key():
     assert event["external_id"] == "print-ghi"
     assert event["status"] == "IN_PRODUCTION"
     assert event["tracking_info"]["tracking_number"] == "TRACK-1"
+
+
+def test_create_print_order_cleans_up_uploaded_pdfs_on_prodigi_failure(monkeypatch):
+    class _Storybooks:
+        async def find_one(self, _query):
+            return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": []}
+
+    class _PrintOrders:
+        async def insert_one(self, _doc):
+            raise AssertionError("insert_one should not be called when Prodigi creation fails")
+
+    class _DB:
+        storybooks = _Storybooks()
+        print_orders = _PrintOrders()
+
+    class _UUID:
+        hex = "abc123abc123abc123abc123abc123ab"
+
+    scrubbed = []
+
+    def _scrub(path):
+        scrubbed.append(path)
+
+    monkeypatch.setattr(print_orders, "db", _DB())
+    monkeypatch.setattr(print_orders.uuid, "uuid4", lambda: _UUID())
+    monkeypatch.setattr(print_orders, "build_print_interior_pdf", lambda *_a, **_k: b"%PDF interior")
+    monkeypatch.setattr(print_orders, "build_print_cover_pdf", lambda *_a, **_k: b"%PDF cover")
+    monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://example.com/{path}"})
+    monkeypatch.setattr(print_orders, "scrub_object", _scrub)
+    monkeypatch.setattr(print_orders.prodigi_service, "get_cover_dimensions", lambda *_a, **_k: {})
+
+    def _raise_prodigi(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(print_orders.prodigi_service, "create_print_job", _raise_prodigi)
+
+    body = CreatePrintOrderInput(
+        storybook_id="507f1f77bcf86cd799439011",
+        page_count=5,
+        quantity=1,
+        shipping_address=ShippingAddress(
+            name="Jane Doe",
+            street1="123 Main",
+            city="Charlotte",
+            state_code="NC",
+            country_code="US",
+            postcode="28202",
+        ),
+        contact_email="jane@example.com",
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
+    assert exc.value.status_code == 502
+    assert any(path.endswith("/interior.pdf") for path in scrubbed)
+    assert any(path.endswith("/cover.pdf") for path in scrubbed)
