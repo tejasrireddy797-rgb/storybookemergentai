@@ -52,13 +52,13 @@ def test_require_stripe_configured(monkeypatch):
 
 
 def test_on_startup_marks_database_available(monkeypatch):
-    async def fake_ping(_name):
+    async def fake_ping():
         return {"ok": 1}
 
     async def fake_seed_admin():
         return None
 
-    monkeypatch.setattr(server.client.admin, "command", fake_ping)
+    monkeypatch.setattr(server, "_ping_database", fake_ping)
     monkeypatch.setattr(server, "seed_admin", fake_seed_admin)
     server.app.state.database_available = False
 
@@ -68,10 +68,10 @@ def test_on_startup_marks_database_available(monkeypatch):
 
 
 def test_on_startup_enters_degraded_mode_without_mongo(monkeypatch):
-    async def fake_ping(_name):
+    async def fake_ping():
         raise ServerSelectionTimeoutError("localhost:27017 refused")
 
-    monkeypatch.setattr(server.client.admin, "command", fake_ping)
+    monkeypatch.setattr(server, "_ping_database", fake_ping)
     server.app.state.database_available = True
 
     asyncio.run(server.on_startup())

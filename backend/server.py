@@ -58,6 +58,10 @@ def _database_optional_path(path: str) -> bool:
     return path in DB_OPTIONAL_PATHS or path.startswith("/docs") or path.startswith("/redoc")
 
 
+async def _ping_database():
+    return await client.admin.command("ping")
+
+
 @app.middleware("http")
 async def database_guard(request: Request, call_next):
     if request.method == "OPTIONS" or app.state.database_available or _database_optional_path(request.url.path):
@@ -359,7 +363,7 @@ app.add_middleware(
 @app.on_event("startup")
 async def on_startup():
     try:
-        await client.admin.command("ping")
+        await _ping_database()
         await seed_admin()
         app.state.database_available = True
     except PyMongoError as exc:
