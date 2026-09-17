@@ -62,6 +62,11 @@ async def _ping_database():
     return await client.admin.command("ping")
 
 
+async def _initialize_database():
+    await db.users.create_index("email", unique=True)
+    await seed_admin()
+
+
 @app.middleware("http")
 async def database_guard(request: Request, call_next):
     if request.method == "OPTIONS" or app.state.database_available or _database_optional_path(request.url.path):
@@ -364,7 +369,7 @@ app.add_middleware(
 async def on_startup():
     try:
         await _ping_database()
-        await seed_admin()
+        await _initialize_database()
         app.state.database_available = True
     except PyMongoError as exc:
         app.state.database_available = False

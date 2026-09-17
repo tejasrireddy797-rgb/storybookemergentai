@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -20,25 +21,25 @@ def test_configured_frontend_origins_default(monkeypatch):
 
 
 def test_configured_frontend_origins_from_env(monkeypatch):
-    monkeypatch.setenv("FRONTEND_URL", "https://www.storieswewrote.com/")
-    monkeypatch.setenv("CORS_ORIGINS", "https://storieswewrote-frontend.onrender.com, http://localhost:3000")
+    monkeypatch.setenv("FRONTEND_URL", "https://frontend.example.test/")
+    monkeypatch.setenv("CORS_ORIGINS", "https://preview.example.test, http://localhost:3000")
     origins = configured_frontend_origins()
     assert origins == {
-        "https://www.storieswewrote.com",
-        "https://storieswewrote-frontend.onrender.com",
+        "https://frontend.example.test",
+        "https://preview.example.test",
         "http://localhost:3000",
     }
 
 
 def test_safe_origin_url_uses_allowed_origin(monkeypatch):
-    monkeypatch.setenv("FRONTEND_URL", "https://www.storieswewrote.com")
-    monkeypatch.setenv("CORS_ORIGINS", "https://storieswewrote-frontend.onrender.com")
-    assert _safe_origin_url("https://storieswewrote-frontend.onrender.com/") == "https://storieswewrote-frontend.onrender.com"
+    monkeypatch.setenv("FRONTEND_URL", "https://frontend.example.test")
+    monkeypatch.setenv("CORS_ORIGINS", "https://preview.example.test")
+    assert _safe_origin_url("https://preview.example.test/") == "https://preview.example.test"
 
 
 def test_safe_origin_url_rejects_unknown_origin(monkeypatch):
     monkeypatch.delenv("FRONTEND_URL", raising=False)
-    monkeypatch.setenv("CORS_ORIGINS", "https://storieswewrote-frontend.onrender.com")
+    monkeypatch.setenv("CORS_ORIGINS", "https://preview.example.test")
     with pytest.raises(HTTPException) as exc:
         _safe_origin_url("https://evil.example.com")
     assert exc.value.status_code == 400
@@ -55,11 +56,11 @@ def test_on_startup_marks_database_available(monkeypatch):
     async def fake_ping():
         return {"ok": 1}
 
-    async def fake_seed_admin():
+    async def fake_initialize_database():
         return None
 
     monkeypatch.setattr(server, "_ping_database", fake_ping)
-    monkeypatch.setattr(server, "seed_admin", fake_seed_admin)
+    monkeypatch.setattr(server, "_initialize_database", fake_initialize_database)
     server.app.state.database_available = False
 
     asyncio.run(server.on_startup())
@@ -77,6 +78,24 @@ def test_on_startup_enters_degraded_mode_without_mongo(monkeypatch):
     asyncio.run(server.on_startup())
 
     assert server.app.state.database_available is False
+
+
+def test_initialize_database_creates_user_email_index(monkeypatch):
+    calls = []
+
+    class FakeUsers:
+        async def create_index(self, field, unique=False):
+            calls.append((field, unique))
+
+    async def fake_seed_admin():
+        calls.append(("seed_admin", None))
+
+    monkeypatch.setattr(server, "db", SimpleNamespace(users=FakeUsers()))
+    monkeypatch.setattr(server, "seed_admin", fake_seed_admin)
+
+    asyncio.run(server._initialize_database())
+
+    assert calls == [("email", True), ("seed_admin", None)]
 
 
 def test_database_guard_blocks_db_routes_in_degraded_mode():
