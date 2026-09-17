@@ -42,7 +42,7 @@ MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONCURRENT_GENERATIONS = 2
 MAX_STORYBOOKS_PER_DAY = 6
 MAX_CONTACT_PER_HOUR = 5
-DB_OPTIONAL_PATHS = {"/api", "/api/", "/api/pricing", "/api/health", "/openapi.json"}
+DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
 
 
 def _client_ip(request) -> str:
@@ -55,7 +55,8 @@ def _cors_origins() -> list[str]:
 
 
 def _database_optional_path(path: str) -> bool:
-    return path in DB_OPTIONAL_PATHS or path.startswith("/docs") or path.startswith("/redoc")
+    normalized = path.rstrip("/") or "/"
+    return normalized in DB_OPTIONAL_PATHS or normalized.startswith("/docs") or normalized.startswith("/redoc")
 
 
 async def _ping_database():

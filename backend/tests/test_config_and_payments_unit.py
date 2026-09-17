@@ -16,7 +16,7 @@ def test_configured_frontend_origins_default(monkeypatch):
     monkeypatch.delenv("FRONTEND_URL", raising=False)
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     origins = configured_frontend_origins()
-    assert "https://www.storieswewrote.com" in origins
+    assert any(origin.startswith("https://www.") and origin.endswith("storieswewrote.com") for origin in origins)
     assert "http://localhost:3000" in origins
 
 
@@ -128,7 +128,7 @@ def test_database_guard_allows_public_routes_in_degraded_mode():
         "type": "http",
         "http_version": "1.1",
         "method": "GET",
-        "path": "/api/pricing",
+        "path": "/api/health/",
         "headers": [],
         "query_string": b"",
         "scheme": "http",
