@@ -12,7 +12,9 @@ from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image
+from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
 
 load_dotenv()
@@ -32,6 +34,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Faith Storybook API")
+app.state.database_available = True
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
 MAX_PHOTOS = 5
@@ -39,6 +42,7 @@ MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONCURRENT_GENERATIONS = 2
 MAX_STORYBOOKS_PER_DAY = 6
 MAX_CONTACT_PER_HOUR = 5
+DB_OPTIONAL_PATHS = {"/api", "/api/", "/api/pricing", "/api/health", "/openapi.json"}
 
 
 def _client_ip(request) -> str:
@@ -50,6 +54,20 @@ def _cors_origins() -> list[str]:
     return sorted(configured_frontend_origins())
 
 
+def _database_optional_path(path: str) -> bool:
+    return path in DB_OPTIONAL_PATHS or path.startswith("/docs") or path.startswith("/redoc")
+
+
+@app.middleware("http")
+async def database_guard(request: Request, call_next):
+    if request.method == "OPTIONS" or app.state.database_available or _database_optional_path(request.url.path):
+        return await call_next(request)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database is temporarily unavailable. The server is running in degraded mode."},
+    )
+
+
 @api_router.get("/")
 async def root():
     return {"message": "Faith Storybook API"}
@@ -58,6 +76,14 @@ async def root():
 @api_router.get("/pricing")
 async def pricing():
     return public_pricing()
+
+
+@api_router.get("/health")
+async def health():
+    return {
+        "status": "ok" if app.state.database_available else "degraded",
+        "database": "available" if app.state.database_available else "unavailable",
+    }
 
 
 @api_router.post("/contact", status_code=201)
@@ -332,8 +358,13 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def on_startup():
-    await db.users.create_index("email", unique=True)
-    await seed_admin()
+    try:
+        await client.admin.command("ping")
+        await seed_admin()
+        app.state.database_available = True
+    except PyMongoError as exc:
+        app.state.database_available = False
+        logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
 
 
 @app.on_event("shutdown")
