@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
 from fastapi import HTTPException
@@ -16,7 +17,7 @@ def test_configured_frontend_origins_default(monkeypatch):
     monkeypatch.delenv("FRONTEND_URL", raising=False)
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
     origins = configured_frontend_origins()
-    assert any(origin.startswith("https://www.") and origin.endswith("storieswewrote.com") for origin in origins)
+    assert any(urlparse(origin).hostname == "www.storieswewrote.com" for origin in origins)
     assert "http://localhost:3000" in origins
 
 
