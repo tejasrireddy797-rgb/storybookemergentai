@@ -19,6 +19,7 @@ load_dotenv()
 
 from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
+from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
@@ -43,6 +44,10 @@ MAX_CONTACT_PER_HOUR = 5
 def _client_ip(request) -> str:
     fwd = request.headers.get("x-forwarded-for", "")
     return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+
+
+def _cors_origins() -> list[str]:
+    return sorted(configured_frontend_origins())
 
 
 @api_router.get("/")
@@ -319,7 +324,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=list({o.strip() for o in [os.environ.get("FRONTEND_URL", ""), *os.environ.get("CORS_ORIGINS", "").split(",")] if o.strip()}),
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
