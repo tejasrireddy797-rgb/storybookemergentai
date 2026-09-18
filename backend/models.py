@@ -121,3 +121,51 @@ class ContactInput(BaseModel):
     email: EmailStr
     subject: str = Field(default="", max_length=120)
     message: str = Field(min_length=5, max_length=3000)
+
+
+# ---------- Print orders ----------
+class ShippingAddress(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    street1: str = Field(min_length=1, max_length=120)
+    street2: str = Field(default="", max_length=120)
+    city: str = Field(min_length=1, max_length=80)
+    state_code: str = Field(default="", max_length=40)
+    country_code: str = Field(min_length=2, max_length=2)
+    postcode: str = Field(min_length=1, max_length=20)
+    phone_number: str = Field(default="", max_length=30)
+
+
+class PrintOrderLineItem(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    external_id: str = Field(alias="externalId")
+    pod_package_id: str = Field(alias="podPackageId")
+    quantity: int = Field(ge=1, le=100)
+    page_count: int = Field(ge=5, le=20, alias="pageCount")
+    unit_price: float = Field(ge=0, alias="unitPrice")
+    total_price: float = Field(ge=0, alias="totalPrice")
+    interior_source_url: str = Field(alias="interiorSourceUrl")
+    interior_source_md5sum: str = Field(alias="interiorSourceMd5sum")
+    cover_source_url: str = Field(alias="coverSourceUrl")
+    cover_source_md5sum: str = Field(alias="coverSourceMd5sum")
+
+
+class CreatePrintOrderInput(BaseModel):
+    storybook_id: str
+    page_count: int = Field(ge=5, le=20)
+    quantity: int = Field(default=1, ge=1, le=20)
+    shipping_address: ShippingAddress
+    contact_email: EmailStr | None = None
+    shipping_level: str = "MAIL"
+
+
+class PrintOrder(BaseDocument):
+    order_id: str = Field(alias="orderId")
+    customer_id: str = Field(alias="customerId")
+    email: EmailStr
+    shipping_address: ShippingAddress = Field(alias="shippingAddress")
+    line_items: list[PrintOrderLineItem] = Field(alias="lineItems")
+    prodigi_job_id: str = Field(default="", alias="prodigiJobId")
+    status: str = "CREATED"
+    tracking_info: dict = Field(default_factory=dict, alias="trackingInfo")
+    created_at: str = Field(default_factory=utcnow_iso, alias="createdAt")
+    updated_at: str = Field(default_factory=utcnow_iso, alias="updatedAt")

@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import zipfile
 
@@ -6,7 +7,8 @@ from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import inch
+from reportlab.lib.units import cm, inch
+from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 INK = HexColor("#2D2A26")
@@ -21,6 +23,7 @@ BODY = ParagraphStyle("b", fontName="Times-Roman", fontSize=15, leading=24, text
 BODY_C = ParagraphStyle("bc", parent=BODY, alignment=TA_CENTER)
 QUOTE = ParagraphStyle("q", fontName="Times-Italic", fontSize=16, leading=25, alignment=TA_CENTER, textColor=INK)
 FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, alignment=TA_CENTER)
+PRINT_PAGE_SIZE = (21 * cm, 21 * cm)
 
 
 def _decode(data_url: str) -> bytes:
@@ -126,4 +129,73 @@ def build_zip(book: dict, pdf_bytes: bytes) -> bytes:
         if book.get("bible_verse"):
             lines += ["", f'"{book["bible_verse"]}"', book.get("bible_reference", "")]
         z.writestr("story.txt", "\n".join(lines))
+    return buf.getvalue()
+
+
+def pdf_md5sum(data: bytes) -> str:
+    return hashlib.md5(data).hexdigest()  # noqa: S324
+
+
+def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=PRINT_PAGE_SIZE,
+        leftMargin=0.35 * inch,
+        rightMargin=0.35 * inch,
+        topMargin=0.35 * inch,
+        bottomMargin=0.35 * inch,
+        title=book.get("title", "Storybook Interior"),
+        author="Living Pages",
+    )
+    w = PRINT_PAGE_SIZE[0] - 0.7 * inch
+    h = PRINT_PAGE_SIZE[1] - 1.2 * inch
+    story = []
+    pages = list(book.get("pages", []))[:page_count]
+
+    for idx in range(page_count):
+        page = pages[idx] if idx < len(pages) else {"text": "", "image_base64": ""}
+        img = _img(page.get("image_base64", ""), w, h * 0.62)
+        if img:
+            story.append(img)
+            story.append(Spacer(1, 14))
+        story.append(Paragraph(_esc(page.get("text", "")), BODY))
+        if idx < page_count - 1:
+            story.append(PageBreak())
+
+    doc.build(story)
+    return buf.getvalue()
+
+
+def build_print_cover_pdf(book: dict, width_pt: float = 43 * cm, height_pt: float = 21 * cm) -> bytes:
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
+    c.setTitle(book.get("title", "Storybook Cover"))
+    c.setAuthor("Living Pages")
+
+    margin = 18
+    front_x = width_pt * 0.55
+    back_x = margin
+    content_w = (width_pt * 0.45) - (margin * 2)
+
+    c.setFillColor(INK)
+    c.setFont("Times-Bold", 24)
+    c.drawString(front_x, height_pt - 64, (book.get("title") or "")[:70])
+    c.setFont("Times-Italic", 14)
+    c.drawString(front_x, height_pt - 88, (book.get("subtitle") or "")[:90])
+
+    c.setFont("Helvetica", 11)
+    c.drawString(back_x, height_pt - 48, "Back Cover")
+    text = c.beginText(back_x, height_pt - 72)
+    text.setFont("Times-Roman", 12)
+    text.setLeading(15)
+    body = (book.get("closing_blessing") or book.get("occasion") or "").strip()
+    for line in body.splitlines()[:18]:
+        text.textLine(line[:110])
+    c.drawText(text)
+
+    c.setStrokeColor(SAND)
+    c.line(width_pt / 2, margin, width_pt / 2, height_pt - margin)
+    c.showPage()
+    c.save()
     return buf.getvalue()
