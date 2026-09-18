@@ -1,5 +1,4 @@
 import asyncio
-from types import SimpleNamespace
 from urllib.parse import urlparse
 
 import pytest
@@ -84,19 +83,27 @@ def test_on_startup_enters_degraded_mode_without_mongo(monkeypatch):
 def test_initialize_database_creates_user_email_index(monkeypatch):
     calls = []
 
-    class FakeUsers:
+    class FakeCollection:
         async def create_index(self, field, unique=False):
             calls.append((field, unique))
+
+    class FakeDB:
+        users = FakeCollection()
+        print_orders = FakeCollection()
 
     async def fake_seed_admin():
         calls.append(("seed_admin", None))
 
-    monkeypatch.setattr(server, "db", SimpleNamespace(users=FakeUsers()))
+    monkeypatch.setattr(server, "db", FakeDB())
     monkeypatch.setattr(server, "seed_admin", fake_seed_admin)
 
     asyncio.run(server._initialize_database())
 
-    assert calls == [("email", True), ("seed_admin", None)]
+    assert ("email", True) in calls
+    assert ("orderId", True) in calls
+    assert ("customerId", False) in calls
+    assert ("prodigiJobId", False) in calls
+    assert calls[-1] == ("seed_admin", None)
 
 
 def test_database_guard_blocks_db_routes_in_degraded_mode():

@@ -82,9 +82,39 @@ def _require_webhook_secret(request: Request) -> None:
 
 
 def _serialize(doc: dict) -> dict:
-    out = dict(doc)
-    out["id"] = str(out.pop("_id"))
+    try:
+        parsed = PrintOrder.from_mongo(doc)
+        out = parsed.model_dump(by_alias=True) if parsed else dict(doc)
+    except Exception:  # noqa: BLE001
+        out = dict(doc)
+    out["id"] = str(doc["_id"])
     return out
+
+
+def _field(doc: dict, *names: str):
+    for name in names:
+        if name in doc:
+            return doc.get(name)
+    return None
+
+
+def _orders_by_owner_query(owner_id: str) -> dict:
+    return {"$or": [{"customerId": owner_id}, {"customer_id": owner_id}]}
+
+
+def _order_lookup_query(order_id: str, owner_id: str) -> dict:
+    return {
+        "$and": [
+            {"$or": [{"orderId": order_id}, {"order_id": order_id}]},
+            _orders_by_owner_query(owner_id),
+        ]
+    }
+
+
+def _job_or_order_query(job_id: str, order_id: str) -> dict:
+    if job_id:
+        return {"$or": [{"prodigiJobId": job_id}, {"prodigi_job_id": job_id}]}
+    return {"$or": [{"orderId": order_id}, {"order_id": order_id}]}
 
 
 def _extract_prodigi_job_id(payload: dict) -> str:
@@ -125,8 +155,18 @@ def _extract_cover_dimensions_pt(payload: dict) -> tuple[float, float] | None:
     return None
 
 
+def _require_prodigi_configured() -> None:
+    if (os.environ.get("PRODIGI_API_KEY") or "").strip():
+        return
+    raise HTTPException(
+        status_code=503,
+        detail="Print ordering is not configured. Set PRODIGI_API_KEY and redeploy.",
+    )
+
+
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
+    _require_prodigi_configured()
     try:
         validate_shipping_address(body.shipping_address)
         costs = calculate_costs(body.page_count, body.quantity)
@@ -138,6 +178,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     storybook = await db.storybooks.find_one({"_id": ObjectId(body.storybook_id)})
     if not storybook or storybook.get("user_id") != str(current["_id"]):
         raise HTTPException(status_code=404, detail="Storybook not found")
+    if storybook.get("status", "ready") != "ready":
+        raise HTTPException(status_code=409, detail="Storybook is still being created")
+    if not storybook.get("is_paid"):
+        raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
     if storybook.get("page_count") != body.page_count:
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
 
@@ -207,6 +251,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     status = str(prodigi_resp.get("status") or "CREATED")
     order = PrintOrder(
         order_id=order_id,
+        storybook_id=body.storybook_id,
         customer_id=str(current["_id"]),
         email=body.contact_email or current.get("email", ""),
         shipping_address=body.shipping_address,
@@ -228,23 +273,23 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
 
 @print_orders_router.get("/print-orders/{order_id}")
 async def get_print_order(order_id: str, current=Depends(get_current_user)):
-    doc = await db.print_orders.find_one({"orderId": order_id, "customerId": str(current["_id"])})
+    doc = await db.print_orders.find_one(_order_lookup_query(order_id, str(current["_id"])))
     if not doc:
         raise HTTPException(status_code=404, detail="Print order not found")
 
-    if doc.get("prodigiJobId"):
+    job_id = _field(doc, "prodigiJobId", "prodigi_job_id")
+    if job_id:
         try:
-            latest = await asyncio.to_thread(prodigi_service.get_print_job, doc["prodigiJobId"])
+            latest = await asyncio.to_thread(prodigi_service.get_print_job, job_id)
             status = latest.get("status")
-            tracking_in_payload = "tracking" in latest or "tracking_info" in latest
             latest_tracking = (
                 latest.get("tracking")
                 if "tracking" in latest
                 else latest.get("tracking_info")
                 if "tracking_info" in latest
-                else (doc.get("trackingInfo") or {})
+                else (_field(doc, "trackingInfo", "tracking_info") or {})
             )
-            if (status and status != doc.get("status")) or latest_tracking != (doc.get("trackingInfo") or {}):
+            if (status and status != doc.get("status")) or latest_tracking != (_field(doc, "trackingInfo", "tracking_info") or {}):
                 await db.print_orders.update_one(
                     {"_id": doc["_id"]},
                     {"$set": {"status": status or doc.get("status"), "trackingInfo": latest_tracking, "updatedAt": utcnow_iso()}},
@@ -258,7 +303,7 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
 
 @print_orders_router.get("/print-orders")
 async def list_print_orders(current=Depends(get_current_user)):
-    cursor = db.print_orders.find({"customerId": str(current["_id"])}).sort("createdAt", -1)
+    cursor = db.print_orders.find(_orders_by_owner_query(str(current["_id"]))).sort("createdAt", -1)
     items = []
     async for doc in cursor:
         items.append(_serialize(doc))
@@ -275,10 +320,7 @@ async def prodigi_webhook(request: Request):
     if not event.get("job_id") and not event.get("external_id"):
         raise HTTPException(status_code=400, detail="Webhook event missing job/order identifier")
 
-    if event["job_id"]:
-        query = {"prodigiJobId": event["job_id"]}
-    else:
-        query = {"orderId": event["external_id"]}
+    query = _job_or_order_query(event["job_id"], event["external_id"])
     await db.print_orders.update_one(
         query,
         {"$set": {"status": event["status"] or "UPDATED", "trackingInfo": event["tracking_info"], "updatedAt": utcnow_iso()}},

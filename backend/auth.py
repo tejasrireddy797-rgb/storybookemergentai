@@ -42,11 +42,14 @@ def create_access_token(user_id: str, email: str) -> str:
 
 
 def _public_user(user: dict) -> dict:
+    is_admin_claim = bool(user.get("is_admin") or user.get("isAdmin") or user.get("admin"))
+    role = user.get("role", "admin" if is_admin_claim else "user")
     return {
         "id": str(user["_id"]),
         "name": user.get("name", ""),
         "email": user["email"],
-        "role": user.get("role", "user"),
+        "role": role,
+        "is_admin": is_admin_claim or str(role).lower() == "admin",
     }
 
 
@@ -173,10 +176,15 @@ async def seed_admin():
             "email": admin_email,
             "password_hash": hash_password(admin_password),
             "role": "admin",
+            "is_admin": True,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
-    elif not verify_password(admin_password, existing["password_hash"]):
-        await db.users.update_one(
-            {"email": admin_email},
-            {"$set": {"password_hash": hash_password(admin_password)}},
-        )
+    else:
+        update = {}
+        if not verify_password(admin_password, existing["password_hash"]):
+            update["password_hash"] = hash_password(admin_password)
+        if str(existing.get("role", "")).lower() != "admin" and not (existing.get("is_admin") or existing.get("isAdmin") or existing.get("admin")):
+            update["role"] = "admin"
+            update["is_admin"] = True
+        if update:
+            await db.users.update_one({"email": admin_email}, {"$set": update})

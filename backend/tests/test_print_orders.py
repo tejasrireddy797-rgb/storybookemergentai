@@ -113,9 +113,11 @@ def test_parse_prodigi_webhook_event_top_level_event_key():
 
 
 def test_create_print_order_cleans_up_uploaded_pdfs_on_prodigi_failure(monkeypatch):
+    monkeypatch.setenv("PRODIGI_API_KEY", "test-key")
+
     class _Storybooks:
         async def find_one(self, _query):
-            return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": []}
+            return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
 
     class _PrintOrders:
         async def insert_one(self, _doc):

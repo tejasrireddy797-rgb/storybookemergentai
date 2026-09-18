@@ -25,11 +25,17 @@ import { useAuth } from "@/context/AuthContext";
 
 const guard = (el) => <ProtectedRoute>{el}</ProtectedRoute>;
 
+function isAdminUser(user) {
+    if (!user) return false;
+    const role = String(user.role || "").toLowerCase();
+    return role === "admin" || Boolean(user.is_admin || user.isAdmin || user.admin);
+}
+
 function AdminRoute({ children }) {
     const { user, ready } = useAuth();
     if (!ready) return null;
     if (!user) return <Navigate to="/login" replace />;
-    if (user.role !== "admin") return <Navigate to="/dashboard" replace />;
+    if (!isAdminUser(user)) return <Navigate to="/dashboard" replace />;
     return children;
 }
 

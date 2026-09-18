@@ -14,8 +14,15 @@ FLAG_QUERY = {"$or": [{"status": {"$in": ["refused", "failed"]}}, {"needs_review
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
+def _is_admin_user(user: dict) -> bool:
+    role = str(user.get("role", "")).lower()
+    if role == "admin":
+        return True
+    return bool(user.get("is_admin") or user.get("isAdmin") or user.get("admin"))
+
+
 async def require_admin(current=Depends(get_current_user)):
-    if current.get("role") != "admin":
+    if not _is_admin_user(current):
         raise HTTPException(status_code=403, detail="Admin access required")
     return current
 
