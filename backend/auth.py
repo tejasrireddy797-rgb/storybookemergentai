@@ -28,17 +28,26 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def _secret() -> str:
-    return os.environ["JWT_SECRET"]
+    secret = (os.environ.get("JWT_SECRET") or "").strip()
+    if secret:
+        return secret
+    if os.environ.get("APP_ENV") == "production" or os.environ.get("NODE_ENV") == "production":
+        raise RuntimeError("JWT_SECRET is not configured")
+    return "dev-jwt-secret-change-me"
 
 
 def create_access_token(user_id: str, email: str) -> str:
+    try:
+        secret = _secret()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Authentication is not configured. Set JWT_SECRET.") from exc
     payload = {
         "sub": user_id,
         "email": email,
         "exp": datetime.now(timezone.utc) + timedelta(days=7),
         "type": "access",
     }
-    return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
+    return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
 def _public_user(user: dict) -> dict:
@@ -65,13 +74,15 @@ async def get_current_user(
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        payload = jwt.decode(token, _secret(), algorithms=[JWT_ALGORITHM])
+        payload = jwt.decode(_secret(), token, algorithms=[JWT_ALGORITHM])
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Invalid token type")
         user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
         return user
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Authentication is not configured. Set JWT_SECRET.") from exc
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
