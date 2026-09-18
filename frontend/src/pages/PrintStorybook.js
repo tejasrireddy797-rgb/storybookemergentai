@@ -54,6 +54,16 @@ export default function PrintStorybook() {
     );
 
     useEffect(() => {
+        defaultsApplied.current = false;
+        setBook(null);
+        setOrders([]);
+        setError("");
+        setOrdersError("");
+        setConfirmation(null);
+        setForm(blankPrintOrderForm);
+    }, [id]);
+
+    useEffect(() => {
         let active = true;
         api.get(`/storybooks/${id}`)
             .then(({ data }) => {
@@ -77,7 +87,11 @@ export default function PrintStorybook() {
     }, [id, user?.email, user?.name]);
 
     useEffect(() => {
-        if (!book?.is_paid) return;
+        if (!book?.is_paid) {
+            setOrders([]);
+            setOrdersError("");
+            return;
+        }
         let active = true;
         api.get("/print-orders")
             .then(({ data }) => {
