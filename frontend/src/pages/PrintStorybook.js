@@ -93,7 +93,7 @@ export default function PrintStorybook() {
             return;
         }
         let active = true;
-        api.get("/print-orders")
+        api.get("/print-orders", { params: { storybook_id: id } })
             .then(({ data }) => {
                 if (active) {
                     setOrders(Array.isArray(data) ? data : []);
@@ -106,7 +106,7 @@ export default function PrintStorybook() {
         return () => {
             active = false;
         };
-    }, [book?.is_paid]);
+    }, [book?.is_paid, id]);
 
     const setField = (field, value) => setForm((current) => ({ ...current, [field]: value }));
 
@@ -120,7 +120,7 @@ export default function PrintStorybook() {
             const { data } = await api.post("/print-orders", payload);
             setConfirmation(data);
             toast.success(`Print order ${data.orderId} created.`);
-            const refreshed = await api.get("/print-orders");
+            const refreshed = await api.get("/print-orders", { params: { storybook_id: id } });
             setOrders(Array.isArray(refreshed.data) ? refreshed.data : []);
         } catch (err) {
             const message = formatApiErrorDetail(err);
