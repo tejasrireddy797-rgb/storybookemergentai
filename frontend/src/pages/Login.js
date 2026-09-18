@@ -23,7 +23,7 @@ export default function Login() {
             toast.success("Welcome back.");
             navigate((String(user?.role || "").toLowerCase() === "admin" || user?.is_admin || user?.isAdmin || user?.admin) ? "/admin" : "/dashboard");
         } catch (err) {
-            toast.error(formatApiErrorDetail(err.response?.data?.detail) || "Could not sign in.");
+            toast.error(formatApiErrorDetail(err) || "Could not sign in.");
         } finally {
             setLoading(false);
         }

@@ -55,4 +55,26 @@ describe("api configuration", () => {
         const nextCfg = fulfilled(cfg);
         expect(nextCfg.headers.Authorization).toBe("Bearer " + "abc123");
     });
+
+    test("formats network failures with backend guidance", async () => {
+        const mod = await loadApiModule();
+        const message = mod.formatApiErrorDetail({ code: "ERR_NETWORK", message: "Network Error" });
+        expect(message).toContain("Cannot reach the backend");
+    });
+
+    test("formats unexpected HTML backend errors", async () => {
+        const mod = await loadApiModule();
+        const message = mod.formatApiErrorDetail({
+            response: { status: 404, data: "<!doctype html><html><body>Not found</body></html>" },
+        });
+        expect(message).toContain("unexpected HTML response");
+    });
+
+    test("formats backend detail from response object", async () => {
+        const mod = await loadApiModule();
+        const message = mod.formatApiErrorDetail({
+            response: { status: 503, data: { detail: "Authentication is not configured. Set JWT_SECRET." } },
+        });
+        expect(message).toBe("Authentication is not configured. Set JWT_SECRET.");
+    });
 });
