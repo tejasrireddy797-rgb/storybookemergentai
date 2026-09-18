@@ -42,7 +42,7 @@ export default function Login() {
                     <p className="font-serif text-4xl text-white leading-tight italic">
                         "Start children off on the way they should go."
                     </p>
-                    <p className="mt-3 text-white/80 text-sm tracking-[0.2em] uppercase">Living Pages</p>
+                    <p className="mt-3 text-white/80 text-sm tracking-[0.2em] uppercase">Stories We Wrote</p>
                 </div>
             </div>
 
@@ -50,7 +50,7 @@ export default function Login() {
                 <div className="w-full max-w-sm animate-fade-up">
                     <Link to="/" className="flex items-center gap-2.5 mb-10">
                         <BookHeart className="w-7 h-7 text-brand-sand" strokeWidth={1.75} />
-                        <span className="font-serif text-2xl font-medium">Living Pages</span>
+                        <span className="font-serif text-2xl font-medium">Stories We Wrote</span>
                     </Link>
                     <h1 className="font-serif text-4xl font-medium text-brand-ink">Welcome back</h1>
                     <p className="text-brand-ink2 mt-2">Sign in to continue your storybooks.</p>

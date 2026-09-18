@@ -177,7 +177,7 @@ export default function Admin() {
 
     const items = data[tab] || [];
     return (
-        <PageShell wide eyebrow="Admin" title="Living Pages dashboard" intro="Contact messages, orders, and stories that need a human look." testId="admin-page">
+        <PageShell wide eyebrow="Admin" title="Stories We Wrote dashboard" intro="Contact messages, orders, and stories that need a human look." testId="admin-page">
             {stats && <Stats stats={stats} />}
             <div className="mt-10 flex flex-wrap gap-2 border-b border-black/5 pb-3" data-testid="admin-tabs">
                 {TABS.map(([id, label, Icon]) => (

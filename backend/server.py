@@ -34,7 +34,7 @@ from story_service import RefusalError, generate_storybook  # noqa: E402
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Faith Storybook API")
+app = FastAPI(title="Stories We Wrote API")
 app.state.database_available = True
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
@@ -89,7 +89,7 @@ async def database_guard(request: Request, call_next):
 
 @api_router.get("/")
 async def root():
-    return {"message": "Faith Storybook API"}
+    return {"message": "Stories We Wrote API"}
 
 
 @api_router.get("/pricing")

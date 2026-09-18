@@ -1,20 +1,28 @@
-# Stories We Wrote — Render Deployment Notes
+# Stories We Wrote — Deployment Notes
 
 ## Frontend (Static Site)
 
 - **Root Directory:** `frontend`
 - **Build Command:** `npm install --legacy-peer-deps && npm run build`
 - **Publish Directory:** `build`
+- **Live site:** `https://storieswewrote.com`
 - **Environment variable (required):**
-  - `REACT_APP_BACKEND_URL=https://<your-backend-service>.onrender.com`
+  - `REACT_APP_BACKEND_URL=https://storieswewrote-backend.onrender.com`
   - (Supported fallback: `REACT_APP_API_URL`)
 
-### SPA routing (direct URL refresh)
+### SPA routing / direct URL refresh
 
-For BrowserRouter routes (`/checkout/:id`, `/payment/success`, `/download/:id`, `/print/:id`), ensure SPA fallback is enabled:
+This frontend uses `BrowserRouter`, so direct requests such as `https://storieswewrote.com/login` or refreshing `/checkout/:id` must be rewritten to `index.html`. If the host serves static files without a rewrite, the browser gets a plain `Not Found` response before React loads.
 
-- Keep `frontend/public/_redirects` in the build output (`/* /index.html 200`)
-- And/or configure a Render rewrite from `/*` to `/index.html`
+- Keep `frontend/public/_redirects` in the published build output:
+  - `/* /index.html 200`
+- For a Render Static Site, also add this rewrite rule in the dashboard:
+  - **Source:** `/*`
+  - **Destination:** `/index.html`
+  - **Action:** `Rewrite`
+- Keep backend traffic on the separate API service:
+  - Frontend: `https://storieswewrote.com`
+  - Backend: `https://storieswewrote-backend.onrender.com`
 
 ## Backend (Web Service)
 
@@ -23,8 +31,8 @@ Set these environment variables:
 - `MONGODB_URI` (or `MONGO_URL`)
 - `DB_NAME`
 - `JWT_SECRET`
-- `FRONTEND_URL=https://www.storieswewrote.com`
-- `CORS_ORIGINS=https://www.storieswewrote.com,https://storieswewrote.com,https://<your-frontend>.onrender.com,http://localhost:3000`
+- `FRONTEND_URL=https://storieswewrote.com`
+- `CORS_ORIGINS=https://storieswewrote.com,https://www.storieswewrote.com,http://localhost:3000`
 - `ADMIN_EMAIL`
 - `ADMIN_PASSWORD` (minimum 8 chars)
 
@@ -45,7 +53,13 @@ Required for real checkout:
 
 Webhook endpoint:
 
-- `POST https://<your-backend-service>.onrender.com/api/stripe/webhook`
+- `POST https://storieswewrote-backend.onrender.com/api/stripe/webhook`
+
+## Deployment troubleshooting
+
+- If `https://storieswewrote.com/login` shows plain `Not Found`, the static host is missing the SPA rewrite to `/index.html`.
+- If the login page loads but sign-in fails with a network error, confirm the deployed frontend environment uses `REACT_APP_BACKEND_URL=https://storieswewrote-backend.onrender.com` instead of `localhost`.
+- After updating rewrite rules or environment variables, rebuild/redeploy the frontend so the generated static files include the latest `_redirects` file and API URL.
 
 ## Post-deploy verification checklist
 

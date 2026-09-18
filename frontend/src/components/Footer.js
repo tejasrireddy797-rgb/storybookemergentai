@@ -39,7 +39,7 @@ export default function Footer() {
                 <div>
                     <Link to="/" className="flex items-center gap-2" data-testid="footer-brand">
                         <BookHeart className="w-5 h-5 text-brand-sand" strokeWidth={1.75} />
-                        <span className="font-serif text-2xl font-medium text-brand-ink">Living Pages</span>
+                        <span className="font-serif text-2xl font-medium text-brand-ink">Stories We Wrote</span>
                     </Link>
                     <p className="mt-3 text-sm text-brand-ink2 leading-relaxed max-w-xs">
                         Where faith and memories become stories. Wholesome, personalized Christian
@@ -63,7 +63,7 @@ export default function Footer() {
                 ))}
             </div>
             <div className="border-t border-black/5 py-5 text-center text-xs text-brand-ink2">
-                © {new Date().getFullYear()} Living Pages. Stories created with AI assistance and reviewed against our Christian content promise.
+                © {new Date().getFullYear()} Stories We Wrote. Stories created with AI assistance and reviewed against our Christian content promise.
             </div>
         </footer>
     );

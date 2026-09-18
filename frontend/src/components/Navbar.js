@@ -25,7 +25,7 @@ export default function Navbar() {
             <nav className="max-w-6xl mx-auto px-6 h-[70px] flex items-center justify-between">
                 <Link to="/" className="flex items-center gap-2.5 group" data-testid="brand-logo">
                     <BookHeart className="w-6 h-6 text-brand-sand transition-transform group-hover:-translate-y-0.5" strokeWidth={1.75} />
-                    <span className="font-serif text-2xl font-medium text-brand-ink tracking-tight">Living Pages</span>
+                    <span className="font-serif text-2xl font-medium text-brand-ink tracking-tight">Stories We Wrote</span>
                 </Link>
 
                 <div className="hidden md:flex items-center gap-7">
