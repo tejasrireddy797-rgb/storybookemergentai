@@ -46,7 +46,7 @@ def _footer(canvas, doc):
     canvas.saveState()
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(INK2)
-    canvas.drawCentredString(letter[0] / 2, 0.5 * inch, "Living Pages  ·  a personalized Christian storybook")
+    canvas.drawCentredString(letter[0] / 2, 0.5 * inch, "Stories We Wrote  ·  a personalized Christian storybook")
     canvas.restoreState()
 
 
@@ -58,7 +58,7 @@ def build_pdf(book: dict) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.9 * inch, rightMargin=0.9 * inch,
                             topMargin=0.8 * inch, bottomMargin=0.9 * inch,
-                            title=book.get("title", "Storybook"), author="Living Pages")
+                            title=book.get("title", "Storybook"), author="Stories We Wrote")
     w = letter[0] - 1.8 * inch
     story = []
 
@@ -146,7 +146,7 @@ def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
         topMargin=0.35 * inch,
         bottomMargin=0.35 * inch,
         title=book.get("title", "Storybook Interior"),
-        author="Living Pages",
+        author="Stories We Wrote",
     )
     w = PRINT_PAGE_SIZE[0] - 0.7 * inch
     h = PRINT_PAGE_SIZE[1] - 1.2 * inch
@@ -171,7 +171,7 @@ def build_print_cover_pdf(book: dict, width_pt: float = 43 * cm, height_pt: floa
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
     c.setTitle(book.get("title", "Storybook Cover"))
-    c.setAuthor("Living Pages")
+    c.setAuthor("Stories We Wrote")
 
     margin = 18
     front_x = width_pt * 0.55

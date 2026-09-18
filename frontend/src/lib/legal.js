@@ -1,7 +1,7 @@
 export const COMPANY = {
-    brand: "Living Pages",
-    legalName: "Living Pages",
-    website: "this website",
+    brand: "Stories We Wrote",
+    legalName: "Stories We Wrote",
+    website: "https://storieswewrote.com",
     contact: "our Contact page",
     state: "Texas",
 };
@@ -159,7 +159,7 @@ export const LEGAL_PAGES = {
     "cookie-policy": {
         title: "Cookie Policy",
         eyebrow: "Legal",
-        intro: "The small files we use to keep Living Pages working for you.",
+        intro: "The small files we use to keep Stories We Wrote working for you.",
         sections: [
             { h: "Essential Cookies & Storage", p: ["A secure sign-in token so you stay logged in.", "A local preference that remembers you have seen our cookie notice."] },
             { h: "Payments", p: ["When you check out, Stripe sets its own cookies to process payment securely and prevent fraud. See Stripe's privacy policy for details."] },

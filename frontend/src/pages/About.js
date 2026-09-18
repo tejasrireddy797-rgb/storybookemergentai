@@ -12,8 +12,8 @@ const PILLARS = [
 
 export default function About() {
     return (
-        <PageShell eyebrow="About Living Pages" title="Stories that point hearts toward God"
-            intro="Living Pages began with a simple wish: to give families a beautiful, personal way to celebrate God's goodness in the milestones of life — birthdays, baptisms, weddings, and quiet moments of encouragement."
+        <PageShell eyebrow="About Stories We Wrote" title="Stories that point hearts toward God"
+            intro="Stories We Wrote began with a simple wish: to give families a beautiful, personal way to celebrate God's goodness in the milestones of life — birthdays, baptisms, weddings, and quiet moments of encouragement."
             testId="about-page">
             <div className="rounded-[2rem] overflow-hidden soft-shadow border border-black/5 mb-12">
                 <img src="https://images.unsplash.com/photo-1758687126981-417a59c589a9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwzfHxmYW1pbHklMjByZWFkaW5nJTIwYm9vayUyMHRvZ2V0aGVyfGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85"
