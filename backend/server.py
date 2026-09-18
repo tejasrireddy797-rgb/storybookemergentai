@@ -67,11 +67,13 @@ async def _ping_database():
 async def _initialize_database():
     await db.users.create_index("email", unique=True)
     await db.print_orders.create_index("orderId", unique=True)
-    await db.print_orders.create_index("order_id")
+    await db.print_orders.create_index("order_id", unique=True, sparse=True)
     await db.print_orders.create_index("customerId")
     await db.print_orders.create_index("customer_id")
     await db.print_orders.create_index("prodigiJobId")
     await db.print_orders.create_index("prodigi_job_id")
+    await db.print_orders.create_index([("orderId", 1), ("customerId", 1)])
+    await db.print_orders.create_index([("order_id", 1), ("customer_id", 1)])
     await seed_admin()
 
 

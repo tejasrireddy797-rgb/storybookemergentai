@@ -92,6 +92,7 @@ def _serialize(doc: dict) -> dict:
 
 
 def _field(doc: dict, *names: str):
+    """Return the first matching key value across camelCase/snake_case field names."""
     for name in names:
         if name in doc:
             return doc.get(name)
@@ -160,7 +161,7 @@ def _require_prodigi_configured() -> None:
         return
     raise HTTPException(
         status_code=503,
-        detail="Print ordering is not configured. Set PRODIGI_API_KEY and redeploy.",
+        detail="Print ordering is currently unavailable. Please try again later.",
     )
 
 

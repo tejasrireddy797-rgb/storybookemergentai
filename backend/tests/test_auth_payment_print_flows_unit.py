@@ -88,3 +88,31 @@ def test_serialize_print_order_handles_snake_case_docs():
     assert out["id"] == "507f1f77bcf86cd799439011"
     assert out["orderId"] == "print-123"
     assert out["customerId"] == "u-1"
+
+
+def test_serialize_print_order_handles_camel_case_docs():
+    raw = {
+        "_id": ObjectId("507f1f77bcf86cd799439012"),
+        "orderId": "print-456",
+        "storybookId": "book-2",
+        "customerId": "u-2",
+        "email": "john@example.com",
+        "shippingAddress": {
+            "name": "John Doe",
+            "street1": "123 Main",
+            "street2": "",
+            "city": "Charlotte",
+            "state_code": "NC",
+            "country_code": "US",
+            "postcode": "28202",
+            "phone_number": "",
+        },
+        "lineItems": [],
+        "prodigiJobId": "job-2",
+        "status": "CREATED",
+        "trackingInfo": {},
+    }
+    out = print_orders._serialize(raw)
+    assert out["id"] == "507f1f77bcf86cd799439012"
+    assert out["orderId"] == "print-456"
+    assert out["customerId"] == "u-2"

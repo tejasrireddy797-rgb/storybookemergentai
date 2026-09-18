@@ -84,7 +84,7 @@ def test_initialize_database_creates_user_email_index(monkeypatch):
     calls = []
 
     class FakeCollection:
-        async def create_index(self, field, unique=False):
+        async def create_index(self, field, unique=False, **_kwargs):
             calls.append((field, unique))
 
     class FakeDB:
@@ -101,8 +101,13 @@ def test_initialize_database_creates_user_email_index(monkeypatch):
 
     assert ("email", True) in calls
     assert ("orderId", True) in calls
+    assert ("order_id", True) in calls
     assert ("customerId", False) in calls
+    assert ("customer_id", False) in calls
     assert ("prodigiJobId", False) in calls
+    assert ("prodigi_job_id", False) in calls
+    assert ([("orderId", 1), ("customerId", 1)], False) in calls
+    assert ([("order_id", 1), ("customer_id", 1)], False) in calls
     assert calls[-1] == ("seed_admin", None)
 
 

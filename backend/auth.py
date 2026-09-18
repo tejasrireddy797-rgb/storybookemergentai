@@ -183,8 +183,10 @@ async def seed_admin():
         update = {}
         if not verify_password(admin_password, existing["password_hash"]):
             update["password_hash"] = hash_password(admin_password)
-        if str(existing.get("role", "")).lower() != "admin" and not (existing.get("is_admin") or existing.get("isAdmin") or existing.get("admin")):
-            update["role"] = "admin"
+        has_admin_claim = bool(existing.get("is_admin") or existing.get("isAdmin") or existing.get("admin"))
+        if not has_admin_claim:
             update["is_admin"] = True
+        if str(existing.get("role", "")).lower() != "admin":
+            update["role"] = "admin"
         if update:
             await db.users.update_one({"email": admin_email}, {"$set": update})
