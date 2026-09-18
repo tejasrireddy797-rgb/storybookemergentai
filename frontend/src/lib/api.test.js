@@ -46,4 +46,13 @@ describe("api configuration", () => {
         expect(mod.resolveBackendUrl()).toBe("http://localhost:8000");
         expect(mod.API).toBe("http://localhost:8000/api");
     });
+
+    test("adds bearer token auth header when present", async () => {
+        const mod = await loadApiModule();
+        const cfg = { headers: {} };
+        window.localStorage.setItem("fs_token", "abc123");
+        const fulfilled = mod.default.interceptors.request.handlers[0].fulfilled;
+        const nextCfg = fulfilled(cfg);
+        expect(nextCfg.headers.Authorization).toBe("Bearer " + "abc123");
+    });
 });

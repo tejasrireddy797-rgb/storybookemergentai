@@ -160,6 +160,7 @@ class CreatePrintOrderInput(BaseModel):
 
 class PrintOrder(BaseDocument):
     order_id: str = Field(alias="orderId")
+    storybook_id: str = Field(default="", alias="storybookId")
     customer_id: str = Field(alias="customerId")
     email: EmailStr
     shipping_address: ShippingAddress = Field(alias="shippingAddress")

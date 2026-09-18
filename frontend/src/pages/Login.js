@@ -19,9 +19,9 @@ export default function Login() {
         e.preventDefault();
         setLoading(true);
         try {
-            await login(email, password);
+            const user = await login(email, password);
             toast.success("Welcome back.");
-            navigate("/dashboard");
+            navigate((String(user?.role || "").toLowerCase() === "admin" || user?.is_admin || user?.isAdmin || user?.admin) ? "/admin" : "/dashboard");
         } catch (err) {
             toast.error(formatApiErrorDetail(err.response?.data?.detail) || "Could not sign in.");
         } finally {

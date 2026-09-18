@@ -66,6 +66,14 @@ async def _ping_database():
 
 async def _initialize_database():
     await db.users.create_index("email", unique=True)
+    await db.print_orders.create_index("orderId", unique=True)
+    await db.print_orders.create_index("order_id", unique=True, sparse=True)
+    await db.print_orders.create_index("customerId")
+    await db.print_orders.create_index("customer_id")
+    await db.print_orders.create_index("prodigiJobId")
+    await db.print_orders.create_index("prodigi_job_id")
+    await db.print_orders.create_index([("orderId", 1), ("customerId", 1)])
+    await db.print_orders.create_index([("order_id", 1), ("customer_id", 1)])
     await seed_admin()
 
 
@@ -370,13 +378,6 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def on_startup():
-copilot/add-prodigi-print-integration
-    await db.users.create_index("email", unique=True)
-    await db.print_orders.create_index("orderId", unique=True)
-    await db.print_orders.create_index("customerId")
-    await db.print_orders.create_index("prodigiJobId")
-    await seed_admin()
-
     try:
         await _ping_database()
         await _initialize_database()
@@ -384,7 +385,6 @@ copilot/add-prodigi-print-integration
     except PyMongoError as exc:
         app.state.database_available = False
         logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
-main
 
 
 @app.on_event("shutdown")
