@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -28,10 +28,18 @@ function trackingLine(order) {
     return info.url || info.tracking_url || info.number || info.tracking_number || "";
 }
 
+function fieldValue(doc, ...names) {
+    for (const name of names) {
+        if (doc?.[name]) return doc[name];
+    }
+    return "";
+}
+
 export default function PrintStorybook() {
     const { id } = useParams();
     const navigate = useNavigate();
     const { user } = useAuth();
+    const defaultsApplied = useRef(false);
     const [book, setBook] = useState(null);
     const [orders, setOrders] = useState([]);
     const [error, setError] = useState("");
@@ -51,11 +59,14 @@ export default function PrintStorybook() {
             .then(({ data }) => {
                 if (!active) return;
                 setBook(data);
-                setForm((current) => ({
-                    ...current,
-                    contact_email: current.contact_email || user?.email || "",
-                    name: current.name || user?.name || data?.recipient_name || "",
-                }));
+                if (!defaultsApplied.current) {
+                    defaultsApplied.current = true;
+                    setForm((current) => ({
+                        ...current,
+                        contact_email: current.contact_email || user?.email || "",
+                        name: current.name || user?.name || data?.recipient_name || "",
+                    }));
+                }
             })
             .catch((err) => {
                 if (active) setError(formatApiErrorDetail(err));
@@ -255,13 +266,15 @@ export default function PrintStorybook() {
                             ) : (
                                 <div className="mt-4 space-y-3">
                                     {storybookOrders.map((order) => {
+                                        const orderId = fieldValue(order, "orderId", "order_id");
+                                        const prodigiJobId = fieldValue(order, "prodigiJobId", "prodigi_job_id");
                                         const tracking = trackingLine(order);
                                         return (
-                                            <div key={order.id || order.orderId} className="rounded-2xl border border-black/5 p-4" data-testid={`print-order-${order.orderId}`}>
+                                            <div key={order.id || orderId} className="rounded-2xl border border-black/5 p-4" data-testid={`print-order-${orderId}`}>
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <div>
-                                                        <p className="font-medium">{order.orderId}</p>
-                                                        <p className="text-sm text-brand-ink2">{order.prodigiJobId ? `Prodigi job ${order.prodigiJobId}` : "Awaiting provider sync"}</p>
+                                                        <p className="font-medium">{orderId}</p>
+                                                        <p className="text-sm text-brand-ink2">{prodigiJobId ? `Prodigi job ${prodigiJobId}` : "Awaiting provider sync"}</p>
                                                     </div>
                                                     <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize ${statusClass(order.status)}`}>
                                                         {String(order.status || "created").toLowerCase()}
