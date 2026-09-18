@@ -25,6 +25,16 @@ Set these environment variables:
 - `JWT_SECRET`
 - `FRONTEND_URL=https://www.storieswewrote.com`
 - `CORS_ORIGINS=https://www.storieswewrote.com,https://storieswewrote.com,https://<your-frontend>.onrender.com,http://localhost:3000`
+- `ADMIN_EMAIL`
+- `ADMIN_PASSWORD` (minimum 8 chars)
+
+`JWT_SECRET` is required in production. The API returns a safe `503` auth-configuration message if it is missing.
+
+Use the committed templates for setup:
+- `backend/.env.example`
+- `frontend/.env.example`
+
+Do not commit live secrets to `.env` files.
 
 ### Stripe
 

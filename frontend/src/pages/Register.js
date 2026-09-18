@@ -24,7 +24,7 @@ export default function Register() {
             toast.success("Your account is ready.");
             navigate("/create");
         } catch (err) {
-            toast.error(formatApiErrorDetail(err.response?.data?.detail) || "Could not register.");
+            toast.error(formatApiErrorDetail(err) || "Could not register.");
         } finally {
             setLoading(false);
         }

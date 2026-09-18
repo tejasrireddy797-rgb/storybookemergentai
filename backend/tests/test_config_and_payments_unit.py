@@ -133,6 +133,29 @@ def test_database_guard_blocks_db_routes_in_degraded_mode():
     assert response.status_code == 503
 
 
+def test_database_guard_returns_safe_json_for_auth_routes_in_degraded_mode():
+    async def call_next(_request):
+        return Response(status_code=204)
+
+    request = Request({
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": [],
+        "query_string": b"",
+        "scheme": "http",
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    })
+    server.app.state.database_available = False
+
+    response = asyncio.run(server.database_guard(request, call_next))
+
+    assert response.status_code == 503
+    assert b"Database is temporarily unavailable" in response.body
+
+
 def test_database_guard_allows_public_routes_in_degraded_mode():
     async def call_next(_request):
         return Response(status_code=204)
