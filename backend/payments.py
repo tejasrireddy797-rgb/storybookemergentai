@@ -174,14 +174,16 @@ async def payment_status(session_id: str, current=Depends(get_current_user)):
     record = await db.payment_transactions.find_one({"session_id": session_id})
     if not record or record.get("user_id") != str(current["_id"]):
         raise HTTPException(status_code=404, detail="Transaction not found")
-    if record.get("payment_status") != "paid":
+    if record.get("payment_status") not in {"paid", "failed", "expired", "refunded"}:
+        _require_stripe_configured()
         try:
             s = stripe.checkout.Session.retrieve(session_id)
             if s.payment_status == "paid" or s.status == "complete":
                 await _mark_paid(session_id, s.payment_intent)
                 record = await db.payment_transactions.find_one({"session_id": session_id})
         except stripe.error.StripeError:
-            pass
+            logger.exception("stripe payment status lookup failed")
+            raise HTTPException(status_code=502, detail="Our payment provider could not confirm this checkout yet. Please try again.")
     return {"session_id": record["session_id"], "status": record["status"],
             "payment_status": record["payment_status"], "storybook_id": record.get("storybook_id")}
 

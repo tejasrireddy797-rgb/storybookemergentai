@@ -28,7 +28,7 @@ export default function Checkout() {
             const { data } = await api.post("/payments/checkout", { storybook_id: id, origin_url: window.location.origin });
             window.location.href = data.checkout_url;
         } catch (err) {
-            toast.error(formatApiErrorDetail(err.response?.data?.detail));
+            toast.error(formatApiErrorDetail(err));
             setPaying(false);
         }
     };

@@ -7,6 +7,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 from starlette.requests import Request
 from starlette.responses import Response
 
+import payments
 from config import configured_frontend_origins
 from payments import _require_stripe_configured, _safe_origin_url, stripe
 import server
@@ -50,6 +51,90 @@ def test_require_stripe_configured(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         _require_stripe_configured()
     assert exc.value.status_code == 503
+
+
+def test_payment_status_requires_stripe_configuration_for_pending_checkouts(monkeypatch):
+    class _PaymentTransactions:
+        async def find_one(self, _query):
+            return {
+                "session_id": "cs_test_123",
+                "user_id": "u-1",
+                "status": "initiated",
+                "payment_status": "pending",
+                "storybook_id": "book-1",
+            }
+
+    class _DB:
+        payment_transactions = _PaymentTransactions()
+
+    monkeypatch.setattr(payments, "db", _DB())
+    monkeypatch.setattr(stripe, "api_key", "")
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(payments.payment_status("cs_test_123", current={"_id": "u-1"}))
+
+    assert exc.value.status_code == 503
+    assert exc.value.detail == "Payments are not configured. Set STRIPE_SECRET_KEY and redeploy."
+
+
+def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch):
+    captured = {}
+
+    def _create_session(**kwargs):
+        captured["checkout_kwargs"] = kwargs
+        return type("Session", (), {"id": "cs_test_123", "url": "https://checkout.stripe.com/c/pay/cs_test_123"})()
+
+    class _Storybooks:
+        async def find_one(self, query):
+            assert query["_id"] == payments.ObjectId("507f1f77bcf86cd799439011")
+            return {
+                "_id": payments.ObjectId("507f1f77bcf86cd799439011"),
+                "user_id": "u-1",
+                "status": "ready",
+                "is_paid": False,
+                "page_count": 5,
+                "pages": [],
+                "custom_prayer": False,
+                "title": "A Story",
+                "recipient_name": "Grace",
+            }
+
+    class _Orders:
+        async def insert_one(self, doc):
+            captured["order_doc"] = doc
+            return type("Res", (), {"inserted_id": payments.ObjectId("507f1f77bcf86cd799439012")})()
+
+        async def update_one(self, _query, update):
+            captured.setdefault("order_updates", []).append(update)
+
+    class _PaymentTransactions:
+        async def insert_one(self, doc):
+            captured["payment_tx"] = doc
+
+    class _DB:
+        storybooks = _Storybooks()
+        orders = _Orders()
+        payment_transactions = _PaymentTransactions()
+
+    monkeypatch.setattr(payments, "db", _DB())
+    monkeypatch.setattr(stripe, "api_key", "sk_test_123")
+    monkeypatch.setattr(payments.stripe.Price, "list", lambda **_kwargs: type("Prices", (), {"data": []})())
+    monkeypatch.setattr(payments.stripe.checkout.Session, "create", _create_session)
+    monkeypatch.setenv("FRONTEND_URL", "https://storieswewrote.com")
+    monkeypatch.setenv("CORS_ORIGINS", "https://storieswewrote.com")
+
+    response = asyncio.run(
+        payments.create_checkout(
+            payments.CheckoutRequest(
+                storybook_id="507f1f77bcf86cd799439011",
+                origin_url="https://storieswewrote.com",
+            ),
+            current={"_id": "u-1"},
+        )
+    )
+
+    assert response["session_id"] == "cs_test_123"
+    assert captured["checkout_kwargs"]["line_items"][0]["price_data"]["product_data"]["name"].startswith("Stories We Wrote")
 
 
 def test_on_startup_marks_database_available(monkeypatch):

@@ -4,6 +4,15 @@ const badValue = (v) => !v || ["undefined", "null"].includes(String(v).trim().to
 const defaultApiError = "Something went wrong. Please try again.";
 const htmlLike = (value) =>
     typeof value === "string" && /<(?:!doctype|html|body|head)\b/i.test(value);
+const deployedBackendByHost = {
+    "storieswewrote.com": "https://storieswewrote-backend.onrender.com",
+    "www.storieswewrote.com": "https://storieswewrote-backend.onrender.com",
+};
+
+function normalizeUrl(raw) {
+    if (badValue(raw)) return "";
+    return String(raw).trim().replace(/\/+$/, "");
+}
 
 function formatDetailValue(detail) {
     if (detail == null) return "";
@@ -17,15 +26,24 @@ function formatDetailValue(detail) {
     if (detail && typeof detail.detail === "string") return detail.detail;
     if (detail && typeof detail.error === "string") return detail.error;
     if (detail && typeof detail.message === "string") return detail.message;
+    if (detail && typeof detail === "object") {
+        try {
+            return Object.keys(detail).length ? JSON.stringify(detail) : "";
+        } catch (_) {
+            return "";
+        }
+    }
     return String(detail);
 }
 
 export function resolveBackendUrl() {
-    const raw = process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || "";
-    if (!badValue(raw)) return raw.replace(/\/+$/, "");
+    const configured = normalizeUrl(process.env.REACT_APP_BACKEND_URL || process.env.REACT_APP_API_URL || "");
+    if (configured) return configured;
     if (typeof window !== "undefined") {
-        const host = window.location.hostname;
+        const host = String(window.location.hostname || "").toLowerCase();
         if (host === "localhost" || host === "127.0.0.1") return "http://localhost:8000";
+        if (deployedBackendByHost[host]) return deployedBackendByHost[host];
+        if (host.includes("backend") && host.endsWith(".onrender.com")) return normalizeUrl(window.location.origin);
     }
     return "";
 }
@@ -52,6 +70,9 @@ export function formatApiErrorDetail(detail) {
         }
         const responseDetail = formatDetailValue(response?.data?.detail ?? response?.data);
         if (responseDetail) return responseDetail;
+        if (response.status === 404) {
+            return "The backend route was not found. Verify REACT_APP_BACKEND_URL and keep SPA rewrites on the frontend only.";
+        }
         if (response.status >= 500) {
             return "The server is temporarily unavailable. Please try again shortly.";
         }

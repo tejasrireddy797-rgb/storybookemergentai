@@ -162,7 +162,7 @@ export default function Download() {
                         <BookOpen className="w-4 h-4" /> Read online
                     </Link>
                     <Link to={`/print/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2 ml-5" data-testid="download-print">
-                        <Printer className="w-4 h-4" /> Print storybook
+                        <Printer className="w-4 h-4" /> Order printed copy
                     </Link>
                 </div>
             </div>
