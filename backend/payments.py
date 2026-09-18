@@ -9,14 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from auth import get_current_user
+from config import configured_frontend_origins
 from database import db
 from pricing import ADDONS, tier_for_pages
 
 logger = logging.getLogger(__name__)
 
-stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or "sk_test_emergent"
-if "sk_test_emergent" in stripe.api_key:
-    stripe.api_base = "https://integrations.emergentagent.com/stripe"
+stripe.api_key = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 TAX_MODE = "full"
 
@@ -43,6 +42,29 @@ def _line_item(lookup_key: str, name: str, amount: int) -> dict:
         "price_data": {"currency": "usd", "unit_amount": amount, "product_data": {"name": name}},
         "quantity": 1,
     }
+
+
+def _configured_frontend_origins() -> set[str]:
+    return configured_frontend_origins()
+
+
+def _safe_origin_url(origin_url: str) -> str:
+    clean = (origin_url or "").strip().rstrip("/")
+    if clean in _configured_frontend_origins():
+        return clean
+    fallback = (os.environ.get("FRONTEND_URL") or "").strip().rstrip("/")
+    if fallback:
+        return fallback
+    raise HTTPException(status_code=400, detail="Invalid checkout origin URL")
+
+
+def _require_stripe_configured():
+    if stripe.api_key:
+        return
+    raise HTTPException(
+        status_code=503,
+        detail="Payments are not configured. Set STRIPE_SECRET_KEY and redeploy.",
+    )
 
 
 def _create_session(kwargs: dict):
@@ -84,6 +106,7 @@ async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
 
 @payments_router.post("/payments/checkout")
 async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user)):
+    _require_stripe_configured()
     try:
         book = await db.storybooks.find_one({"_id": ObjectId(req.storybook_id)})
     except Exception:
@@ -122,11 +145,12 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
     order_res = await db.orders.insert_one(order_doc)
     order_id = str(order_res.inserted_id)
 
+    origin_url = _safe_origin_url(req.origin_url)
     kwargs = dict(
         line_items=line_items,
         mode="payment",
-        success_url=f"{req.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}&book={req.storybook_id}",
-        cancel_url=f"{req.origin_url}/checkout/{req.storybook_id}?cancelled=1",
+        success_url=f"{origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}&book={req.storybook_id}",
+        cancel_url=f"{origin_url}/checkout/{req.storybook_id}?cancelled=1",
         metadata={"user_id": str(current["_id"]), "storybook_id": req.storybook_id, "order_id": order_id},
     )
     try:

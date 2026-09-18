@@ -3,10 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { motion } from "framer-motion";
 import BookReader from "@/components/BookReader";
+import { API } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { BookHeart, Loader2, Mail, Sparkles } from "lucide-react";
-
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function Gift() {
     const { token } = useParams();

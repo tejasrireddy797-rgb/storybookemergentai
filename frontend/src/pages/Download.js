@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, FileDown, FolderArchive, BookOpen, Lock, Gift, Copy, Check, Link2Off } from "lucide-react";
+import { Loader2, FileDown, FolderArchive, BookOpen, Lock, Gift, Copy, Check, Link2Off, Printer } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Download() {
@@ -160,6 +160,9 @@ export default function Download() {
                     </div>
                     <Link to={`/preview/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2" data-testid="download-read-online">
                         <BookOpen className="w-4 h-4" /> Read online
+                    </Link>
+                    <Link to={`/print/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2 ml-5" data-testid="download-print">
+                        <Printer className="w-4 h-4" /> Print storybook
                     </Link>
                 </div>
             </div>
