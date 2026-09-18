@@ -3,14 +3,11 @@ import base64
 import io
 import json
 import os
-import uuid
 
-from emergentintegrations.llm.chat import ImageContent, LlmChat, UserMessage
 from PIL import Image
 
 from models import CreateStoryInput
 
-API_KEY = os.environ.get("EMERGENT_LLM_KEY")
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
 RETRY_EMPHASIS = (
     "IMPORTANT: the previous attempt contained inappropriate elements. Render a plain unmarked forehead, "
@@ -32,12 +29,8 @@ CHRISTIAN_VISUAL_RULES = (
     "Clothing is modest, everyday, Western or culturally neutral."
 )
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
-OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-5.6-luna")
-OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1.5")
-
-
-def use_openai() -> bool:
-    return os.environ.get("AI_PROVIDER", "emergent").lower() == "openai" and bool(OPENAI_KEY)
+OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "dall-e-3")
 
 
 def _openai_client():
@@ -156,46 +149,32 @@ async def _openai_story_json(data: CreateStoryInput) -> dict:
 async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     client = _openai_client()
     async with IMAGE_CONCURRENCY:
-        if refs:
-            handles = []
-            for i, r in enumerate(refs):
-                h = io.BytesIO(base64.b64decode(r))
-                h.name = f"reference-{i + 1}.jpg"
-                handles.append(h)
-            res = await client.images.edit(model=OPENAI_IMAGE_MODEL, image=handles, prompt=full_prompt,
-                                           input_fidelity="high", quality="medium", size="1024x1024", output_format="jpeg", n=1)
-        else:
-            res = await client.images.generate(model=OPENAI_IMAGE_MODEL, prompt=full_prompt, quality="medium",
-                                               size="1024x1024", output_format="jpeg", n=1)
-    b64 = res.data[0].b64_json if res.data else ""
-    return _compress("image/jpeg", b64) if b64 else ""
+        # DALL-E 3 does not support image editing with references
+        # Using generation only for now
+        res = await client.images.generate(model=OPENAI_IMAGE_MODEL, prompt=full_prompt, quality="standard",
+                                           size="1024x1024", n=1)
+    b64_json = res.data[0].b64_json if res.data else ""
+    if b64_json:
+        return "data:image/jpeg;base64," + b64_json
+    return ""
 
 
 async def review_image(data_url: str) -> dict:
     if not data_url:
         return {"ok": True, "issues": []}
-    if use_openai():
-        try:
-            r = await _openai_client().chat.completions.create(
-                model=OPENAI_TEXT_MODEL,
-                messages=[{"role": "user", "content": [
-                    {"type": "text", "text": REVIEW_PROMPT},
-                    {"type": "image_url", "image_url": {"url": data_url, "detail": "low"}},
-                ]}],
-                response_format={"type": "json_object"},
-            )
-            out = _parse_json(r.choices[0].message.content or "{}")
-            return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
-        except Exception as exc:  # noqa: BLE001
-            print(f"[review] openai failed, falling back: {str(exc)[:120]}")
     try:
-        b64 = data_url.split(",", 1)[1]
-        chat = LlmChat(api_key=API_KEY, session_id=f"review-{uuid.uuid4()}", system_message="You review storybook illustrations.").with_model("gemini", "gemini-2.5-flash")
-        reply = await chat.send_message(UserMessage(text=REVIEW_PROMPT, file_contents=[ImageContent(b64)]))
-        out = _parse_json(reply)
+        r = await _openai_client().chat.completions.create(
+            model=OPENAI_TEXT_MODEL,
+            messages=[{"role": "user", "content": [
+                {"type": "text", "text": REVIEW_PROMPT},
+                {"type": "image_url", "image_url": {"url": data_url, "detail": "low"}},
+            ]}],
+            response_format={"type": "json_object"},
+        )
+        out = _parse_json(r.choices[0].message.content or "{}")
         return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
     except Exception as exc:  # noqa: BLE001
-        print(f"[review] failed: {str(exc)[:120]}")
+        print(f"[review] openai failed: {str(exc)[:120]}")
         return {"ok": True, "issues": [], "error": "review unavailable"}
 
 
@@ -208,19 +187,7 @@ async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | N
 
 
 async def _generate_story_json(data: CreateStoryInput) -> dict:
-    if use_openai():
-        try:
-            return await _openai_story_json(data)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[story_gen] openai failed, falling back to universal key: {str(exc)[:120]}")
-    chat = LlmChat(
-        api_key=API_KEY,
-        session_id=f"story-{uuid.uuid4()}",
-        system_message=CONTENT_POLICY,
-    ).with_model("anthropic", "claude-sonnet-4-6")
-
-    reply = await chat.send_message(UserMessage(text=_build_prompt(data)))
-    return _parse_json(reply)
+    return await _openai_story_json(data)
 
 
 async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = None, photo_notes: str = "") -> str:
@@ -232,34 +199,16 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
     )
     if refs:
         full_prompt += (
-            " The attached reference photos show the real people this story is about"
+            " The reference photos show the real people this story is about"
             + (f" ({photo_notes.strip()})" if photo_notes.strip() else "")
             + ". Keep their likeness recognizable (face shape, hair, skin tone, age) while rendering them in the illustration style. "
             "Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
             "the forehead must be plain and unmarked."
         )
-    if use_openai():
-        try:
-            return await _openai_image(full_prompt, refs)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[image_gen] openai failed, falling back to universal key: {str(exc)[:120]}")
     try:
-        async with IMAGE_CONCURRENCY:
-            chat = LlmChat(
-                api_key=API_KEY,
-                session_id=f"img-{uuid.uuid4()}",
-                system_message="You are an illustrator that creates wholesome storybook art.",
-            ).with_model("gemini", "gemini-3.1-flash-image-preview").with_params(
-                modalities=["image", "text"]
-            )
-            _, images = await chat.send_message_multimodal_response(
-                UserMessage(text=full_prompt, file_contents=[ImageContent(r) for r in (refs or [])])
-            )
-        if images:
-            img = images[0]
-            return _compress(img["mime_type"], img["data"])
+        return await _openai_image(full_prompt, refs)
     except Exception as exc:  # noqa: BLE001
-        print(f"[image_gen] failed: {str(exc)[:120]}")
+        print(f"[image_gen] openai failed: {str(exc)[:120]}")
     return ""
 
 

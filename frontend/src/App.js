@@ -15,6 +15,7 @@ import Checkout from "@/pages/Checkout";
 import PaymentSuccess from "@/pages/PaymentSuccess";
 import Orders from "@/pages/Orders";
 import Download from "@/pages/Download";
+import PrintStorybook from "@/pages/PrintStorybook";
 import About from "@/pages/About";
 import Contact from "@/pages/Contact";
 import Legal from "@/pages/Legal";
@@ -62,6 +63,7 @@ function App() {
                         <Route path="/payment/success" element={guard(<PaymentSuccess />)} />
                         <Route path="/orders" element={guard(<Orders />)} />
                         <Route path="/download/:id" element={guard(<Download />)} />
+                        <Route path="/print/:id" element={guard(<PrintStorybook />)} />
                         <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>

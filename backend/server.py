@@ -12,13 +12,16 @@ from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image
+from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
 from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
+from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
@@ -32,6 +35,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Faith Storybook API")
+app.state.database_available = True
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
 MAX_PHOTOS = 5
@@ -39,11 +43,40 @@ MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONCURRENT_GENERATIONS = 2
 MAX_STORYBOOKS_PER_DAY = 6
 MAX_CONTACT_PER_HOUR = 5
+DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
 
 
 def _client_ip(request) -> str:
     fwd = request.headers.get("x-forwarded-for", "")
     return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+
+
+def _cors_origins() -> list[str]:
+    return sorted(configured_frontend_origins())
+
+
+def _database_optional_path(path: str) -> bool:
+    normalized = path.rstrip("/") or "/"
+    return normalized in DB_OPTIONAL_PATHS or normalized.startswith("/docs") or normalized.startswith("/redoc")
+
+
+async def _ping_database():
+    return await client.admin.command("ping")
+
+
+async def _initialize_database():
+    await db.users.create_index("email", unique=True)
+    await seed_admin()
+
+
+@app.middleware("http")
+async def database_guard(request: Request, call_next):
+    if request.method == "OPTIONS" or app.state.database_available or _database_optional_path(request.url.path):
+        return await call_next(request)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database is temporarily unavailable. The server is running in degraded mode."},
+    )
 
 
 @api_router.get("/")
@@ -54,6 +87,14 @@ async def root():
 @api_router.get("/pricing")
 async def pricing():
     return public_pricing()
+
+
+@api_router.get("/health")
+async def health():
+    return {
+        "status": "ok" if app.state.database_available else "degraded",
+        "database": "available" if app.state.database_available else "unavailable",
+    }
 
 
 @api_router.post("/contact", status_code=201)
@@ -321,7 +362,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=list({o.strip() for o in [os.environ.get("FRONTEND_URL", ""), *os.environ.get("CORS_ORIGINS", "").split(",")] if o.strip()}),
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -329,11 +370,21 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def on_startup():
+copilot/add-prodigi-print-integration
     await db.users.create_index("email", unique=True)
     await db.print_orders.create_index("orderId", unique=True)
     await db.print_orders.create_index("customerId")
     await db.print_orders.create_index("prodigiJobId")
     await seed_admin()
+
+    try:
+        await _ping_database()
+        await _initialize_database()
+        app.state.database_available = True
+    except PyMongoError as exc:
+        app.state.database_available = False
+        logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
+main
 
 
 @app.on_event("shutdown")

@@ -8,20 +8,30 @@ export function AuthProvider({ children }) {
     const [ready, setReady] = useState(false);
 
     useEffect(() => {
+        let active = true;
         const token = localStorage.getItem("fs_token");
         if (!token) {
             setUser(false);
             setReady(true);
-            return;
+            return undefined;
         }
+
         api
             .get("/auth/me")
-            .then(({ data }) => setUser(data.user))
+            .then(({ data }) => {
+                if (!active) return;
+                setUser(data.user);
+            })
             .catch(() => {
                 localStorage.removeItem("fs_token");
-                setUser(false);
+                if (active) setUser(false);
             })
-            .finally(() => setReady(true));
+            .finally(() => {
+                if (active) setReady(true);
+            });
+        return () => {
+            active = false;
+        };
     }, []);
 
     const login = async (email, password) => {

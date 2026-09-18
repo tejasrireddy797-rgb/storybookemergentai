@@ -1,0 +1,49 @@
+describe("api configuration", () => {
+    const originalEnv = process.env;
+    const originalLocation = window.location;
+
+    const loadApiModule = async () => {
+        jest.resetModules();
+        return import("./api");
+    };
+
+    beforeEach(() => {
+        process.env = { ...originalEnv };
+        delete process.env.REACT_APP_BACKEND_URL;
+        delete process.env.REACT_APP_API_URL;
+        Object.defineProperty(window, "location", {
+            value: { ...originalLocation, hostname: "www.storieswewrote.com" },
+            configurable: true,
+        });
+    });
+
+    afterAll(() => {
+        process.env = originalEnv;
+        Object.defineProperty(window, "location", { value: originalLocation, configurable: true });
+    });
+
+    test("uses REACT_APP_BACKEND_URL when set", async () => {
+        process.env.REACT_APP_BACKEND_URL = "https://storieswewrote-backend.onrender.com/";
+        const mod = await loadApiModule();
+        expect(mod.resolveBackendUrl()).toBe("https://storieswewrote-backend.onrender.com");
+        expect(mod.API).toBe("https://storieswewrote-backend.onrender.com/api");
+    });
+
+    test("falls back to REACT_APP_API_URL", async () => {
+        process.env.REACT_APP_API_URL = "https://api.example.com";
+        const mod = await loadApiModule();
+        expect(mod.resolveBackendUrl()).toBe("https://api.example.com");
+        expect(mod.API).toBe("https://api.example.com/api");
+    });
+
+    test("ignores undefined env values and uses local dev fallback on localhost", async () => {
+        process.env.REACT_APP_BACKEND_URL = "undefined";
+        Object.defineProperty(window, "location", {
+            value: { ...originalLocation, hostname: "localhost" },
+            configurable: true,
+        });
+        const mod = await loadApiModule();
+        expect(mod.resolveBackendUrl()).toBe("http://localhost:8000");
+        expect(mod.API).toBe("http://localhost:8000/api");
+    });
+});
