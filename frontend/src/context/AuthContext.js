@@ -9,6 +9,13 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         let active = true;
+        const token = localStorage.getItem("fs_token");
+        if (!token) {
+            setUser(false);
+            setReady(true);
+            return undefined;
+        }
+
         api
             .get("/auth/me")
             .then(({ data }) => {
