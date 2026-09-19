@@ -60,6 +60,50 @@ def _database_optional_path(path: str) -> bool:
     return normalized in DB_OPTIONAL_PATHS or normalized.startswith("/docs") or normalized.startswith("/redoc")
 
 
+def _env_is_configured(*names: str) -> bool:
+    return any((os.environ.get(name) or "").strip() for name in names)
+
+
+def _missing_env_vars(*names: str) -> list[str]:
+    return [name for name in names if not (os.environ.get(name) or "").strip()]
+
+
+def _health_payload() -> dict:
+    mongodb_configured = _env_is_configured("MONGO_URL", "MONGODB_URI")
+    stripe_configured = _env_is_configured("STRIPE_SECRET_KEY")
+    stripe_webhook_configured = _env_is_configured("STRIPE_WEBHOOK_SECRET")
+    prodigi_configured = _env_is_configured("PRODIGI_API_KEY")
+    prodigi_webhook_configured = _env_is_configured("PRODIGI_WEBHOOK_SECRET")
+
+    return {
+        "status": "ok" if app.state.database_available else "degraded",
+        "database": "available" if app.state.database_available else "unavailable",
+        "integrations": {
+            "mongodb": {
+                "configured": mongodb_configured,
+                "available": app.state.database_available,
+                "missing": [] if mongodb_configured else ["MONGO_URL", "MONGODB_URI"],
+            },
+            "openai": {
+                "configured": _env_is_configured("OPENAI_API_KEY"),
+                "missing": _missing_env_vars("OPENAI_API_KEY"),
+            },
+            "stripe": {
+                "configured": stripe_configured,
+                "webhook_configured": stripe_webhook_configured,
+                "ready": stripe_configured and stripe_webhook_configured,
+                "missing": _missing_env_vars("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
+            },
+            "prodigi": {
+                "configured": prodigi_configured,
+                "webhook_configured": prodigi_webhook_configured,
+                "ready": prodigi_configured and prodigi_webhook_configured,
+                "missing": _missing_env_vars("PRODIGI_API_KEY", "PRODIGI_WEBHOOK_SECRET"),
+            },
+        },
+    }
+
+
 async def _ping_database():
     return await client.admin.command("ping")
 
@@ -99,10 +143,7 @@ async def pricing():
 
 @api_router.get("/health")
 async def health():
-    return {
-        "status": "ok" if app.state.database_available else "degraded",
-        "database": "available" if app.state.database_available else "unavailable",
-    }
+    return _health_payload()
 
 
 @api_router.post("/contact", status_code=201)

@@ -80,6 +80,83 @@ def test_on_startup_enters_degraded_mode_without_mongo(monkeypatch):
     assert server.app.state.database_available is False
 
 
+def test_health_payload_reports_configured_integrations(monkeypatch):
+    monkeypatch.setenv("MONGO_URL", "mongodb://example.test/storybook")
+    monkeypatch.delenv("MONGODB_URI", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "test-stripe-key")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "test-stripe-webhook")
+    monkeypatch.setenv("PRODIGI_API_KEY", "test-prodigi-key")
+    monkeypatch.setenv("PRODIGI_WEBHOOK_SECRET", "test-prodigi-webhook")
+    server.app.state.database_available = True
+
+    payload = server._health_payload()
+
+    assert payload["status"] == "ok"
+    assert payload["database"] == "available"
+    assert payload["integrations"]["mongodb"] == {
+        "configured": True,
+        "available": True,
+        "missing": [],
+    }
+    assert payload["integrations"]["openai"] == {
+        "configured": True,
+        "missing": [],
+    }
+    assert payload["integrations"]["stripe"] == {
+        "configured": True,
+        "webhook_configured": True,
+        "ready": True,
+        "missing": [],
+    }
+    assert payload["integrations"]["prodigi"] == {
+        "configured": True,
+        "webhook_configured": True,
+        "ready": True,
+        "missing": [],
+    }
+
+
+def test_health_payload_reports_missing_integrations(monkeypatch):
+    for name in (
+        "MONGO_URL",
+        "MONGODB_URI",
+        "OPENAI_API_KEY",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "PRODIGI_API_KEY",
+        "PRODIGI_WEBHOOK_SECRET",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    server.app.state.database_available = False
+
+    payload = server._health_payload()
+
+    assert payload["status"] == "degraded"
+    assert payload["database"] == "unavailable"
+    assert payload["integrations"]["mongodb"] == {
+        "configured": False,
+        "available": False,
+        "missing": ["MONGO_URL", "MONGODB_URI"],
+    }
+    assert payload["integrations"]["openai"] == {
+        "configured": False,
+        "missing": ["OPENAI_API_KEY"],
+    }
+    assert payload["integrations"]["stripe"] == {
+        "configured": False,
+        "webhook_configured": False,
+        "ready": False,
+        "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+    }
+    assert payload["integrations"]["prodigi"] == {
+        "configured": False,
+        "webhook_configured": False,
+        "ready": False,
+        "missing": ["PRODIGI_API_KEY", "PRODIGI_WEBHOOK_SECRET"],
+    }
+
+
 def test_initialize_database_creates_user_email_index(monkeypatch):
     calls = []
 
