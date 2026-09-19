@@ -55,6 +55,37 @@ Webhook endpoint:
 
 - `POST https://storieswewrote-backend.onrender.com/api/stripe/webhook`
 
+### Health diagnostics
+
+`GET /api/health` returns overall API status plus safe integration readiness details without exposing any secrets. Example:
+
+```json
+{
+  "status": "degraded",
+  "database": "unavailable",
+  "integrations": {
+    "mongodb": {
+      "configured": false,
+      "available": false,
+      "missing": ["MONGO_URL", "MONGODB_URI"]
+    },
+    "openai": {"configured": false, "missing": ["OPENAI_API_KEY"]},
+    "stripe": {
+      "configured": false,
+      "webhook_configured": false,
+      "ready": false,
+      "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+    },
+    "prodigi": {
+      "configured": false,
+      "webhook_configured": false,
+      "ready": false,
+      "missing": ["PRODIGI_API_KEY", "PRODIGI_WEBHOOK_SECRET"]
+    }
+  }
+}
+```
+
 ## Deployment troubleshooting
 
 - If `https://storieswewrote.com/login` shows plain `Not Found`, the static host is missing the SPA rewrite to `/index.html`.
