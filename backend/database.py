@@ -9,15 +9,18 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 mongo_uri = os.environ.get("MONGO_URL") or os.environ.get("MONGODB_URI")
+
 if not mongo_uri:
-    raise RuntimeError("MONGO_URL or MONGODB_URI must be configured")
+    client = None
+    db = None
+    db_name = os.environ.get("DB_NAME", "").strip()
+else:
+    db_name = os.environ.get("DB_NAME", "").strip()
+    if not db_name:
+        parsed = urlparse(mongo_uri)
+        db_name = parsed.path.lstrip("/").split("?")[0]
+    if not db_name:
+        raise RuntimeError("DB_NAME must be configured or included in MongoDB URI path")
 
-db_name = os.environ.get("DB_NAME", "").strip()
-if not db_name:
-    parsed = urlparse(mongo_uri)
-    db_name = parsed.path.lstrip("/").split("?")[0]
-if not db_name:
-    raise RuntimeError("DB_NAME must be configured or included in MongoDB URI path")
-
-client = AsyncIOMotorClient(mongo_uri)
-db = client[db_name]
+    client = AsyncIOMotorClient(mongo_uri)
+    db = client[db_name]
