@@ -17,15 +17,21 @@ def test_require_admin_allows_role_and_claim_flags():
     assert exc.value.status_code == 403
 
 
-def test_print_order_requires_prodigi_configuration(monkeypatch):
-    monkeypatch.delenv("PRODIGI_API_KEY", raising=False)
+def test_print_order_requires_printify_configuration(monkeypatch):
+    monkeypatch.delenv("PRINTIFY_API_TOKEN", raising=False)
+    monkeypatch.delenv("PRINTIFY_SHOP_ID", raising=False)
+    monkeypatch.delenv("PRINTIFY_PRODUCT_ID", raising=False)
+    monkeypatch.delenv("PRINTIFY_VARIANT_ID", raising=False)
     with pytest.raises(HTTPException) as exc:
-        print_orders._require_prodigi_configured()
+        print_orders._require_printify_configured()
     assert exc.value.status_code == 503
 
 
 def test_create_print_order_requires_paid_storybook(monkeypatch):
-    monkeypatch.setenv("PRODIGI_API_KEY", "test-key")
+    monkeypatch.setenv("PRINTIFY_API_TOKEN", "test-token")
+    monkeypatch.setenv("PRINTIFY_SHOP_ID", "shop-1")
+    monkeypatch.setenv("PRINTIFY_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTIFY_VARIANT_ID", "100")
 
     class _Storybooks:
         async def find_one(self, _query):

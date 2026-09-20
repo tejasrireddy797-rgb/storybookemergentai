@@ -8,7 +8,7 @@ import print_orders
 from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
-from prodigi_service import ProdigiService
+from prodigi_service import PrintifyService
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
@@ -59,61 +59,64 @@ def test_pdf_generation_for_print_formats():
     assert len(pdf_md5sum(cover)) == 32
 
 
-def test_parse_prodigi_webhook_event():
+def test_parse_printify_webhook_event():
     payload = {
-        "event_type": "PRINT_JOB_STATUS_CHANGED",
+        "type": "order:updated",
         "data": {
-            "id": "pj_123",
+            "id": "po_123",
             "external_id": "print-abc",
             "status": "SHIPPED",
             "tracking": {"tracking_number": "1Z123"},
         },
     }
-    event = ProdigiService.parse_status_event(payload)
+    event = PrintifyService.parse_status_event(payload)
     assert event is not None
-    assert event["job_id"] == "pj_123"
+    assert event["order_id"] == "po_123"
     assert event["external_id"] == "print-abc"
     assert event["status"] == "SHIPPED"
     assert event["tracking_info"]["tracking_number"] == "1Z123"
 
 
-def test_parse_prodigi_webhook_event_alternate_payload_shapes():
+def test_parse_printify_webhook_event_alternate_payload_shapes():
     payload = {
-        "eventType": "PRINT_JOB_STATUS_CHANGED",
-        "print_job": {
-            "print_job_id": "pj_456",
+        "event": "ORDER_UPDATED",
+        "resource": {"id": "po_456"},
+        "data": {
             "external_id": "print-def",
             "status": "DELIVERED",
-            "tracking_info": {"carrier": "UPS"},
+            "shipments": [{"carrier": "UPS"}],
         },
     }
-    event = ProdigiService.parse_status_event(payload)
+    event = PrintifyService.parse_status_event(payload)
     assert event is not None
-    assert event["event_type"] == "PRINT_JOB_STATUS_CHANGED"
-    assert event["job_id"] == "pj_456"
+    assert event["event_type"] == "ORDER_UPDATED"
+    assert event["order_id"] == "po_456"
     assert event["external_id"] == "print-def"
     assert event["status"] == "DELIVERED"
     assert event["tracking_info"]["carrier"] == "UPS"
 
 
-def test_parse_prodigi_webhook_event_top_level_event_key():
+def test_parse_printify_webhook_event_top_level_event_key():
     payload = {
-        "event": "PRINT_JOB_STATUS_CHANGED",
-        "id": "pj_789",
+        "event": "order:created",
+        "id": "po_789",
         "external_id": "print-ghi",
-        "status": "IN_PRODUCTION",
+        "current_status": "in-production",
         "tracking_info": {"tracking_number": "TRACK-1"},
     }
-    event = ProdigiService.parse_status_event(payload)
+    event = PrintifyService.parse_status_event(payload)
     assert event is not None
-    assert event["job_id"] == "pj_789"
+    assert event["order_id"] == "po_789"
     assert event["external_id"] == "print-ghi"
-    assert event["status"] == "IN_PRODUCTION"
+    assert event["status"] == "in-production"
     assert event["tracking_info"]["tracking_number"] == "TRACK-1"
 
 
-def test_create_print_order_cleans_up_uploaded_pdfs_on_prodigi_failure(monkeypatch):
-    monkeypatch.setenv("PRODIGI_API_KEY", "test-key")
+def test_create_print_order_cleans_up_uploaded_pdfs_on_printify_failure(monkeypatch):
+    monkeypatch.setenv("PRINTIFY_API_TOKEN", "test-token")
+    monkeypatch.setenv("PRINTIFY_SHOP_ID", "shop-1")
+    monkeypatch.setenv("PRINTIFY_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTIFY_VARIANT_ID", "100")
 
     class _Storybooks:
         async def find_one(self, _query):
@@ -121,7 +124,7 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_prodigi_failure(monkeypat
 
     class _PrintOrders:
         async def insert_one(self, _doc):
-            raise AssertionError("insert_one should not be called when Prodigi creation fails")
+            raise AssertionError("insert_one should not be called when Printify creation fails")
 
     class _DB:
         storybooks = _Storybooks()
@@ -141,12 +144,10 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_prodigi_failure(monkeypat
     monkeypatch.setattr(print_orders, "build_print_cover_pdf", lambda *_a, **_k: b"%PDF cover")
     monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://example.com/{path}"})
     monkeypatch.setattr(print_orders, "scrub_object", _scrub)
-    monkeypatch.setattr(print_orders.prodigi_service, "get_cover_dimensions", lambda *_a, **_k: {})
-
-    def _raise_prodigi(*_a, **_k):
+    def _raise_printify(*_a, **_k):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(print_orders.prodigi_service, "create_print_job", _raise_prodigi)
+    monkeypatch.setattr(print_orders.printify_service, "create_order", _raise_printify)
 
     body = CreatePrintOrderInput(
         storybook_id="507f1f77bcf86cd799439011",
