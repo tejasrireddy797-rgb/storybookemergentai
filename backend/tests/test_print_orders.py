@@ -8,7 +8,7 @@ import print_orders
 from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
-from prodigi_service import PrintifyService
+from printify_service import PrintifyService
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
@@ -253,3 +253,18 @@ def test_printify_webhook_returns_404_when_order_missing(monkeypatch):
         asyncio.run(print_orders.printify_webhook(request))
 
     assert exc.value.status_code == 404
+
+
+def test_printify_webhook_requires_secret_configuration(monkeypatch):
+    monkeypatch.delenv("PRINTIFY_WEBHOOK_SECRET", raising=False)
+
+    class _Request:
+        headers = {}
+
+        async def json(self):
+            return {}
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.printify_webhook(_Request()))
+
+    assert exc.value.status_code == 503

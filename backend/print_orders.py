@@ -11,7 +11,7 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from prodigi_service import printify_service
+from printify_service import printify_service
 from storage import APP_NAME, put_object, scrub_object
 
 logger = logging.getLogger(__name__)

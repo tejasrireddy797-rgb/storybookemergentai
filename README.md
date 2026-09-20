@@ -71,6 +71,7 @@ Optional for webhook verification:
 Webhook endpoint:
 
 - `POST https://storieswewrote-backend.onrender.com/api/webhooks/printify`
+- The webhook route is guarded by `PRINTIFY_WEBHOOK_SECRET`; if it is not configured, the endpoint returns a safe `503` and does not process events.
 
 ### Health diagnostics
 
