@@ -72,11 +72,11 @@ def _health_payload() -> dict:
     mongodb_configured = _env_is_configured("MONGO_URL", "MONGODB_URI")
     stripe_configured = _env_is_configured("STRIPE_SECRET_KEY")
     stripe_webhook_configured = _env_is_configured("STRIPE_WEBHOOK_SECRET")
-    printify_configured = all(
+    printful_configured = all(
         _env_is_configured(name)
-        for name in ("PRINTIFY_API_TOKEN", "PRINTIFY_SHOP_ID", "PRINTIFY_PRODUCT_ID", "PRINTIFY_VARIANT_ID")
+        for name in ("PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID")
     )
-    printify_webhook_configured = _env_is_configured("PRINTIFY_WEBHOOK_SECRET")
+    printful_webhook_configured = _env_is_configured("PRINTFUL_WEBHOOK_SECRET")
 
     return {
         "status": "ok" if app.state.database_available else "degraded",
@@ -97,17 +97,16 @@ def _health_payload() -> dict:
                 "ready": stripe_configured and stripe_webhook_configured,
                 "missing": _missing_env_vars("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
             },
-            "printify": {
-                "configured": printify_configured,
-                "webhook_configured": printify_webhook_configured,
-                "ready": printify_configured,
+            "printful": {
+                "configured": printful_configured,
+                "webhook_configured": printful_webhook_configured,
+                "ready": printful_configured,
                 "missing": _missing_env_vars(
-                    "PRINTIFY_API_TOKEN",
-                    "PRINTIFY_SHOP_ID",
-                    "PRINTIFY_PRODUCT_ID",
-                    "PRINTIFY_VARIANT_ID",
+                    "PRINTFUL_API_KEY",
+                    "PRINTFUL_PRODUCT_ID",
+                    "PRINTFUL_VARIANT_ID",
                 ),
-                "webhook_missing": _missing_env_vars("PRINTIFY_WEBHOOK_SECRET"),
+                "webhook_missing": _missing_env_vars("PRINTFUL_WEBHOOK_SECRET"),
             },
         },
     }
@@ -123,6 +122,8 @@ async def _initialize_database():
     await db.print_orders.create_index("order_id", unique=True, sparse=True)
     await db.print_orders.create_index("customerId")
     await db.print_orders.create_index("customer_id")
+    await db.print_orders.create_index("printfulOrderId")
+    await db.print_orders.create_index("printful_order_id")
     await db.print_orders.create_index("printifyOrderId")
     await db.print_orders.create_index("printify_order_id")
     await db.print_orders.create_index("prodigiJobId")

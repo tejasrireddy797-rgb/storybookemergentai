@@ -17,21 +17,19 @@ def test_require_admin_allows_role_and_claim_flags():
     assert exc.value.status_code == 403
 
 
-def test_print_order_requires_printify_configuration(monkeypatch):
-    monkeypatch.delenv("PRINTIFY_API_TOKEN", raising=False)
-    monkeypatch.delenv("PRINTIFY_SHOP_ID", raising=False)
-    monkeypatch.delenv("PRINTIFY_PRODUCT_ID", raising=False)
-    monkeypatch.delenv("PRINTIFY_VARIANT_ID", raising=False)
+def test_print_order_requires_printful_configuration(monkeypatch):
+    monkeypatch.delenv("PRINTFUL_API_KEY", raising=False)
+    monkeypatch.delenv("PRINTFUL_PRODUCT_ID", raising=False)
+    monkeypatch.delenv("PRINTFUL_VARIANT_ID", raising=False)
     with pytest.raises(HTTPException) as exc:
-        print_orders._require_printify_configured()
+        print_orders._require_printful_configured()
     assert exc.value.status_code == 503
 
 
 def test_create_print_order_requires_paid_storybook(monkeypatch):
-    monkeypatch.setenv("PRINTIFY_API_TOKEN", "test-token")
-    monkeypatch.setenv("PRINTIFY_SHOP_ID", "shop-1")
-    monkeypatch.setenv("PRINTIFY_PRODUCT_ID", "product-1")
-    monkeypatch.setenv("PRINTIFY_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
+    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
 
     class _Storybooks:
         async def find_one(self, _query):
@@ -86,7 +84,7 @@ def test_serialize_print_order_handles_snake_case_docs():
             "phone_number": "",
         },
         "line_items": [],
-        "prodigi_job_id": "job-1",
+        "printful_order_id": "pf-1",
         "status": "CREATED",
         "tracking_info": {},
     }
@@ -114,7 +112,7 @@ def test_serialize_print_order_handles_camel_case_docs():
             "phone_number": "",
         },
         "lineItems": [],
-        "prodigiJobId": "job-2",
+        "printfulOrderId": "pf-2",
         "status": "CREATED",
         "trackingInfo": {},
     }

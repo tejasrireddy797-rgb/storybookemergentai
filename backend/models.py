@@ -155,7 +155,7 @@ class CreatePrintOrderInput(BaseModel):
     quantity: int = Field(default=1, ge=1, le=20)
     shipping_address: ShippingAddress
     contact_email: EmailStr | None = None
-    shipping_level: str = "MAIL"
+    shipping_level: str = "STANDARD"
 
 
 class PrintOrder(BaseDocument):
@@ -165,6 +165,7 @@ class PrintOrder(BaseDocument):
     email: EmailStr
     shipping_address: ShippingAddress = Field(alias="shippingAddress")
     line_items: list[PrintOrderLineItem] = Field(alias="lineItems")
+    printful_order_id: str = Field(default="", alias="printfulOrderId")
     printify_order_id: str = Field(default="", alias="printifyOrderId")
     prodigi_job_id: str = Field(default="", alias="prodigiJobId")
     status: str = "CREATED"
