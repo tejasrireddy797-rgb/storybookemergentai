@@ -55,22 +55,30 @@ Webhook endpoint:
 
 - `POST https://storieswewrote-backend.onrender.com/api/stripe/webhook`
 
-### Printify
+### Printful
 
 Required for print order submission:
 
-- `PRINTIFY_API_TOKEN`
-- `PRINTIFY_SHOP_ID`
-- `PRINTIFY_PRODUCT_ID`
-- `PRINTIFY_VARIANT_ID`
+- `PRINTFUL_API_KEY`
+- `PRINTFUL_PRODUCT_ID`
+- `PRINTFUL_VARIANT_ID`
 
-Optional for webhook verification:
+Required for authenticated webhook updates:
 
-- `PRINTIFY_WEBHOOK_SECRET`
+- `PRINTFUL_WEBHOOK_SECRET`
+- `PRINTFUL_STORE_ID` only if you later switch to store-scoped Printful endpoints that require it
 
 Webhook endpoint:
 
-- `POST https://storieswewrote-backend.onrender.com/api/webhooks/printify`
+- `POST https://storieswewrote-backend.onrender.com/api/webhooks/printful`
+
+Render setup notes:
+
+- Enter the Printful API key and webhook secret only in the Render backend environment-variable settings. Do **not** commit them to Git, `.env`, tests, or PR text.
+- Point `PRINTFUL_PRODUCT_ID` and `PRINTFUL_VARIANT_ID` at a Printful product/variant pair that supports **two PDF print files** for the generated storybook:
+  - interior PDF generated at **21 cm × 21 cm**
+  - wraparound cover PDF generated at **43 cm × 21 cm**
+- The backend uploads those PDFs to storage and sends their public URLs to Printful as separate `interior` and `cover` files. If your chosen Printful product requires different dimensions, placements, or file types, update the product mapping before enabling production orders.
 
 ### Health diagnostics
 
@@ -93,17 +101,16 @@ Webhook endpoint:
       "ready": false,
       "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
     },
-    "printify": {
+    "printful": {
       "configured": false,
       "webhook_configured": false,
       "ready": false,
       "missing": [
-        "PRINTIFY_API_TOKEN",
-        "PRINTIFY_SHOP_ID",
-        "PRINTIFY_PRODUCT_ID",
-        "PRINTIFY_VARIANT_ID"
+        "PRINTFUL_API_KEY",
+        "PRINTFUL_PRODUCT_ID",
+        "PRINTFUL_VARIANT_ID"
       ],
-      "webhook_missing": ["PRINTIFY_WEBHOOK_SECRET"]
+      "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"]
     }
   }
 }
