@@ -299,3 +299,13 @@ def test_printful_webhook_returns_404_when_order_missing(monkeypatch):
         asyncio.run(print_orders.printful_webhook(request))
 
     assert exc.value.status_code == 404
+
+
+def test_printify_webhook_alias_returns_gone():
+    class _Request:
+        headers = {}
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.printify_webhook_alias(_Request()))
+
+    assert exc.value.status_code == 410

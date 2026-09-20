@@ -260,7 +260,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         "retail_costs": {
             "currency": "USD",
             "subtotal": f"{merchandise_total:.2f}",
-            "shipping": f"{round(costs['shipping_price'] * body.quantity, 2):.2f}",
+            "shipping": f"{costs['shipping_price']:.2f}",
             "tax": "0.00",
         },
     }
@@ -367,7 +367,10 @@ async def printful_webhook(request: Request):
 
 @print_orders_router.post("/webhooks/printify")
 async def printify_webhook_alias(request: Request):
-    return await printful_webhook(request)
+    raise HTTPException(
+        status_code=410,
+        detail="Printify webhooks are no longer supported. Configure Printful to send events to /api/webhooks/printful.",
+    )
 
 
 @print_orders_router.post("/webhooks/prodigi")
