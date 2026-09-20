@@ -100,7 +100,7 @@ def _health_payload() -> dict:
             "printify": {
                 "configured": printify_configured,
                 "webhook_configured": printify_webhook_configured,
-                "ready": printify_configured,
+                "ready": printify_configured and printify_webhook_configured,
                 "missing": _missing_env_vars(
                     "PRINTIFY_API_TOKEN",
                     "PRINTIFY_SHOP_ID",

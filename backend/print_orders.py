@@ -336,13 +336,13 @@ async def printify_webhook(request: Request):
             "$set": {
                 "status": event["status"] or "UPDATED",
                 "trackingInfo": event["tracking_info"],
-                "tracking": event["tracking_info"],
                 "updatedAt": utcnow_iso(),
             }
         },
     )
     if not result.matched_count:
-        raise HTTPException(status_code=404, detail="Print order not found for webhook event")
+        logger.info("printify webhook event did not match any print order")
+        return {"ok": True, "ignored": True}
     return {"ok": True}
 
 
