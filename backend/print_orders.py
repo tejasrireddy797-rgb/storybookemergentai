@@ -313,18 +313,9 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
     if job_id:
         try:
             latest = await asyncio.to_thread(printful_service.get_order, job_id)
-            status = latest.get("status")
-            latest_tracking = (
-                (latest.get("shipments") or [{}])[0]
-                if "shipments" in latest
-                else latest.get("shipment")
-                if "shipment" in latest
-                else latest.get("tracking")
-                if "tracking" in latest
-                else latest.get("tracking_info")
-                if "tracking_info" in latest
-                else _field(doc, "trackingInfo", "tracking_info") or {}
-            )
+            snapshot = printful_service.parse_order_state(latest) or {}
+            status = snapshot.get("status")
+            latest_tracking = snapshot.get("tracking_info") or (_field(doc, "trackingInfo", "tracking_info") or {})
             if (status and status != doc.get("status")) or latest_tracking != (_field(doc, "trackingInfo", "tracking_info") or {}):
                 await db.print_orders.update_one(
                     {"_id": doc["_id"]},

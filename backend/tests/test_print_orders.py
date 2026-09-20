@@ -119,6 +119,28 @@ def test_parse_printful_webhook_event_top_level_event_key():
     assert event["tracking_info"]["tracking_number"] == "TRACK-1"
 
 
+def test_parse_printful_webhook_event_requires_event_type():
+    payload = {"id": "po_999", "status": "pending"}
+    assert PrintfulService.parse_status_event(payload) is None
+
+
+def test_parse_printful_order_state_handles_nested_order_payload():
+    payload = {
+        "order": {
+            "id": "po_654",
+            "external_id": "print-jkl",
+            "status": "inprocess",
+        },
+        "shipments": [{"carrier": "USPS", "tracking_number": "TRACK-2"}],
+    }
+    event = PrintfulService.parse_order_state(payload)
+    assert event is not None
+    assert event["order_id"] == "po_654"
+    assert event["external_id"] == "print-jkl"
+    assert event["status"] == "inprocess"
+    assert event["tracking_info"]["tracking_number"] == "TRACK-2"
+
+
 def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
     monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")

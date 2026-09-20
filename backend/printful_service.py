@@ -55,26 +55,7 @@ class PrintfulService:
         return self._request("GET", f"/orders/{order_id}")
 
     @staticmethod
-    def parse_status_event(payload: dict[str, Any]) -> dict[str, Any] | None:
-        event_type = payload.get("type") or payload.get("event") or payload.get("event_type") or payload.get("eventType")
-        normalized = str(event_type or "").strip().lower().replace(":", "_")
-        supported_events = {
-            "order_created",
-            "order_updated",
-            "order_failed",
-            "order_canceled",
-            "order_put_hold",
-            "order_remove_hold",
-            "order_confirmed",
-            "order_fulfilled",
-            "package_shipped",
-            "shipment_sent",
-            "shipment_tracking_updated",
-            "shipment_delivered",
-        }
-        if normalized and normalized not in supported_events:
-            return None
-
+    def _snapshot(payload: dict[str, Any]) -> dict[str, Any] | None:
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
         if not data and isinstance(payload.get("result"), dict):
             data = payload["result"]
@@ -121,18 +102,51 @@ class PrintfulService:
             or shipment.get("status")
             or source.get("status")
             or payload.get("status")
-            or normalized.upper()
+            or ""
         )
 
-        if not order_id and not external_id:
+        if not order_id and not external_id and not status and not tracking:
             return None
 
         return {
-            "event_type": normalized or str(event_type or ""),
             "order_id": str(order_id or ""),
             "external_id": str(external_id or ""),
             "status": str(status or ""),
             "tracking_info": tracking if isinstance(tracking, dict) else {},
+        }
+
+    @classmethod
+    def parse_order_state(cls, payload: dict[str, Any]) -> dict[str, Any] | None:
+        return cls._snapshot(payload)
+
+    @classmethod
+    def parse_status_event(cls, payload: dict[str, Any]) -> dict[str, Any] | None:
+        event_type = payload.get("type") or payload.get("event") or payload.get("event_type") or payload.get("eventType")
+        normalized = str(event_type or "").strip().lower().replace(":", "_")
+        if not normalized:
+            return None
+        supported_events = {
+            "order_created",
+            "order_updated",
+            "order_failed",
+            "order_canceled",
+            "order_put_hold",
+            "order_remove_hold",
+            "order_confirmed",
+            "order_fulfilled",
+            "package_shipped",
+            "shipment_sent",
+            "shipment_tracking_updated",
+            "shipment_delivered",
+        }
+        if normalized not in supported_events:
+            return None
+        snapshot = cls._snapshot(payload)
+        if not snapshot:
+            return None
+        return {
+            "event_type": normalized,
+            **snapshot,
         }
 
 
