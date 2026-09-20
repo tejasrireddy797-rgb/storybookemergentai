@@ -168,3 +168,59 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printify_failure(monkeypa
     assert exc.value.status_code == 502
     assert any(path.endswith("/interior.pdf") for path in scrubbed)
     assert any(path.endswith("/cover.pdf") for path in scrubbed)
+
+
+def test_create_print_order_persists_printify_order_id(monkeypatch):
+    monkeypatch.setenv("PRINTIFY_API_TOKEN", "test-token")
+    monkeypatch.setenv("PRINTIFY_SHOP_ID", "shop-1")
+    monkeypatch.setenv("PRINTIFY_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTIFY_VARIANT_ID", "100")
+
+    inserted_docs = []
+
+    class _Storybooks:
+        async def find_one(self, _query):
+            return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
+
+    class _InsertResult:
+        inserted_id = "507f1f77bcf86cd799439099"
+
+    class _PrintOrders:
+        async def insert_one(self, doc):
+            inserted_docs.append(doc)
+            return _InsertResult()
+
+    class _DB:
+        storybooks = _Storybooks()
+        print_orders = _PrintOrders()
+
+    class _UUID:
+        hex = "abc123abc123abc123abc123abc123ab"
+
+    monkeypatch.setattr(print_orders, "db", _DB())
+    monkeypatch.setattr(print_orders.uuid, "uuid4", lambda: _UUID())
+    monkeypatch.setattr(print_orders, "build_print_interior_pdf", lambda *_a, **_k: b"%PDF interior")
+    monkeypatch.setattr(print_orders, "build_print_cover_pdf", lambda *_a, **_k: b"%PDF cover")
+    monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://example.com/{path}"})
+    monkeypatch.setattr(print_orders.printify_service, "create_order", lambda *_a, **_k: {"id": "po_123", "status": "created"})
+
+    body = CreatePrintOrderInput(
+        storybook_id="507f1f77bcf86cd799439011",
+        page_count=5,
+        quantity=1,
+        shipping_address=ShippingAddress(
+            name="Jane Doe",
+            street1="123 Main",
+            city="Charlotte",
+            state_code="NC",
+            country_code="US",
+            postcode="28202",
+        ),
+        contact_email="jane@example.com",
+    )
+
+    response = asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
+
+    assert response["printifyOrderId"] == "po_123"
+    assert inserted_docs
+    assert inserted_docs[0]["printifyOrderId"] == "po_123"

@@ -251,6 +251,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         email=body.contact_email or current.get("email", ""),
         shipping_address=body.shipping_address,
         line_items=[line_item],
+        printify_order_id=job_id,
         prodigi_job_id=job_id,
         status=status,
         tracking_info={},
@@ -260,7 +261,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     return {
         "id": str(inserted.inserted_id),
         "orderId": order.order_id,
-        "printifyOrderId": order.prodigi_job_id,
+        "printifyOrderId": order.printify_order_id,
         "prodigiJobId": order.prodigi_job_id,
         "status": order.status,
         "costs": costs,
@@ -283,6 +284,10 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
                 if "tracking" in latest
                 else latest.get("tracking_info")
                 if "tracking_info" in latest
+                else latest.get("shipment")
+                if "shipment" in latest
+                else (latest.get("shipments") or [{}])[0]
+                if "shipments" in latest
                 else (_field(doc, "trackingInfo", "tracking_info") or {})
             )
             if (status and status != doc.get("status")) or latest_tracking != (_field(doc, "trackingInfo", "tracking_info") or {}):
@@ -319,7 +324,14 @@ async def printify_webhook(request: Request):
     query = _job_or_order_query(event["order_id"], event["external_id"])
     await db.print_orders.update_one(
         query,
-        {"$set": {"status": event["status"] or "UPDATED", "trackingInfo": event["tracking_info"], "updatedAt": utcnow_iso()}},
+        {
+            "$set": {
+                "status": event["status"] or "UPDATED",
+                "trackingInfo": event["tracking_info"],
+                "tracking": event["tracking_info"],
+                "updatedAt": utcnow_iso(),
+            }
+        },
     )
     return {"ok": True}
 
