@@ -141,6 +141,11 @@ def test_parse_printful_order_state_handles_nested_order_payload():
     assert event["tracking_info"]["tracking_number"] == "TRACK-2"
 
 
+def test_map_shipping_level_supports_express():
+    assert print_orders._map_shipping_level("EXPRESS") == "EXPRESS"
+    assert print_orders._map_shipping_level("priority") == "EXPRESS"
+
+
 def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
     monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")

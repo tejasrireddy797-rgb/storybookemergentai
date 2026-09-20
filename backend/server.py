@@ -100,7 +100,7 @@ def _health_payload() -> dict:
             "printful": {
                 "configured": printful_configured,
                 "webhook_configured": printful_webhook_configured,
-                "ready": printful_configured,
+                "ready": printful_configured and printful_webhook_configured,
                 "missing": _missing_env_vars(
                     "PRINTFUL_API_KEY",
                     "PRINTFUL_PRODUCT_ID",

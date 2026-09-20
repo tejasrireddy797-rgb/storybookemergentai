@@ -232,6 +232,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     except ValueError:
         raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
     shipping = _map_shipping_level(body.shipping_level)
+    merchandise_total = round(line_item.unit_price * line_item.quantity, 2)
 
     printful_payload = {
         "external_id": order_id,
@@ -258,7 +259,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         "shipping": shipping,
         "retail_costs": {
             "currency": "USD",
-            "subtotal": f"{costs['retail_total']:.2f}",
+            "subtotal": f"{merchandise_total:.2f}",
             "shipping": f"{round(costs['shipping_price'] * body.quantity, 2):.2f}",
             "tax": "0.00",
         },
