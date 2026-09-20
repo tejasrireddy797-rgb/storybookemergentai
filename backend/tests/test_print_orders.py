@@ -224,3 +224,32 @@ def test_create_print_order_persists_printify_order_id(monkeypatch):
     assert response["printifyOrderId"] == "po_123"
     assert inserted_docs
     assert inserted_docs[0]["printifyOrderId"] == "po_123"
+
+
+def test_printify_webhook_returns_404_when_order_missing(monkeypatch):
+    monkeypatch.setenv("PRINTIFY_WEBHOOK_SECRET", "secret-1")
+
+    class _Result:
+        matched_count = 0
+
+    class _PrintOrders:
+        async def update_one(self, _query, _update):
+            return _Result()
+
+    class _DB:
+        print_orders = _PrintOrders()
+
+    monkeypatch.setattr(print_orders, "db", _DB())
+
+    class _Request:
+        headers = {"x-printify-webhook-secret": "secret-1"}
+
+        async def json(self):
+            return {"type": "order:updated", "data": {"id": "po_123", "status": "shipped"}}
+
+    request = _Request()
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.printify_webhook(request))
+
+    assert exc.value.status_code == 404

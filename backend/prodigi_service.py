@@ -76,7 +76,7 @@ class PrintifyService:
             "event_type": event_type,
             "order_id": str(order_id or ""),
             "external_id": str(data.get("external_id") or payload.get("external_id") or ""),
-            "status": str(data.get("status") or data.get("current_status") or payload.get("status") or ""),
+            "status": str(data.get("status") or data.get("current_status") or payload.get("status") or payload.get("current_status") or ""),
             "tracking_info": tracking if isinstance(tracking, dict) else {},
         }
 

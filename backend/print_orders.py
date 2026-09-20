@@ -135,6 +135,15 @@ def _extract_printify_order_id(payload: dict) -> str:
     return ""
 
 
+def _split_name(full_name: str) -> tuple[str, str]:
+    parts = [part for part in full_name.strip().split(" ") if part]
+    if not parts:
+        return "", ""
+    if len(parts) == 1:
+        return parts[0], ""
+    return parts[0], " ".join(parts[1:])
+
+
 def _require_printify_configured() -> None:
     required = ("PRINTIFY_API_TOKEN", "PRINTIFY_SHOP_ID", "PRINTIFY_PRODUCT_ID", "PRINTIFY_VARIANT_ID")
     if all((os.environ.get(name) or "").strip() for name in required):
@@ -197,6 +206,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         variant_id_int = int(variant_id)
     except ValueError:
         raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
+    first_name, last_name = _split_name(body.shipping_address.name)
 
     printify_payload = {
         "external_id": order_id,
@@ -213,8 +223,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         }],
         "send_shipping_notification": False,
         "address_to": {
-            "first_name": body.shipping_address.name,
-            "last_name": "",
+            "first_name": first_name,
+            "last_name": last_name,
             "email": body.contact_email or current.get("email") or "",
             "phone": body.shipping_address.phone_number,
             "country": body.shipping_address.country_code.upper(),
@@ -252,7 +262,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         shipping_address=body.shipping_address,
         line_items=[line_item],
         printify_order_id=job_id,
-        prodigi_job_id=job_id,
         status=status,
         tracking_info={},
         updated_at=utcnow_iso(),
@@ -262,7 +271,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         "id": str(inserted.inserted_id),
         "orderId": order.order_id,
         "printifyOrderId": order.printify_order_id,
-        "prodigiJobId": order.prodigi_job_id,
         "status": order.status,
         "costs": costs,
     }
@@ -322,7 +330,7 @@ async def printify_webhook(request: Request):
         raise HTTPException(status_code=400, detail="Webhook event missing order identifier")
 
     query = _job_or_order_query(event["order_id"], event["external_id"])
-    await db.print_orders.update_one(
+    result = await db.print_orders.update_one(
         query,
         {
             "$set": {
@@ -333,6 +341,8 @@ async def printify_webhook(request: Request):
             }
         },
     )
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Print order not found for webhook event")
     return {"ok": True}
 
 
