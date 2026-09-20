@@ -155,7 +155,7 @@ class CreatePrintOrderInput(BaseModel):
     quantity: int = Field(default=1, ge=1, le=20)
     shipping_address: ShippingAddress
     contact_email: EmailStr | None = None
-    shipping_level: str = "STANDARD"
+    shipping_level: str = "MAIL"
 
 
 class PrintOrder(BaseDocument):

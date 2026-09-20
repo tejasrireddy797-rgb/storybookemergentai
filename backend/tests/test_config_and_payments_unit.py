@@ -120,6 +120,24 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
     }
 
 
+def test_health_payload_reports_printful_not_ready_without_webhook_secret(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "test-printful-token")
+    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.delenv("PRINTFUL_WEBHOOK_SECRET", raising=False)
+    server.app.state.database_available = True
+
+    payload = server._health_payload()
+
+    assert payload["integrations"]["printful"] == {
+        "configured": True,
+        "webhook_configured": False,
+        "ready": False,
+        "missing": [],
+        "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"],
+    }
+
+
 def test_health_payload_reports_missing_integrations(monkeypatch):
     for name in (
         "MONGO_URL",
