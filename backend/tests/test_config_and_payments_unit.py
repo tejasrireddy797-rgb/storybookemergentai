@@ -86,8 +86,11 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "test-stripe-key")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "test-stripe-webhook")
-    monkeypatch.setenv("PRODIGI_API_KEY", "test-prodigi-key")
-    monkeypatch.setenv("PRODIGI_WEBHOOK_SECRET", "test-prodigi-webhook")
+    monkeypatch.setenv("PRINTIFY_API_TOKEN", "test-printify-token")
+    monkeypatch.setenv("PRINTIFY_SHOP_ID", "shop-1")
+    monkeypatch.setenv("PRINTIFY_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTIFY_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTIFY_WEBHOOK_SECRET", "test-printify-webhook")
     server.app.state.database_available = True
 
     payload = server._health_payload()
@@ -109,11 +112,12 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
         "ready": True,
         "missing": [],
     }
-    assert payload["integrations"]["prodigi"] == {
+    assert payload["integrations"]["printify"] == {
         "configured": True,
         "webhook_configured": True,
         "ready": True,
         "missing": [],
+        "webhook_missing": [],
     }
 
 
@@ -124,8 +128,11 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "OPENAI_API_KEY",
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET",
-        "PRODIGI_API_KEY",
-        "PRODIGI_WEBHOOK_SECRET",
+        "PRINTIFY_API_TOKEN",
+        "PRINTIFY_SHOP_ID",
+        "PRINTIFY_PRODUCT_ID",
+        "PRINTIFY_VARIANT_ID",
+        "PRINTIFY_WEBHOOK_SECRET",
     ):
         monkeypatch.delenv(name, raising=False)
     server.app.state.database_available = False
@@ -149,11 +156,12 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "ready": False,
         "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     }
-    assert payload["integrations"]["prodigi"] == {
+    assert payload["integrations"]["printify"] == {
         "configured": False,
         "webhook_configured": False,
         "ready": False,
-        "missing": ["PRODIGI_API_KEY", "PRODIGI_WEBHOOK_SECRET"],
+        "missing": ["PRINTIFY_API_TOKEN", "PRINTIFY_SHOP_ID", "PRINTIFY_PRODUCT_ID", "PRINTIFY_VARIANT_ID"],
+        "webhook_missing": ["PRINTIFY_WEBHOOK_SECRET"],
     }
 
 
@@ -181,6 +189,8 @@ def test_initialize_database_creates_user_email_index(monkeypatch):
     assert ("order_id", True) in calls
     assert ("customerId", False) in calls
     assert ("customer_id", False) in calls
+    assert ("printifyOrderId", False) in calls
+    assert ("printify_order_id", False) in calls
     assert ("prodigiJobId", False) in calls
     assert ("prodigi_job_id", False) in calls
     assert ([("orderId", 1), ("customerId", 1)], False) in calls

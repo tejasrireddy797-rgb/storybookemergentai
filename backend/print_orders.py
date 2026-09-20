@@ -11,7 +11,7 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from prodigi_service import prodigi_service
+from prodigi_service import printify_service
 from storage import APP_NAME, put_object, scrub_object
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ RETAIL_PRICE_BY_PAGE_COUNT = {
     15: 44.99,
     20: 54.99,
 }
-PRODIGI_BASE_PRICE = 13.00
+PRINT_PROVIDER_BASE_PRICE = 13.00
 STANDARD_SHIPPING = 7.60
 
 
@@ -49,7 +49,7 @@ def calculate_costs(page_count: int, quantity: int) -> dict:
         raise ValueError("quantity must be at least 1")
     retail_unit = RETAIL_PRICE_BY_PAGE_COUNT[page_count]
     return {
-        "base_price": PRODIGI_BASE_PRICE,
+        "base_price": PRINT_PROVIDER_BASE_PRICE,
         "shipping_price": STANDARD_SHIPPING,
         "retail_unit_price": retail_unit,
         "retail_total": round(retail_unit * quantity, 2),
@@ -73,12 +73,12 @@ async def _upload_pdf(path: str, data: bytes) -> tuple[str, str]:
 
 
 def _require_webhook_secret(request: Request) -> None:
-    configured = (os.environ.get("PRODIGI_WEBHOOK_SECRET") or "").strip()
+    configured = (os.environ.get("PRINTIFY_WEBHOOK_SECRET") or "").strip()
     if not configured:
-        raise HTTPException(status_code=503, detail="Prodigi webhook secret is not configured")
-    sent = (request.headers.get("x-prodigi-webhook-secret") or "").strip()
+        raise HTTPException(status_code=503, detail="Printify webhook secret is not configured")
+    sent = (request.headers.get("x-printify-webhook-secret") or "").strip()
     if not sent or not secrets.compare_digest(sent, configured):
-        raise HTTPException(status_code=401, detail="Invalid Prodigi webhook secret")
+        raise HTTPException(status_code=401, detail="Invalid Printify webhook secret")
 
 
 def _serialize(doc: dict) -> dict:
@@ -114,50 +114,39 @@ def _order_lookup_query(order_id: str, owner_id: str) -> dict:
 
 def _job_or_order_query(job_id: str, order_id: str) -> dict:
     if job_id:
-        return {"$or": [{"prodigiJobId": job_id}, {"prodigi_job_id": job_id}]}
+        return {"$or": [{"prodigiJobId": job_id}, {"prodigi_job_id": job_id}, {"printifyOrderId": job_id}, {"printify_order_id": job_id}]}
     return {"$or": [{"orderId": order_id}, {"order_id": order_id}]}
 
 
-def _extract_prodigi_job_id(payload: dict) -> str:
+def _extract_printify_order_id(payload: dict) -> str:
     if not isinstance(payload, dict):
         return ""
-    direct = payload.get("id") or payload.get("job_id")
+    direct = payload.get("id") or payload.get("order_id")
     if direct:
         return str(direct)
     data = payload.get("data")
     if isinstance(data, dict):
-        nested = data.get("id") or data.get("job_id") or data.get("print_job_id")
+        nested = data.get("id") or data.get("order_id")
         if nested:
             return str(nested)
-    pj = payload.get("print_job")
-    if isinstance(pj, dict):
-        nested = pj.get("id") or pj.get("job_id") or pj.get("print_job_id")
-        if nested:
-            return str(nested)
+    resource = payload.get("resource")
+    if isinstance(resource, dict) and resource.get("id"):
+        return str(resource["id"])
     return ""
 
 
-def _extract_cover_dimensions_pt(payload: dict) -> tuple[float, float] | None:
-    if not isinstance(payload, dict):
-        return None
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    width = data.get("width") or data.get("cover_width") or data.get("width_pt")
-    height = data.get("height") or data.get("cover_height") or data.get("height_pt")
-    if isinstance(data.get("dimensions"), dict):
-        width = width or data["dimensions"].get("width")
-        height = height or data["dimensions"].get("height")
-    try:
-        width_val = float(width)
-        height_val = float(height)
-        if width_val > 0 and height_val > 0:
-            return width_val, height_val
-    except (TypeError, ValueError):
-        return None
-    return None
+def _split_name(full_name: str) -> tuple[str, str]:
+    parts = [part for part in full_name.strip().split(" ") if part]
+    if not parts:
+        return "", ""
+    if len(parts) == 1:
+        return parts[0], ""
+    return parts[0], " ".join(parts[1:])
 
 
-def _require_prodigi_configured() -> None:
-    if (os.environ.get("PRODIGI_API_KEY") or "").strip():
+def _require_printify_configured() -> None:
+    required = ("PRINTIFY_API_TOKEN", "PRINTIFY_SHOP_ID", "PRINTIFY_PRODUCT_ID", "PRINTIFY_VARIANT_ID")
+    if all((os.environ.get(name) or "").strip() for name in required):
         return
     raise HTTPException(
         status_code=503,
@@ -167,7 +156,7 @@ def _require_prodigi_configured() -> None:
 
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
-    _require_prodigi_configured()
+    _require_printify_configured()
     try:
         validate_shipping_address(body.shipping_address)
         costs = calculate_costs(body.page_count, body.quantity)
@@ -188,13 +177,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
     cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
-    try:
-        cover_dims = await asyncio.to_thread(prodigi_service.get_cover_dimensions, {"sku": os.environ.get("PRODIGI_SKU", "BOOK-FE-8_3-SQ-HARD-MHK"), "pages": body.page_count})
-        parsed = _extract_cover_dimensions_pt(cover_dims)
-        if parsed:
-            cover_width, cover_height = parsed
-    except Exception:  # noqa: BLE001
-        logger.warning("could not fetch cover dimensions from prodigi; using defaults")
     interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
     cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
@@ -206,10 +188,11 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         logger.exception("failed to upload print PDFs")
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
-    sku = os.environ.get("PRODIGI_SKU", "BOOK-FE-8_3-SQ-HARD-MHK")
+    product_id = (os.environ.get("PRINTIFY_PRODUCT_ID") or "").strip()
+    variant_id = (os.environ.get("PRINTIFY_VARIANT_ID") or "").strip()
     line_item = PrintOrderLineItem(
         external_id=f"{order_id}-item-1",
-        pod_package_id=sku,
+        pod_package_id=product_id,
         quantity=body.quantity,
         page_count=body.page_count,
         unit_price=costs["retail_unit_price"],
@@ -219,37 +202,58 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         cover_source_url=cover_url,
         cover_source_md5sum=cover_md5,
     )
-    prodigi_payload = {
+    try:
+        variant_id_int = int(variant_id)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
+    first_name, last_name = _split_name(body.shipping_address.name)
+
+    printify_payload = {
         "external_id": order_id,
-        "contact_email": body.contact_email or current.get("email") or os.environ.get("PRODIGI_CONTACT_EMAIL", ""),
-        "shipping_level": body.shipping_level,
         "line_items": [{
-            "external_id": line_item.external_id,
-            "pod_package_id": line_item.pod_package_id,
+            "product_id": product_id,
+            "variant_id": variant_id_int,
             "quantity": line_item.quantity,
-            "interior": {"source_url": line_item.interior_source_url, "source_md5sum": line_item.interior_source_md5sum},
-            "cover": {"source_url": line_item.cover_source_url, "source_md5sum": line_item.cover_source_md5sum},
+            "metadata": {
+                "external_id": line_item.external_id,
+                "page_count": line_item.page_count,
+                "interior_source_url": line_item.interior_source_url,
+                "cover_source_url": line_item.cover_source_url,
+            },
         }],
-        "shipping_address": body.shipping_address.model_dump(),
+        "send_shipping_notification": False,
+        "address_to": {
+            "first_name": first_name,
+            "last_name": last_name,
+            "email": body.contact_email or current.get("email") or "",
+            "phone": body.shipping_address.phone_number,
+            "country": body.shipping_address.country_code.upper(),
+            "region": body.shipping_address.state_code,
+            "address1": body.shipping_address.street1,
+            "address2": body.shipping_address.street2,
+            "city": body.shipping_address.city,
+            "zip": body.shipping_address.postcode,
+        },
+        "metadata": {"shipping_level": body.shipping_level, "storybook_id": body.storybook_id},
     }
-    if not prodigi_payload["contact_email"]:
+    if not printify_payload["address_to"]["email"]:
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
     try:
-        prodigi_resp = await asyncio.to_thread(prodigi_service.create_print_job, prodigi_payload)
+        printify_resp = await asyncio.to_thread(printify_service.create_order, printify_payload)
     except Exception:  # noqa: BLE001
         await asyncio.to_thread(scrub_object, interior_path)
         await asyncio.to_thread(scrub_object, cover_path)
-        logger.exception("failed to create prodigi print job")
-        raise HTTPException(status_code=502, detail="Prodigi print service is unavailable")
+        logger.exception("failed to create printify order")
+        raise HTTPException(status_code=502, detail="Printify print service is unavailable")
 
-    job_id = _extract_prodigi_job_id(prodigi_resp)
+    job_id = _extract_printify_order_id(printify_resp)
     if not job_id:
         await asyncio.to_thread(scrub_object, interior_path)
         await asyncio.to_thread(scrub_object, cover_path)
-        logger.error("prodigi response missing job id: %s", prodigi_resp)
-        raise HTTPException(status_code=502, detail="Prodigi response did not include a print job ID")
-    status = str(prodigi_resp.get("status") or "CREATED")
+        logger.error("printify response missing order id: %s", printify_resp)
+        raise HTTPException(status_code=502, detail="Printify response did not include an order ID")
+    status = str(printify_resp.get("status") or "created")
     order = PrintOrder(
         order_id=order_id,
         storybook_id=body.storybook_id,
@@ -257,7 +261,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         email=body.contact_email or current.get("email", ""),
         shipping_address=body.shipping_address,
         line_items=[line_item],
-        prodigi_job_id=job_id,
+        printify_order_id=job_id,
         status=status,
         tracking_info={},
         updated_at=utcnow_iso(),
@@ -266,7 +270,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     return {
         "id": str(inserted.inserted_id),
         "orderId": order.order_id,
-        "prodigiJobId": order.prodigi_job_id,
+        "printifyOrderId": order.printify_order_id,
         "status": order.status,
         "costs": costs,
     }
@@ -278,16 +282,20 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
     if not doc:
         raise HTTPException(status_code=404, detail="Print order not found")
 
-    job_id = _field(doc, "prodigiJobId", "prodigi_job_id")
+    job_id = _field(doc, "printifyOrderId", "printify_order_id", "prodigiJobId", "prodigi_job_id")
     if job_id:
         try:
-            latest = await asyncio.to_thread(prodigi_service.get_print_job, job_id)
+            latest = await asyncio.to_thread(printify_service.get_order, job_id)
             status = latest.get("status")
             latest_tracking = (
                 latest.get("tracking")
                 if "tracking" in latest
                 else latest.get("tracking_info")
                 if "tracking_info" in latest
+                else latest.get("shipment")
+                if "shipment" in latest
+                else (latest.get("shipments") or [{}])[0]
+                if "shipments" in latest
                 else (_field(doc, "trackingInfo", "tracking_info") or {})
             )
             if (status and status != doc.get("status")) or latest_tracking != (_field(doc, "trackingInfo", "tracking_info") or {}):
@@ -298,7 +306,7 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
                 doc["status"] = status or doc.get("status")
                 doc["trackingInfo"] = latest_tracking
         except Exception:  # noqa: BLE001
-            logger.warning("could not refresh prodigi status for order %s", order_id)
+            logger.warning("could not refresh printify status for order %s", order_id)
     return _serialize(doc)
 
 
@@ -311,19 +319,33 @@ async def list_print_orders(current=Depends(get_current_user)):
     return items
 
 
-@print_orders_router.post("/webhooks/prodigi")
-async def prodigi_webhook(request: Request):
+@print_orders_router.post("/webhooks/printify")
+async def printify_webhook(request: Request):
     _require_webhook_secret(request)
     payload = await request.json()
-    event = prodigi_service.parse_status_event(payload)
+    event = printify_service.parse_status_event(payload)
     if not event:
         return {"ok": True, "ignored": True}
-    if not event.get("job_id") and not event.get("external_id"):
-        raise HTTPException(status_code=400, detail="Webhook event missing job/order identifier")
+    if not event.get("order_id") and not event.get("external_id"):
+        raise HTTPException(status_code=400, detail="Webhook event missing order identifier")
 
-    query = _job_or_order_query(event["job_id"], event["external_id"])
-    await db.print_orders.update_one(
+    query = _job_or_order_query(event["order_id"], event["external_id"])
+    result = await db.print_orders.update_one(
         query,
-        {"$set": {"status": event["status"] or "UPDATED", "trackingInfo": event["tracking_info"], "updatedAt": utcnow_iso()}},
+        {
+            "$set": {
+                "status": event["status"] or "UPDATED",
+                "trackingInfo": event["tracking_info"],
+                "tracking": event["tracking_info"],
+                "updatedAt": utcnow_iso(),
+            }
+        },
     )
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Print order not found for webhook event")
     return {"ok": True}
+
+
+@print_orders_router.post("/webhooks/prodigi")
+async def prodigi_webhook_alias(request: Request):
+    return await printify_webhook(request)

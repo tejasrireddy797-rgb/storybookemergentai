@@ -165,6 +165,7 @@ class PrintOrder(BaseDocument):
     email: EmailStr
     shipping_address: ShippingAddress = Field(alias="shippingAddress")
     line_items: list[PrintOrderLineItem] = Field(alias="lineItems")
+    printify_order_id: str = Field(default="", alias="printifyOrderId")
     prodigi_job_id: str = Field(default="", alias="prodigiJobId")
     status: str = "CREATED"
     tracking_info: dict = Field(default_factory=dict, alias="trackingInfo")

@@ -55,6 +55,23 @@ Webhook endpoint:
 
 - `POST https://storieswewrote-backend.onrender.com/api/stripe/webhook`
 
+### Printify
+
+Required for print order submission:
+
+- `PRINTIFY_API_TOKEN`
+- `PRINTIFY_SHOP_ID`
+- `PRINTIFY_PRODUCT_ID`
+- `PRINTIFY_VARIANT_ID`
+
+Optional for webhook verification:
+
+- `PRINTIFY_WEBHOOK_SECRET`
+
+Webhook endpoint:
+
+- `POST https://storieswewrote-backend.onrender.com/api/webhooks/printify`
+
 ### Health diagnostics
 
 `GET /api/health` returns overall API status plus safe integration readiness details without exposing any secrets. Example:
@@ -76,11 +93,17 @@ Webhook endpoint:
       "ready": false,
       "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
     },
-    "prodigi": {
+    "printify": {
       "configured": false,
       "webhook_configured": false,
       "ready": false,
-      "missing": ["PRODIGI_API_KEY", "PRODIGI_WEBHOOK_SECRET"]
+      "missing": [
+        "PRINTIFY_API_TOKEN",
+        "PRINTIFY_SHOP_ID",
+        "PRINTIFY_PRODUCT_ID",
+        "PRINTIFY_VARIANT_ID"
+      ],
+      "webhook_missing": ["PRINTIFY_WEBHOOK_SECRET"]
     }
   }
 }
