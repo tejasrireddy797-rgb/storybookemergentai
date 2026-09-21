@@ -1,10 +1,15 @@
 import asyncio
 import base64
 import io
+import ipaddress
 import json
+import logging
 import os
+import socket
+from urllib.parse import urlparse
 
 from PIL import Image
+import requests
 
 from models import CreateStoryInput
 
@@ -31,6 +36,7 @@ CHRISTIAN_VISUAL_RULES = (
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "dall-e-3")
+logger = logging.getLogger(__name__)
 
 
 def _openai_client():
@@ -151,12 +157,149 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     async with IMAGE_CONCURRENCY:
         # DALL-E 3 does not support image editing with references
         # Using generation only for now
-        res = await client.images.generate(model=OPENAI_IMAGE_MODEL, prompt=full_prompt, quality="standard",
-                                           size="1024x1024", n=1)
-    b64_json = res.data[0].b64_json if res.data else ""
+        params = {
+            "model": OPENAI_IMAGE_MODEL,
+            "prompt": full_prompt,
+            "quality": "standard",
+            "size": "1024x1024",
+            "n": 1,
+        }
+        try:
+            res = await client.images.generate(**params, response_format="b64_json")
+        except Exception as exc:  # noqa: BLE001
+            if not _should_retry_image_without_b64(exc):
+                raise
+            logger.warning(
+                "[image_gen] image API rejected response_format; retrying without it model=%s error_type=%s status=%s code=%s",
+                OPENAI_IMAGE_MODEL,
+                type(exc).__name__,
+                getattr(exc, "status_code", None),
+                getattr(exc, "code", None),
+            )
+            res = await client.images.generate(**params)
+    item = res.data[0] if getattr(res, "data", None) else None
+    b64_json = _image_response_field(item, "b64_json")
     if b64_json:
-        return "data:image/jpeg;base64," + b64_json
+        return _compress(_mime_from_base64_image(b64_json), b64_json)
+    url = _image_response_field(item, "url")
+    if url:
+        return await _fetch_image_data_url(url)
+    logger.warning(
+        "[image_gen] image API returned no usable image data model=%s has_data=%s response_item_fields=%s",
+        OPENAI_IMAGE_MODEL,
+        bool(getattr(res, "data", None)),
+        _image_response_present_fields(item),
+    )
     return ""
+
+
+def _image_response_field(item, field: str) -> str:
+    if not item:
+        return ""
+    if isinstance(item, dict):
+        return item.get(field, "") or ""
+    return getattr(item, field, "") or ""
+
+
+def _should_retry_image_without_b64(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "response_format" in message and any(
+        term in message for term in ("unsupported", "unknown", "invalid", "extra inputs", "unexpected keyword")
+    )
+
+
+async def _fetch_image_data_url(url: str) -> str:
+    await _validate_remote_image_url(url)
+    response = await asyncio.to_thread(requests.get, url, timeout=60, allow_redirects=False, stream=True)
+    try:
+        response.raise_for_status()
+        await asyncio.to_thread(_assert_response_peer_is_public, response)
+        mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
+        content = await asyncio.to_thread(lambda: response.content)
+    finally:
+        try:
+            response.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return _compress(mime, base64.b64encode(content).decode())
+
+
+async def _validate_remote_image_url(url: str) -> None:
+    await asyncio.to_thread(_validate_remote_image_url_sync, url)
+
+
+def _validate_remote_image_url_sync(url: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("image url must be http(s)")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        raise ValueError("image url host is not allowed")
+    _assert_public_ip(host)
+
+
+def _assert_public_ip(host: str) -> None:
+    try:
+        ip = ipaddress.ip_address(host)
+        ips = [ip]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, None, family=socket.AF_UNSPEC, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise ValueError("image url host did not resolve") from exc
+        ips = []
+        for family, _socktype, _proto, _canonname, sockaddr in infos:
+            if family == socket.AF_INET:
+                ips.append(ipaddress.ip_address(sockaddr[0]))
+            elif family == socket.AF_INET6:
+                ips.append(ipaddress.ip_address(sockaddr[0]))
+        if not ips:
+            raise ValueError("image url host did not resolve to IP addresses")
+    for ip in ips:
+        if not ip.is_global:
+            raise ValueError("image url resolved to a non-public address")
+
+
+def _assert_response_peer_is_public(response) -> None:
+    peer_ip = _response_peer_ip(response)
+    if peer_ip and not ipaddress.ip_address(peer_ip).is_global:
+        raise ValueError("image response connected to a non-public address")
+
+
+def _response_peer_ip(response) -> str | None:
+    raw = getattr(response, "raw", None)
+    sockets = [
+        getattr(getattr(raw, "_connection", None), "sock", None),
+        getattr(getattr(raw, "connection", None), "sock", None),
+        getattr(getattr(getattr(getattr(raw, "_original_response", None), "fp", None), "raw", None), "_sock", None),
+    ]
+    for sock in sockets:
+        if sock and hasattr(sock, "getpeername"):
+            peer = sock.getpeername()
+            if isinstance(peer, tuple) and peer:
+                return peer[0]
+    return None
+
+
+def _image_response_present_fields(item) -> list[str]:
+    return [field for field in ("b64_json", "url", "revised_prompt") if _image_response_field(item, field)]
+
+
+def _mime_from_base64_image(b64: str) -> str:
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(b64)))
+        return Image.MIME.get(img.format or "", "image/jpeg")
+    except Exception:  # noqa: BLE001
+        return "image/jpeg"
+
+
+def _mime_from_url(url: str) -> str:
+    path = urlparse(url).path.lower()
+    if path.endswith(".png"):
+        return "image/png"
+    if path.endswith(".webp"):
+        return "image/webp"
+    return "image/jpeg"
 
 
 async def review_image(data_url: str) -> dict:
@@ -208,7 +351,14 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
     try:
         return await _openai_image(full_prompt, refs)
     except Exception as exc:  # noqa: BLE001
-        print(f"[image_gen] openai failed: {str(exc)[:120]}")
+        logger.warning(
+            "[image_gen] openai failed model=%s error_type=%s status=%s code=%s param=%s",
+            OPENAI_IMAGE_MODEL,
+            type(exc).__name__,
+            getattr(exc, "status_code", None),
+            getattr(exc, "code", None),
+            getattr(exc, "param", None),
+        )
     return ""
 
 
