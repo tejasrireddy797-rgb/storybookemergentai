@@ -158,7 +158,7 @@ def _split_name(full_name: str) -> tuple[str, str]:
 
 
 def _require_printful_configured() -> None:
-    required = ("PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID", "PRINTFUL_STORE_ID")
+    required = ("PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID")
     if all((os.environ.get(name) or "").strip() for name in required):
         return
     raise HTTPException(

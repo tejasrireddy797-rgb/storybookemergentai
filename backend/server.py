@@ -74,7 +74,7 @@ def _health_payload() -> dict:
     stripe_webhook_configured = _env_is_configured("STRIPE_WEBHOOK_SECRET")
     printful_configured = all(
         _env_is_configured(name)
-        for name in ("PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID", "PRINTFUL_STORE_ID")
+        for name in ("PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID")
     )
     printful_webhook_configured = _env_is_configured("PRINTFUL_WEBHOOK_SECRET")
 
@@ -104,7 +104,6 @@ def _health_payload() -> dict:
                 "missing": _missing_env_vars(
                     "PRINTFUL_API_KEY",
                     "PRINTFUL_VARIANT_ID",
-                    "PRINTFUL_STORE_ID",
                 ),
                 "webhook_missing": _missing_env_vars("PRINTFUL_WEBHOOK_SECRET"),
             },

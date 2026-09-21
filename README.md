@@ -60,7 +60,6 @@ Webhook endpoint:
 Required for print order submission:
 
 - `PRINTFUL_API_KEY`
-- `PRINTFUL_STORE_ID`
 - `PRINTFUL_VARIANT_ID`
 
 Required for authenticated webhook updates:
@@ -69,6 +68,7 @@ Required for authenticated webhook updates:
 
 Optional:
 
+- `PRINTFUL_STORE_ID` (when set, requests include `X-PF-Store-ID`)
 - `PRINTFUL_PRODUCT_ID` (stored as internal metadata only; defaults to `printful-catalog`)
 
 Webhook endpoint:
@@ -116,8 +116,7 @@ Render setup notes:
       "ready": false,
       "missing": [
         "PRINTFUL_API_KEY",
-        "PRINTFUL_VARIANT_ID",
-        "PRINTFUL_STORE_ID"
+        "PRINTFUL_VARIANT_ID"
       ],
       "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"]
     }

@@ -73,10 +73,18 @@ def _clip_text(text: str, font_name: str, font_size: float, max_width: float) ->
     if stringWidth(raw, font_name, font_size) <= max_width:
         return raw
     ellipsis = "..."
-    clipped = raw
-    while clipped and stringWidth(clipped + ellipsis, font_name, font_size) > max_width:
-        clipped = clipped[:-1]
-    return (clipped + ellipsis) if clipped else ellipsis
+    if stringWidth(ellipsis, font_name, font_size) > max_width:
+        return ""
+
+    lo, hi = 0, len(raw)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        candidate = raw[:mid] + ellipsis
+        if stringWidth(candidate, font_name, font_size) <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return raw[:lo].rstrip() + ellipsis
 
 
 def build_pdf(book: dict) -> bytes:
@@ -203,15 +211,25 @@ def build_print_cover_pdf(
     c.setAuthor("Stories We Wrote")
 
     margin = 0.25 * inch
-    front_x = width_pt * 0.55
     back_x = margin
-    content_w = (width_pt * 0.45) - (margin * 2)
+    back_content_w = (width_pt * 0.45) - (margin * 2)
+    front_left = (width_pt * 0.55) + margin
+    front_right = width_pt - margin
+    front_content_w = max(0.0, front_right - front_left)
 
     c.setFillColor(INK)
     c.setFont("Times-Bold", 24)
-    c.drawString(front_x, height_pt - 64, _clip_text(book.get("title", ""), "Times-Bold", 24, content_w))
+    c.drawString(
+        front_left,
+        height_pt - 64,
+        _clip_text(book.get("title", ""), "Times-Bold", 24, front_content_w),
+    )
     c.setFont("Times-Italic", 14)
-    c.drawString(front_x, height_pt - 88, _clip_text(book.get("subtitle", ""), "Times-Italic", 14, content_w))
+    c.drawString(
+        front_left,
+        height_pt - 88,
+        _clip_text(book.get("subtitle", ""), "Times-Italic", 14, front_content_w),
+    )
 
     c.setFont("Helvetica", 11)
     c.drawString(back_x, height_pt - 48, "Back Cover")
@@ -220,7 +238,7 @@ def build_print_cover_pdf(
     text.setLeading(15)
     body = (book.get("closing_blessing") or book.get("occasion") or "").strip()
     for line in body.splitlines()[:18]:
-        text.textLine(_clip_text(line, "Times-Roman", 12, content_w))
+        text.textLine(_clip_text(line, "Times-Roman", 12, back_content_w))
     c.drawText(text)
 
     c.setStrokeColor(SAND)
