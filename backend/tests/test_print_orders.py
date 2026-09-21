@@ -6,13 +6,27 @@ from fastapi import HTTPException
 from models import ShippingAddress
 import print_orders
 from models import CreatePrintOrderInput
-from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
+from pdf_service import (
+    PRINT_COVER_CANVAS_HEIGHT,
+    PRINT_COVER_CANVAS_WIDTH,
+    PRINT_INTERIOR_PAGE_HEIGHT,
+    PRINT_INTERIOR_PAGE_WIDTH,
+    build_print_cover_pdf,
+    build_print_interior_pdf,
+    pdf_md5sum,
+)
 from print_orders import calculate_costs, validate_shipping_address
 from printful_service import PrintfulService
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
     return len(re.findall(rb"/Type /Page\b", pdf_bytes))
+
+
+def _pdf_first_page_dimensions(pdf_bytes: bytes) -> tuple[float, float]:
+    match = re.search(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]", pdf_bytes)
+    assert match, "PDF MediaBox not found"
+    return float(match.group(1)), float(match.group(2))
 
 
 def test_calculate_costs_supported_page_counts():
@@ -55,6 +69,12 @@ def test_pdf_generation_for_print_formats():
     assert cover.startswith(b"%PDF")
     assert _pdf_page_count(interior) == 5
     assert _pdf_page_count(cover) == 1
+    interior_w, interior_h = _pdf_first_page_dimensions(interior)
+    cover_w, cover_h = _pdf_first_page_dimensions(cover)
+    assert interior_w == pytest.approx(PRINT_INTERIOR_PAGE_WIDTH, abs=1.0)
+    assert interior_h == pytest.approx(PRINT_INTERIOR_PAGE_HEIGHT, abs=1.0)
+    assert cover_w == pytest.approx(PRINT_COVER_CANVAS_WIDTH, abs=1.0)
+    assert cover_h == pytest.approx(PRINT_COVER_CANVAS_HEIGHT, abs=1.0)
     assert len(pdf_md5sum(interior)) == 32
     assert len(pdf_md5sum(cover)) == 32
 
@@ -141,6 +161,58 @@ def test_parse_printful_order_state_handles_nested_order_payload():
     assert event["tracking_info"]["tracking_number"] == "TRACK-2"
 
 
+def test_printful_service_sends_store_header_when_configured(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "token-1")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "store-9")
+    captured = {}
+
+    class _Resp:
+        status_code = 200
+        content = b'{"result": {"id": "po_1"}}'
+
+        @staticmethod
+        def json():
+            return {"result": {"id": "po_1"}}
+
+    def _fake_request(method, url, headers=None, json=None, timeout=None):
+        captured["headers"] = headers
+        return _Resp()
+
+    monkeypatch.setattr("printful_service.requests.request", _fake_request)
+
+    svc = PrintfulService()
+    svc.create_order({"external_id": "print-1"})
+
+    assert captured["headers"]["Authorization"].startswith("Bearer ")
+    assert captured["headers"]["X-PF-Store-ID"] == "store-9"
+
+
+def test_printful_service_omits_store_header_when_unset(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "token-1")
+    monkeypatch.delenv("PRINTFUL_STORE_ID", raising=False)
+    captured = {}
+
+    class _Resp:
+        status_code = 200
+        content = b'{"result": {"id": "po_1"}}'
+
+        @staticmethod
+        def json():
+            return {"result": {"id": "po_1"}}
+
+    def _fake_request(method, url, headers=None, json=None, timeout=None):
+        captured["headers"] = headers
+        return _Resp()
+
+    monkeypatch.setattr("printful_service.requests.request", _fake_request)
+
+    svc = PrintfulService()
+    svc.create_order({"external_id": "print-1"})
+
+    assert captured["headers"]["Authorization"].startswith("Bearer ")
+    assert "X-PF-Store-ID" not in captured["headers"]
+
+
 def test_map_shipping_level_supports_express():
     assert print_orders._map_shipping_level("EXPRESS") == "EXPRESS"
     assert print_orders._map_shipping_level("priority") == "EXPRESS"
@@ -148,8 +220,8 @@ def test_map_shipping_level_supports_express():
 
 def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "1234")
 
     class _Storybooks:
         async def find_one(self, _query):
@@ -205,8 +277,8 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypa
 
 def test_create_print_order_builds_printful_payload_and_persists_order_id(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "1234")
 
     inserted_docs = []
     captured_payloads = []
@@ -264,12 +336,14 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     assert inserted_docs[0]["printfulOrderId"] == "po_123"
     assert captured_payloads[0]["shipping"] == "STANDARD"
     assert captured_payloads[0]["recipient"]["name"] == "Jane Doe"
-    assert captured_payloads[0]["items"][0]["sync_variant_id"] == 100
+    assert captured_payloads[0]["items"][0]["variant_id"] == 100
+    assert "sync_variant_id" not in captured_payloads[0]["items"][0]
     files = captured_payloads[0]["items"][0]["files"]
     assert files[0]["type"] == "cover"
     assert files[0]["url"].endswith("/print-orders/print-abc123abc123ab/cover.pdf")
     assert files[1]["type"] == "interior"
     assert files[1]["url"].endswith("/print-orders/print-abc123abc123ab/interior.pdf")
+    assert inserted_docs[0]["lineItems"][0]["podPackageId"] == "printful-catalog"
 
 
 def test_printful_webhook_returns_404_when_order_missing(monkeypatch):

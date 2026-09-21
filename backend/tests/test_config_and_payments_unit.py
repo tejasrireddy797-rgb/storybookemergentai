@@ -87,8 +87,8 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
     monkeypatch.setenv("STRIPE_SECRET_KEY", "test-stripe-key")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "test-stripe-webhook")
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-printful-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "1234")
     monkeypatch.setenv("PRINTFUL_WEBHOOK_SECRET", "test-printful-webhook")
     server.app.state.database_available = True
 
@@ -122,8 +122,8 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
 
 def test_health_payload_reports_printful_not_ready_without_webhook_secret(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-printful-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "1234")
     monkeypatch.delenv("PRINTFUL_WEBHOOK_SECRET", raising=False)
     server.app.state.database_available = True
 
@@ -146,8 +146,8 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET",
         "PRINTFUL_API_KEY",
-        "PRINTFUL_PRODUCT_ID",
         "PRINTFUL_VARIANT_ID",
+        "PRINTFUL_STORE_ID",
         "PRINTFUL_WEBHOOK_SECRET",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -176,7 +176,7 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "configured": False,
         "webhook_configured": False,
         "ready": False,
-        "missing": ["PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID"],
+        "missing": ["PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID", "PRINTFUL_STORE_ID"],
         "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"],
     }
 

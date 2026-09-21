@@ -158,7 +158,7 @@ def _split_name(full_name: str) -> tuple[str, str]:
 
 
 def _require_printful_configured() -> None:
-    required = ("PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID")
+    required = ("PRINTFUL_API_KEY", "PRINTFUL_VARIANT_ID", "PRINTFUL_STORE_ID")
     if all((os.environ.get(name) or "").strip() for name in required):
         return
     raise HTTPException(
@@ -201,9 +201,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
-    cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
     interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
-    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
+    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook)
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
     try:
@@ -213,7 +212,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         logger.exception("failed to upload print PDFs")
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
-    product_id = (os.environ.get("PRINTFUL_PRODUCT_ID") or "").strip()
+    product_id = (os.environ.get("PRINTFUL_PRODUCT_ID") or "printful-catalog").strip()
     variant_id = (os.environ.get("PRINTFUL_VARIANT_ID") or "").strip()
     line_item = PrintOrderLineItem(
         external_id=f"{order_id}-item-1",
@@ -249,7 +248,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         },
         "items": [{
             "external_id": line_item.external_id,
-            "sync_variant_id": variant_id_int,
+            "variant_id": variant_id_int,
             "quantity": line_item.quantity,
             "files": [
                 {"type": "cover", "url": line_item.cover_source_url},

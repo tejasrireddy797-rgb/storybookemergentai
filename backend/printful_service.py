@@ -14,20 +14,24 @@ class PrintfulService:
 
     def _request(self, method: str, path: str, *, json: dict | None = None, retries: int = 3) -> dict[str, Any]:
         token = (os.environ.get("PRINTFUL_API_KEY") or "").strip()
+        store_id = (os.environ.get("PRINTFUL_STORE_ID") or "").strip()
         if not token:
             raise RuntimeError("PRINTFUL_API_KEY is not configured")
         url = f"{self.base_url}/{path.lstrip('/')}"
+        headers = {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if store_id:
+            headers["X-PF-Store-ID"] = store_id
         last_exc: Exception | None = None
         for attempt in range(retries):
             try:
                 resp = requests.request(
                     method,
                     url,
-                    headers={
-                        "Authorization": "Bearer " + token,
-                        "Content-Type": "application/json",
-                        "Accept": "application/json",
-                    },
+                    headers=headers,
                     json=json,
                     timeout=45,
                 )

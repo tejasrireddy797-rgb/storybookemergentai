@@ -21,6 +21,7 @@ def test_print_order_requires_printful_configuration(monkeypatch):
     monkeypatch.delenv("PRINTFUL_API_KEY", raising=False)
     monkeypatch.delenv("PRINTFUL_PRODUCT_ID", raising=False)
     monkeypatch.delenv("PRINTFUL_VARIANT_ID", raising=False)
+    monkeypatch.delenv("PRINTFUL_STORE_ID", raising=False)
     with pytest.raises(HTTPException) as exc:
         print_orders._require_printful_configured()
     assert exc.value.status_code == 503
@@ -28,8 +29,8 @@ def test_print_order_requires_printful_configuration(monkeypatch):
 
 def test_create_print_order_requires_paid_storybook(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    monkeypatch.setenv("PRINTFUL_STORE_ID", "1234")
 
     class _Storybooks:
         async def find_one(self, _query):

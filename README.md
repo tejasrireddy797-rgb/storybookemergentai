@@ -60,13 +60,16 @@ Webhook endpoint:
 Required for print order submission:
 
 - `PRINTFUL_API_KEY`
-- `PRINTFUL_PRODUCT_ID`
+- `PRINTFUL_STORE_ID`
 - `PRINTFUL_VARIANT_ID`
 
 Required for authenticated webhook updates:
 
 - `PRINTFUL_WEBHOOK_SECRET`
-- `PRINTFUL_STORE_ID` only if you later switch to store-scoped Printful endpoints that require it
+
+Optional:
+
+- `PRINTFUL_PRODUCT_ID` (stored as internal metadata only; defaults to `printful-catalog`)
 
 Webhook endpoint:
 
@@ -75,10 +78,16 @@ Webhook endpoint:
 Render setup notes:
 
 - Enter the Printful API key and webhook secret only in the Render backend environment-variable settings. Do **not** commit them to Git, `.env`, tests, or PR text.
-- Point `PRINTFUL_PRODUCT_ID` and `PRINTFUL_VARIANT_ID` at a Printful product/variant pair that supports **two PDF print files** for the generated storybook:
-  - interior PDF generated at **21 cm × 21 cm**
-  - wraparound cover PDF generated at **43 cm × 21 cm**
-- The backend uploads those PDFs to storage and sends their public URLs to Printful as separate `interior` and `cover` files. If your chosen Printful product requires different dimensions, placements, or file types, update the product mapping before enabling production orders.
+- This integration submits **dynamic catalog orders** for each customer (no dashboard-uploaded fixed design required):
+  - item payload uses `variant_id` (catalog variant), not `sync_variant_id`
+  - generated file URLs for that order are sent as `cover` and `interior`
+- `PRINTFUL_VARIANT_ID` must be the numeric catalog variant ID for the **Hardcover Photo Book, 8" × 8"**.
+- Print PDFs are generated for the selected Printful spec:
+  - interior page size: **8 in × 8 in**
+  - interior safe artwork area: **7.75 in × 7.75 in**
+  - cover canvas: **17.89 in × 9.5 in** (max print-area spec)
+- The backend uploads generated PDFs to storage and sends those URLs to Printful per order.
+- Webhook authentication in this app expects `x-printful-webhook-secret`. If your Printful webhook setup cannot send this header, keep webhook auth disabled until you add a secure compatible gateway/proxy. Do not remove auth checks in production.
 
 ### Health diagnostics
 
@@ -107,8 +116,8 @@ Render setup notes:
       "ready": false,
       "missing": [
         "PRINTFUL_API_KEY",
-        "PRINTFUL_PRODUCT_ID",
-        "PRINTFUL_VARIANT_ID"
+        "PRINTFUL_VARIANT_ID",
+        "PRINTFUL_STORE_ID"
       ],
       "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"]
     }
