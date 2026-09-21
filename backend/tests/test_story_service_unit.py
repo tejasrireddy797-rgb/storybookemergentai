@@ -2,6 +2,8 @@ import asyncio
 import logging
 from types import SimpleNamespace
 
+import pytest
+
 import story_service
 from models import CreateStoryInput
 
@@ -70,6 +72,7 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
             return None
 
     monkeypatch.setattr(story_service, "_openai_client", lambda: _FakeClient(images))
+    monkeypatch.setattr(story_service, "_validate_remote_image_url", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(story_service.requests, "get", lambda *args, **kwargs: _Response())
 
     out = asyncio.run(story_service._openai_image("prompt", None))
@@ -109,6 +112,16 @@ def test_openai_image_returns_empty_and_logs_invalid_payload(monkeypatch, caplog
 
     assert out == ""
     assert "no usable image data" in caplog.text
+
+
+def test_fetch_image_data_url_rejects_local_targets(monkeypatch):
+    monkeypatch.setattr(story_service.requests, "get", lambda *_args, **_kwargs: pytest.fail("requests.get should not be called"))
+
+    with pytest.raises(ValueError):
+        asyncio.run(story_service._fetch_image_data_url("http://127.0.0.1/image.png"))
+
+    with pytest.raises(ValueError):
+        asyncio.run(story_service._fetch_image_data_url("file:///tmp/image.png"))
 
 
 def test_generate_image_logs_and_returns_empty_on_api_exception(monkeypatch, caplog):

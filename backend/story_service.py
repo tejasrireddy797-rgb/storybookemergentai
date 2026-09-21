@@ -1,9 +1,11 @@
 import asyncio
 import base64
 import io
+import ipaddress
 import json
 import logging
 import os
+import socket
 from urllib.parse import urlparse
 
 from PIL import Image
@@ -207,10 +209,33 @@ def _should_retry_image_without_b64(exc: Exception) -> bool:
 
 
 async def _fetch_image_data_url(url: str) -> str:
+    await asyncio.to_thread(_validate_remote_image_url, url)
     response = await asyncio.to_thread(requests.get, url, timeout=60)
     response.raise_for_status()
     mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
     return _compress(mime, base64.b64encode(response.content).decode())
+
+
+def _validate_remote_image_url(url: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("image url must be http(s)")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        raise ValueError("image url host is not allowed")
+    _assert_public_ip(host)
+
+
+def _assert_public_ip(host: str) -> None:
+    try:
+        ip = ipaddress.ip_address(host)
+        ips = [ip]
+    except ValueError:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+        ips = [ipaddress.ip_address(info[4][0]) for info in infos]
+    for ip in ips:
+        if not ip.is_global:
+            raise ValueError("image url resolved to a non-public address")
 
 
 def _mime_from_url(url: str) -> str:
