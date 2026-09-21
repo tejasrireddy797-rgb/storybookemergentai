@@ -12,22 +12,34 @@ class PrintfulService:
     def __init__(self):
         self.base_url = os.environ.get("PRINTFUL_API_BASE_URL", "https://api.printful.com").rstrip("/")
 
-    def _request(self, method: str, path: str, *, json: dict | None = None, retries: int = 3) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict | None = None,
+        retries: int = 3,
+        use_store_scope: bool = False,
+    ) -> dict[str, Any]:
         token = (os.environ.get("PRINTFUL_API_KEY") or "").strip()
+        store_id = (os.environ.get("PRINTFUL_STORE_ID") or "").strip()
         if not token:
             raise RuntimeError("PRINTFUL_API_KEY is not configured")
         url = f"{self.base_url}/{path.lstrip('/')}"
+        headers = {
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if use_store_scope and store_id:
+            headers["X-PF-Store-ID"] = store_id
         last_exc: Exception | None = None
         for attempt in range(retries):
             try:
                 resp = requests.request(
                     method,
                     url,
-                    headers={
-                        "Authorization": "Bearer " + token,
-                        "Content-Type": "application/json",
-                        "Accept": "application/json",
-                    },
+                    headers=headers,
                     json=json,
                     timeout=45,
                 )
@@ -49,7 +61,7 @@ class PrintfulService:
         raise RuntimeError(str(last_exc) if last_exc else "Printful request failed")
 
     def create_order(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return self._request("POST", "/orders", json=payload)
+        return self._request("POST", "/orders", json=payload, use_store_scope=True)
 
     def get_order(self, order_id: str) -> dict[str, Any]:
         return self._request("GET", f"/orders/{order_id}")

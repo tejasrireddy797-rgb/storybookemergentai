@@ -7,7 +7,8 @@ from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import cm, inch
+from reportlab.lib.units import inch
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
@@ -24,8 +25,17 @@ BODY_C = ParagraphStyle("bc", parent=BODY, alignment=TA_CENTER)
 QUOTE = ParagraphStyle("q", fontName="Times-Italic", fontSize=16, leading=25, alignment=TA_CENTER, textColor=INK)
 FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, alignment=TA_CENTER)
 
-# Match the 8" x 8" Hardcover Photo Book product used by Printful.
-PRINT_PAGE_SIZE = (8 * inch, 8 * inch)
+# Printful Hardcover Photo Book (8 in × 8 in) print dimensions.
+PRINT_INTERIOR_PAGE_WIDTH = 8 * inch
+PRINT_INTERIOR_PAGE_HEIGHT = 8 * inch
+PRINT_PAGE_SAFE_WIDTH = 7.75 * inch
+PRINT_PAGE_SAFE_HEIGHT = 7.75 * inch
+PRINT_COVER_CANVAS_WIDTH = 17.89 * inch
+PRINT_COVER_CANVAS_HEIGHT = 9.5 * inch
+
+PRINT_PAGE_SIZE = (PRINT_INTERIOR_PAGE_WIDTH, PRINT_INTERIOR_PAGE_HEIGHT)
+PRINT_PAGE_MARGIN_X = (PRINT_INTERIOR_PAGE_WIDTH - PRINT_PAGE_SAFE_WIDTH) / 2
+PRINT_PAGE_MARGIN_Y = (PRINT_INTERIOR_PAGE_HEIGHT - PRINT_PAGE_SAFE_HEIGHT) / 2
 
 
 def _decode(data_url: str) -> bytes:
@@ -54,6 +64,27 @@ def _footer(canvas, doc):
 
 def _esc(s: str) -> str:
     return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _clip_text(text: str, font_name: str, font_size: float, max_width: float) -> str:
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    if stringWidth(raw, font_name, font_size) <= max_width:
+        return raw
+    ellipsis = "..."
+    if stringWidth(ellipsis, font_name, font_size) > max_width:
+        return ""
+
+    lo, hi = 0, len(raw)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        candidate = raw[:mid] + ellipsis
+        if stringWidth(candidate, font_name, font_size) <= max_width:
+            lo = mid
+        else:
+            hi = mid - 1
+    return raw[:lo].rstrip() + ellipsis
 
 
 def build_pdf(book: dict) -> bytes:
@@ -143,15 +174,15 @@ def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
     doc = SimpleDocTemplate(
         buf,
         pagesize=PRINT_PAGE_SIZE,
-        leftMargin=0.35 * inch,
-        rightMargin=0.35 * inch,
-        topMargin=0.35 * inch,
-        bottomMargin=0.35 * inch,
+        leftMargin=PRINT_PAGE_MARGIN_X,
+        rightMargin=PRINT_PAGE_MARGIN_X,
+        topMargin=PRINT_PAGE_MARGIN_Y,
+        bottomMargin=PRINT_PAGE_MARGIN_Y,
         title=book.get("title", "Storybook Interior"),
         author="Stories We Wrote",
     )
-    w = PRINT_PAGE_SIZE[0] - 0.7 * inch
-    h = PRINT_PAGE_SIZE[1] - 1.2 * inch
+    w = PRINT_PAGE_SAFE_WIDTH
+    h = PRINT_PAGE_SAFE_HEIGHT
     story = []
     pages = list(book.get("pages", []))[:page_count]
 
@@ -169,22 +200,36 @@ def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
     return buf.getvalue()
 
 
-def build_print_cover_pdf(book: dict, width_pt: float = 17.89 * 72, height_pt: float = 9.5 * 72) -> bytes:
+def build_print_cover_pdf(
+    book: dict,
+    width_pt: float = PRINT_COVER_CANVAS_WIDTH,
+    height_pt: float = PRINT_COVER_CANVAS_HEIGHT,
+) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
     c.setTitle(book.get("title", "Storybook Cover"))
     c.setAuthor("Stories We Wrote")
 
-    margin = 18
-    front_x = width_pt * 0.55
+    margin = 0.25 * inch
     back_x = margin
-    content_w = (width_pt * 0.45) - (margin * 2)
+    back_content_w = (width_pt * 0.45) - (margin * 2)
+    front_left = (width_pt * 0.55) + margin
+    front_right = width_pt - margin
+    front_content_w = max(0.0, front_right - front_left)
 
     c.setFillColor(INK)
     c.setFont("Times-Bold", 24)
-    c.drawString(front_x, height_pt - 64, (book.get("title") or "")[:70])
+    c.drawString(
+        front_left,
+        height_pt - 64,
+        _clip_text(book.get("title", ""), "Times-Bold", 24, front_content_w),
+    )
     c.setFont("Times-Italic", 14)
-    c.drawString(front_x, height_pt - 88, (book.get("subtitle") or "")[:90])
+    c.drawString(
+        front_left,
+        height_pt - 88,
+        _clip_text(book.get("subtitle", ""), "Times-Italic", 14, front_content_w),
+    )
 
     c.setFont("Helvetica", 11)
     c.drawString(back_x, height_pt - 48, "Back Cover")
@@ -193,7 +238,7 @@ def build_print_cover_pdf(book: dict, width_pt: float = 17.89 * 72, height_pt: f
     text.setLeading(15)
     body = (book.get("closing_blessing") or book.get("occasion") or "").strip()
     for line in body.splitlines()[:18]:
-        text.textLine(line[:110])
+        text.textLine(_clip_text(line, "Times-Roman", 12, back_content_w))
     c.drawText(text)
 
     c.setStrokeColor(SAND)
