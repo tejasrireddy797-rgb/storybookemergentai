@@ -23,7 +23,9 @@ BODY = ParagraphStyle("b", fontName="Times-Roman", fontSize=15, leading=24, text
 BODY_C = ParagraphStyle("bc", parent=BODY, alignment=TA_CENTER)
 QUOTE = ParagraphStyle("q", fontName="Times-Italic", fontSize=16, leading=25, alignment=TA_CENTER, textColor=INK)
 FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, alignment=TA_CENTER)
-PRINT_PAGE_SIZE = (21 * cm, 21 * cm)
+
+# Match the 8" x 8" Hardcover Photo Book product used by Printful.
+PRINT_PAGE_SIZE = (8 * inch, 8 * inch)
 
 
 def _decode(data_url: str) -> bytes:
@@ -167,7 +169,7 @@ def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
     return buf.getvalue()
 
 
-def build_print_cover_pdf(book: dict, width_pt: float = 43 * cm, height_pt: float = 21 * cm) -> bytes:
+def build_print_cover_pdf(book: dict, width_pt: float = 17.89 * 72, height_pt: float = 9.5 * 72) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
     c.setTitle(book.get("title", "Storybook Cover"))
