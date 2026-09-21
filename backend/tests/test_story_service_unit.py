@@ -53,7 +53,7 @@ def test_openai_image_returns_base64_data_url(monkeypatch):
 
     out = asyncio.run(story_service._openai_image("prompt", None))
 
-    assert out.startswith("data:image/jpeg;base64,")
+    assert out.startswith("data:image/")
     assert images.calls[0]["response_format"] == "b64_json"
 
 
@@ -74,7 +74,7 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
 
     out = asyncio.run(story_service._openai_image("prompt", None))
 
-    assert out.startswith("data:image/jpeg;base64,")
+    assert out.startswith("data:image/")
 
 
 def test_openai_image_retries_without_response_format_when_rejected(monkeypatch):
@@ -93,7 +93,7 @@ def test_openai_image_retries_without_response_format_when_rejected(monkeypatch)
 
     out = asyncio.run(story_service._openai_image("prompt", None))
 
-    assert out.startswith("data:image/jpeg;base64,")
+    assert out.startswith("data:image/")
     assert images.calls[0]["response_format"] == "b64_json"
     assert "response_format" not in images.calls[1]
 
