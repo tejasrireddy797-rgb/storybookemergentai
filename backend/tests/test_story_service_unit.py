@@ -63,6 +63,7 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
     images = _FakeImages([
         SimpleNamespace(data=[SimpleNamespace(b64_json="", url="https://example.test/image.png")]),
     ])
+    seen = {}
 
     class _Response:
         headers = {"content-type": "image/png"}
@@ -74,13 +75,18 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
     async def _allow(*_args, **_kwargs):
         return None
 
+    def _get(*args, **kwargs):
+        seen["kwargs"] = kwargs
+        return _Response()
+
     monkeypatch.setattr(story_service, "_openai_client", lambda: _FakeClient(images))
     monkeypatch.setattr(story_service, "_validate_remote_image_url", _allow)
-    monkeypatch.setattr(story_service.requests, "get", lambda *args, **kwargs: _Response())
+    monkeypatch.setattr(story_service.requests, "get", _get)
 
     out = asyncio.run(story_service._openai_image("prompt", None))
 
     assert out.startswith("data:image/")
+    assert seen["kwargs"]["allow_redirects"] is False
 
 
 def test_openai_image_retries_without_response_format_when_rejected(monkeypatch):

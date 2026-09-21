@@ -188,7 +188,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
         "[image_gen] image API returned no usable image data model=%s has_data=%s response_item_fields=%s",
         OPENAI_IMAGE_MODEL,
         bool(getattr(res, "data", None)),
-        sorted(list(item.keys())) if isinstance(item, dict) else sorted(list(getattr(item, "__dict__", {}).keys())),
+        _image_response_present_fields(item),
     )
     return ""
 
@@ -210,7 +210,7 @@ def _should_retry_image_without_b64(exc: Exception) -> bool:
 
 async def _fetch_image_data_url(url: str) -> str:
     await _validate_remote_image_url(url)
-    response = await asyncio.to_thread(requests.get, url, timeout=60)
+    response = await asyncio.to_thread(requests.get, url, timeout=60, allow_redirects=False)
     response.raise_for_status()
     mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
     return _compress(mime, base64.b64encode(response.content).decode())
@@ -235,11 +235,22 @@ def _assert_public_ip(host: str) -> None:
         ip = ipaddress.ip_address(host)
         ips = [ip]
     except ValueError:
-        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-        ips = [ipaddress.ip_address(info[4][0]) for info in infos]
+        infos = socket.getaddrinfo(host, None, family=socket.AF_UNSPEC, proto=socket.IPPROTO_TCP)
+        ips = []
+        for family, _socktype, _proto, _canonname, sockaddr in infos:
+            if family == socket.AF_INET:
+                ips.append(ipaddress.ip_address(sockaddr[0]))
+            elif family == socket.AF_INET6:
+                ips.append(ipaddress.ip_address(sockaddr[0]))
+        if not ips:
+            raise ValueError("image url host did not resolve to IP addresses")
     for ip in ips:
         if not ip.is_global:
             raise ValueError("image url resolved to a non-public address")
+
+
+def _image_response_present_fields(item) -> list[str]:
+    return [field for field in ("b64_json", "url", "revised_prompt") if _image_response_field(item, field)]
 
 
 def _mime_from_base64_image(b64: str) -> str:
