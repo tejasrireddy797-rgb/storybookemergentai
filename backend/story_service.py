@@ -210,10 +210,18 @@ def _should_retry_image_without_b64(exc: Exception) -> bool:
 
 async def _fetch_image_data_url(url: str) -> str:
     await _validate_remote_image_url(url)
-    response = await asyncio.to_thread(requests.get, url, timeout=60, allow_redirects=False)
-    response.raise_for_status()
-    mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
-    return _compress(mime, base64.b64encode(response.content).decode())
+    response = await asyncio.to_thread(requests.get, url, timeout=60, allow_redirects=False, stream=True)
+    try:
+        response.raise_for_status()
+        await asyncio.to_thread(_assert_response_peer_is_public, response)
+        mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
+        content = await asyncio.to_thread(lambda: response.content)
+    finally:
+        try:
+            response.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return _compress(mime, base64.b64encode(content).decode())
 
 
 async def _validate_remote_image_url(url: str) -> None:
@@ -235,7 +243,10 @@ def _assert_public_ip(host: str) -> None:
         ip = ipaddress.ip_address(host)
         ips = [ip]
     except ValueError:
-        infos = socket.getaddrinfo(host, None, family=socket.AF_UNSPEC, proto=socket.IPPROTO_TCP)
+        try:
+            infos = socket.getaddrinfo(host, None, family=socket.AF_UNSPEC, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise ValueError("image url host did not resolve") from exc
         ips = []
         for family, _socktype, _proto, _canonname, sockaddr in infos:
             if family == socket.AF_INET:
@@ -247,6 +258,27 @@ def _assert_public_ip(host: str) -> None:
     for ip in ips:
         if not ip.is_global:
             raise ValueError("image url resolved to a non-public address")
+
+
+def _assert_response_peer_is_public(response) -> None:
+    peer_ip = _response_peer_ip(response)
+    if peer_ip and not ipaddress.ip_address(peer_ip).is_global:
+        raise ValueError("image response connected to a non-public address")
+
+
+def _response_peer_ip(response) -> str | None:
+    raw = getattr(response, "raw", None)
+    sockets = [
+        getattr(getattr(raw, "_connection", None), "sock", None),
+        getattr(getattr(raw, "connection", None), "sock", None),
+        getattr(getattr(getattr(getattr(raw, "_original_response", None), "fp", None), "raw", None), "_sock", None),
+    ]
+    for sock in sockets:
+        if sock and hasattr(sock, "getpeername"):
+            peer = sock.getpeername()
+            if isinstance(peer, tuple) and peer:
+                return peer[0]
+    return None
 
 
 def _image_response_present_fields(item) -> list[str]:

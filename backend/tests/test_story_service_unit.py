@@ -72,6 +72,9 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
         def raise_for_status(self):
             return None
 
+        def close(self):
+            return None
+
     async def _allow(*_args, **_kwargs):
         return None
 
@@ -81,6 +84,7 @@ def test_openai_image_falls_back_to_fetching_url(monkeypatch):
 
     monkeypatch.setattr(story_service, "_openai_client", lambda: _FakeClient(images))
     monkeypatch.setattr(story_service, "_validate_remote_image_url", _allow)
+    monkeypatch.setattr(story_service, "_assert_response_peer_is_public", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(story_service.requests, "get", _get)
 
     out = asyncio.run(story_service._openai_image("prompt", None))
