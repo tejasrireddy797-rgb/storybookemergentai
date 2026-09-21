@@ -180,7 +180,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     item = res.data[0] if getattr(res, "data", None) else None
     b64_json = _image_response_field(item, "b64_json")
     if b64_json:
-        return _compress("image/jpeg", b64_json)
+        return _compress(_mime_from_base64_image(b64_json), b64_json)
     url = _image_response_field(item, "url")
     if url:
         return await _fetch_image_data_url(url)
@@ -209,14 +209,18 @@ def _should_retry_image_without_b64(exc: Exception) -> bool:
 
 
 async def _fetch_image_data_url(url: str) -> str:
-    await asyncio.to_thread(_validate_remote_image_url, url)
+    await _validate_remote_image_url(url)
     response = await asyncio.to_thread(requests.get, url, timeout=60)
     response.raise_for_status()
     mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip() or _mime_from_url(url)
     return _compress(mime, base64.b64encode(response.content).decode())
 
 
-def _validate_remote_image_url(url: str) -> None:
+async def _validate_remote_image_url(url: str) -> None:
+    await asyncio.to_thread(_validate_remote_image_url_sync, url)
+
+
+def _validate_remote_image_url_sync(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("image url must be http(s)")
@@ -236,6 +240,14 @@ def _assert_public_ip(host: str) -> None:
     for ip in ips:
         if not ip.is_global:
             raise ValueError("image url resolved to a non-public address")
+
+
+def _mime_from_base64_image(b64: str) -> str:
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(b64)))
+        return Image.MIME.get(img.format or "", "image/jpeg")
+    except Exception:  # noqa: BLE001
+        return "image/jpeg"
 
 
 def _mime_from_url(url: str) -> str:
