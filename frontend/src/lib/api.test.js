@@ -47,6 +47,16 @@ describe("api configuration", () => {
         expect(mod.API).toBe("http://localhost:8000/api");
     });
 
+    test("uses deployed backend fallback on the production site hostname", async () => {
+        Object.defineProperty(window, "location", {
+            value: { ...originalLocation, hostname: "storieswewrote.com", origin: "https://storieswewrote.com" },
+            configurable: true,
+        });
+        const mod = await loadApiModule();
+        expect(mod.resolveBackendUrl()).toBe("https://storieswewrote-backend.onrender.com");
+        expect(mod.API).toBe("https://storieswewrote-backend.onrender.com/api");
+    });
+
     test("adds bearer token auth header when present", async () => {
         const mod = await loadApiModule();
         const cfg = { headers: {} };
@@ -76,5 +86,13 @@ describe("api configuration", () => {
             response: { status: 503, data: { detail: "Authentication is not configured. Set JWT_SECRET." } },
         });
         expect(message).toBe("Authentication is not configured. Set JWT_SECRET.");
+    });
+
+    test("formats 404 backend route errors with deployment guidance", async () => {
+        const mod = await loadApiModule();
+        const message = mod.formatApiErrorDetail({
+            response: { status: 404, data: {} },
+        });
+        expect(message).toContain("backend route was not found");
     });
 });

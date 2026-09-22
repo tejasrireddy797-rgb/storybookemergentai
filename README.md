@@ -16,10 +16,13 @@ This frontend uses `BrowserRouter`, so direct requests such as `https://storiesw
 
 - Keep `frontend/public/_redirects` in the published build output:
   - `/* /index.html 200`
-- For a Render Static Site, also add this rewrite rule in the dashboard:
-  - **Source:** `/*`
-  - **Destination:** `/index.html`
-  - **Action:** `Rewrite`
+- This repo also includes a Render Blueprint fallback in `/render.yaml`:
+  - `routes:`
+  - `- type: rewrite`
+  - `  source: /*`
+  - `  destination: /index.html`
+- If you are not using the committed Blueprint, add the exact same rewrite rule in the Render dashboard for the frontend static site.
+- Do **not** add any `/api` rewrite on the frontend static site. The frontend must call the separate backend service directly via `REACT_APP_BACKEND_URL`.
 - Keep backend traffic on the separate API service:
   - Frontend: `https://storieswewrote.com`
   - Backend: `https://storieswewrote-backend.onrender.com`
@@ -129,4 +132,5 @@ Render setup notes:
 3. Open browser devtools and confirm API requests target your backend URL (not `localhost` or `undefined`).
 4. Create a ready storybook, start checkout, complete Stripe test payment, return to `/payment/success`.
 5. Confirm paid storybook can download PDF and ZIP from `/download/:id`.
-6. Open `/print/:id`, verify unpaid books are blocked, and paid books print with clean layout using the **Print storybook** action.
+6. Open `/print/:id`, verify unpaid books are blocked, and paid books can submit a shipping address + quantity to create a print order.
+7. After print-order creation, confirm the order confirmation card and status list show the returned order id/status (and tracking when available).

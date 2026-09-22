@@ -116,6 +116,10 @@ def _order_lookup_query(order_id: str, owner_id: str) -> dict:
     }
 
 
+def _storybook_query(storybook_id: str) -> dict:
+    return {"$or": [{"storybookId": storybook_id}, {"storybook_id": storybook_id}]}
+
+
 def _job_or_order_query(job_id: str, order_id: str) -> dict:
     if job_id:
         return {
@@ -330,8 +334,11 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
 
 
 @print_orders_router.get("/print-orders")
-async def list_print_orders(current=Depends(get_current_user)):
-    cursor = db.print_orders.find(_orders_by_owner_query(str(current["_id"]))).sort("createdAt", -1)
+async def list_print_orders(storybook_id: str | None = None, current=Depends(get_current_user)):
+    query = _orders_by_owner_query(str(current["_id"]))
+    if storybook_id:
+        query = {"$and": [query, _storybook_query(storybook_id)]}
+    cursor = db.print_orders.find(query).sort("createdAt", -1)
     items = []
     async for doc in cursor:
         items.append(_serialize(doc))

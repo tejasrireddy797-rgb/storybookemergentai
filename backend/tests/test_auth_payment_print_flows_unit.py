@@ -120,3 +120,42 @@ def test_serialize_print_order_handles_camel_case_docs():
     assert out["id"] == "507f1f77bcf86cd799439012"
     assert out["orderId"] == "print-456"
     assert out["customerId"] == "u-2"
+
+
+def test_list_print_orders_filters_by_storybook(monkeypatch):
+    captured = {}
+
+    class _Cursor:
+        def sort(self, *_args, **_kwargs):
+            return self
+
+        def __aiter__(self):
+            async def _iterate():
+                if False:
+                    yield None
+            return _iterate()
+
+    class _PrintOrders:
+        def find(self, query):
+            captured["query"] = query
+            return _Cursor()
+
+    class _DB:
+        print_orders = _PrintOrders()
+
+    monkeypatch.setattr(print_orders, "db", _DB())
+
+    items = asyncio.run(
+        print_orders.list_print_orders(
+            storybook_id="book-1",
+            current={"_id": "u-1"},
+        )
+    )
+
+    assert items == []
+    assert captured["query"] == {
+        "$and": [
+            {"$or": [{"customerId": "u-1"}, {"customer_id": "u-1"}]},
+            {"$or": [{"storybookId": "book-1"}, {"storybook_id": "book-1"}]},
+        ]
+    }
