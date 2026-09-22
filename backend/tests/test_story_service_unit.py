@@ -50,6 +50,9 @@ def test_openai_image_uses_url_fallback(monkeypatch):
         headers = {"content-type": "image/png"}
         content = base64.b64decode(PNG_1X1_B64)
 
+        def raise_for_status(self):
+            return None
+
     def _fake_get(url, timeout):
         requested["url"] = url
         requested["timeout"] = timeout
@@ -61,7 +64,7 @@ def test_openai_image_uses_url_fallback(monkeypatch):
     result = asyncio.run(story_service._openai_image("page prompt", None))
 
     assert requested["url"] == "https://cdn.example.test/image.png"
-    assert requested["timeout"] == 20
+    assert requested["timeout"] == 60
     assert result.startswith("data:image/")
     assert ";base64," in result
 

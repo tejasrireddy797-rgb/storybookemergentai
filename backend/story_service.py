@@ -2,14 +2,17 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import os
 import requests
 
 from PIL import Image
+import requests
 
 from models import CreateStoryInput
 
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+logger = logging.getLogger(__name__)
 RETRY_EMPHASIS = (
     "IMPORTANT: the previous attempt contained inappropriate elements. Render a plain unmarked forehead, "
     "no religious symbols other than Christian ones, no text, fully modest and gentle."
@@ -152,47 +155,55 @@ async def _openai_story_json(data: CreateStoryInput) -> dict:
 
 async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     client = _openai_client()
+    req = {
+        "model": OPENAI_IMAGE_MODEL,
+        "prompt": full_prompt,
+        "quality": "standard",
+        "size": "1024x1024",
+        "n": 1,
+    }
     async with IMAGE_CONCURRENCY:
         try:
-            res = await client.images.generate(
-                model=OPENAI_IMAGE_MODEL,
-                prompt=full_prompt,
-                quality="standard",
-                size="1024x1024",
-                n=1,
-                response_format="b64_json",
-            )
+            res = await client.images.generate(**req, response_format="b64_json")
         except Exception as exc:  # noqa: BLE001
-            print(f"[image_gen] response_format fallback: {str(exc)[:120]}")
-            res = await client.images.generate(
-                model=OPENAI_IMAGE_MODEL,
-                prompt=full_prompt,
-                quality="standard",
-                size="1024x1024",
-                n=1,
-            )
-    if not getattr(res, "data", None):
-        print("[image_gen] empty image response from provider")
+            logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+            try:
+                res = await client.images.generate(**req)
+            except Exception as retry_exc:  # noqa: BLE001
+                logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                return ""
+    items = getattr(res, "data", None) or []
+    if not items:
+        logger.warning("[image_gen] openai returned no image data for model %s", OPENAI_IMAGE_MODEL)
         return ""
-    item = res.data[0]
-    b64_json = item.get("b64_json") if isinstance(item, dict) else getattr(item, "b64_json", "")
+
+    item = items[0]
+    b64_json = item.get("b64_json") if isinstance(item, dict) else getattr(item, "b64_json", None)
     if b64_json:
-        return _compress("image/jpeg", b64_json)
-    image_url = item.get("url") if isinstance(item, dict) else getattr(item, "url", "")
+        try:
+            base64.b64decode(b64_json, validate=True)
+            return _compress("image/jpeg", b64_json)
+        except Exception:  # noqa: BLE001
+            logger.warning("[image_gen] invalid base64 image payload from openai for model %s", OPENAI_IMAGE_MODEL)
+
+    image_url = item.get("url") if isinstance(item, dict) else getattr(item, "url", None)
     if image_url:
         if not str(image_url).startswith(("https://", "http://")):
-            print("[image_gen] rejected non-http image URL response")
+            logger.warning("[image_gen] rejected non-http image url payload")
             return ""
         try:
-            r = await asyncio.to_thread(requests.get, image_url, timeout=20)
-            content_type = (r.headers.get("content-type", "image/jpeg").split(";")[0] or "image/jpeg").strip()
-            if r.status_code == 200 and r.content and content_type.startswith("image/"):
-                return _compress(content_type, base64.b64encode(r.content).decode())
-            print(f"[image_gen] unusable image URL payload status={r.status_code} type={content_type}")
+            fetched = await asyncio.to_thread(requests.get, image_url, timeout=60)
+            fetched.raise_for_status()
+            mime = (fetched.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
+            if not mime.startswith("image/"):
+                logger.warning("[image_gen] openai image url returned non-image content-type: %s", mime)
+                return ""
+            return _compress(mime, base64.b64encode(fetched.content).decode())
         except Exception as exc:  # noqa: BLE001
-            print(f"[image_gen] URL fetch failed: {str(exc)[:120]}")
-    else:
-        print("[image_gen] no b64_json or url in image response")
+            logger.warning("[image_gen] failed to fetch openai image url: %s", str(exc)[:180])
+            return ""
+
+    logger.warning("[image_gen] openai returned unusable image payload for model %s", OPENAI_IMAGE_MODEL)
     return ""
 
 
@@ -307,7 +318,7 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
     try:
         return await _openai_image(full_prompt, refs)
     except Exception as exc:  # noqa: BLE001
-        print(f"[image_gen] openai failed: {str(exc)[:120]}")
+        logger.warning("[image_gen] openai failed: %s", str(exc)[:120])
     return ""
 
 
