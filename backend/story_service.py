@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import re
 import requests
 
 from PIL import Image
@@ -35,7 +36,8 @@ CHRISTIAN_VISUAL_RULES = (
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "dall-e-3")
-MIN_PAGE_WORDS = 80
+MIN_PAGE_WORDS = 45
+MAX_PAGE_WORDS = 70
 
 
 def _openai_client():
@@ -113,7 +115,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
   "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
-    {{"text": "one complete, coherent story paragraph of about 80-140 words with concrete details and emotional progression", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
+    {{"text": "one complete, coherent story paragraph of about 45-70 words with concrete details and emotional progression that fits on one page without overflow", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
@@ -122,7 +124,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
 Rules:
 - "pages" MUST contain exactly {data.page_count} items.
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
-- Each page text must be substantial: a coherent paragraph around 80-140 words (or equivalent detail), not a short fragment.
+- Each page text must be substantial: a coherent paragraph around 45-70 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
 - The full story arc should progress naturally from page 1 to page {data.page_count}.
 - Keep language wholesome and age-inclusive.
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
@@ -211,6 +213,39 @@ def _count_words(text: str) -> int:
     return len([w for w in text.split() if w.strip(".,!?;:")])
 
 
+def _fit_page_text(text: str) -> str:
+    cleaned = " ".join(text.split()).strip()
+    if not cleaned:
+        return ""
+
+    if _count_words(cleaned) <= MAX_PAGE_WORDS:
+        return cleaned
+
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", cleaned)
+        if sentence.strip()
+    ]
+    fitted: list[str] = []
+    for sentence in sentences:
+        candidate = " ".join(fitted + [sentence]).strip()
+        if _count_words(candidate) > MAX_PAGE_WORDS:
+            break
+        fitted.append(sentence)
+
+    if fitted and _count_words(" ".join(fitted)) >= MIN_PAGE_WORDS:
+        return " ".join(fitted).strip()
+
+    words = cleaned.split()
+    shortened = " ".join(words[:MAX_PAGE_WORDS]).strip()
+    last_stop = max(shortened.rfind("."), shortened.rfind("!"), shortened.rfind("?"))
+    if last_stop != -1:
+        shortened = shortened[: last_stop + 1].strip()
+    elif shortened and shortened[-1] not in ".!?":
+        shortened += "."
+    return shortened
+
+
 def _default_illustration_prompt(data: CreateStoryInput, page_number: int) -> str:
     return (
         f"Page {page_number} scene for {data.recipient_name} during {data.occasion}: "
@@ -221,29 +256,27 @@ def _default_illustration_prompt(data: CreateStoryInput, page_number: int) -> st
 def _expand_page_text(seed_text: str, data: CreateStoryInput, page_number: int, total_pages: int, prior_text: str) -> str:
     values = ", ".join(data.values) if data.values else "love, faith, and gratitude"
     transition = (
-        "Building on the previous moment, "
+        "Building on that moment,"
         if page_number > 1 and prior_text.strip()
-        else "As the story begins, "
+        else "As the story begins,"
     )
     opening = seed_text.strip()
     if opening and not opening.endswith((".", "!", "?")):
         opening += "."
     if not opening:
         opening = (
-            f"{transition}{data.recipient_name} stepped into this {data.occasion.lower()} with a hopeful heart, "
+            f"{transition} {data.recipient_name} stepped into this {data.occasion.lower()} with a hopeful heart, "
             "ready to notice God's kindness in ordinary moments."
         )
     paragraph = (
-        f"{opening} {transition}{data.recipient_name} remembered the shared values of {values}, and chose to respond with patience, "
-        "gentleness, and courage in each interaction. Family and friends offered encouragement, turning small worries into steady confidence "
-        "through prayer, listening, and practical acts of care. The scene moved the journey forward so this page naturally connects to the "
-        f"next one in a {total_pages}-page narrative, while honoring the chosen Christian tradition with grace, humility, and joy."
+        f"{opening} {transition} {data.recipient_name} leaned on {values}, welcoming encouragement through prayer, kind words, and quiet acts of care. "
+        f"The moment deepened the journey and gently carried this {total_pages}-page story toward its next scene with gratitude, peace, and renewed hope."
     ).strip()
     while _count_words(paragraph) < MIN_PAGE_WORDS:
         paragraph += (
-            f" This moment helped {data.recipient_name} grow in compassion and trust, preparing for the next step of the story with renewed peace."
+            f" This moment helped {data.recipient_name} grow in compassion and trust for what came next."
         )
-    return paragraph
+    return _fit_page_text(paragraph)
 
 
 def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
@@ -256,6 +289,12 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
     for idx in range(data.page_count):
         src = raw_pages[idx] if idx < len(raw_pages) and isinstance(raw_pages[idx], dict) else {}
         text = str(src.get("text", "")).strip()
+        if _count_words(text) < MIN_PAGE_WORDS:
+            changed = True
+            text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
+        if _count_words(text) > MAX_PAGE_WORDS:
+            changed = True
+            text = _fit_page_text(text)
         if _count_words(text) < MIN_PAGE_WORDS:
             changed = True
             text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)

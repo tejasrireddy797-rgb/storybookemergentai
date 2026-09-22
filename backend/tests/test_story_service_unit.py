@@ -20,6 +20,11 @@ def _input(page_count=5):
     )
 
 
+def _assert_page_sized(text: str):
+    words = story_service._count_words(text)
+    assert story_service.MIN_PAGE_WORDS <= words <= story_service.MAX_PAGE_WORDS
+
+
 def test_openai_image_uses_b64_json(monkeypatch):
     class _Images:
         async def generate(self, **_kwargs):
@@ -144,17 +149,38 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
 
     assert len(book["pages"]) == 5
     assert [p["page_number"] for p in book["pages"]] == [1, 2, 3, 4, 5]
-    assert all(story_service._count_words(p["text"]) >= story_service.MIN_PAGE_WORDS for p in book["pages"])
+    for page in book["pages"]:
+        _assert_page_sized(page["text"])
     assert all(p["illustration_prompt"] for p in book["pages"])
     assert book["cover_image"].startswith("data:image/jpeg;base64,")
+
+
+def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
+    text = (
+        "Grace welcomed her family into a bright afternoon filled with prayer, music, and grateful laughter. "
+        "She listened carefully to each story, offered warm encouragement, and noticed how every small kindness "
+        "made the room feel calmer and more joyful. Together they thanked God for faithful love, shared a simple meal, "
+        "and stepped into the evening with peaceful hearts ready for the next blessing. Before everyone said goodnight, "
+        "Grace wrote down the day’s mercies, hugged each family member, and promised to carry that comfort into tomorrow."
+    )
+
+    pages = story_service._normalize_story_pages(
+        {"pages": [{"text": text, "illustration_prompt": "Scene"}]},
+        _input(page_count=5),
+    )
+
+    assert len(pages) == 5
+    _assert_page_sized(pages[0]["text"])
+    assert pages[0]["text"].endswith((".", "!", "?"))
+    assert "promised to carry that comfort into tomorrow." not in pages[0]["text"]
 
 
 def test_generate_storybook_regenerates_flagged_image(monkeypatch):
     async def _fake_story_json(_data):
         long_text = (
-            "Grace walked with family through a gentle day of prayer, gratitude, and caring service, "
-            "finding hope in each conversation and offering kindness that brightened every heart they met. "
-            "Together they celebrated small blessings and trusted God for each step."
+            "Grace walked with family through a gentle day of prayer, gratitude, and caring service, finding hope in each conversation "
+            "and offering kindness that brightened every heart they met. Together they celebrated small blessings, remembered God's "
+            "steady care, welcomed each neighbor warmly, and trusted Him for every step still waiting ahead."
         )
         pages = [{"text": long_text, "illustration_prompt": f"Prompt {i}"} for i in range(1, 6)]
         return {
@@ -189,3 +215,5 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
     assert book["review_flags"]
     assert book["review_flags"][0]["resolved"] is True
     assert book["cover_image"].endswith("image7")
+    for page in book["pages"]:
+        _assert_page_sized(page["text"])
