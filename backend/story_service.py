@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import os
+import requests
 
 from PIL import Image
 
@@ -31,6 +32,7 @@ CHRISTIAN_VISUAL_RULES = (
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "dall-e-3")
+MIN_PAGE_WORDS = 80
 
 
 def _openai_client():
@@ -108,7 +110,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
   "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
-    {{"text": "2-4 warm sentences of story for this page", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
+    {{"text": "one complete, coherent story paragraph of about 80-140 words with concrete details and emotional progression", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
@@ -117,6 +119,8 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
 Rules:
 - "pages" MUST contain exactly {data.page_count} items.
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
+- Each page text must be substantial: a coherent paragraph around 80-140 words (or equivalent detail), not a short fragment.
+- The full story arc should progress naturally from page 1 to page {data.page_count}.
 - Keep language wholesome and age-inclusive.
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
 
@@ -149,14 +153,109 @@ async def _openai_story_json(data: CreateStoryInput) -> dict:
 async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     client = _openai_client()
     async with IMAGE_CONCURRENCY:
-        # DALL-E 3 does not support image editing with references
-        # Using generation only for now
-        res = await client.images.generate(model=OPENAI_IMAGE_MODEL, prompt=full_prompt, quality="standard",
-                                           size="1024x1024", n=1)
-    b64_json = res.data[0].b64_json if res.data else ""
+        try:
+            res = await client.images.generate(
+                model=OPENAI_IMAGE_MODEL,
+                prompt=full_prompt,
+                quality="standard",
+                size="1024x1024",
+                n=1,
+                response_format="b64_json",
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[image_gen] response_format fallback: {str(exc)[:120]}")
+            res = await client.images.generate(
+                model=OPENAI_IMAGE_MODEL,
+                prompt=full_prompt,
+                quality="standard",
+                size="1024x1024",
+                n=1,
+            )
+    if not getattr(res, "data", None):
+        print("[image_gen] empty image response from provider")
+        return ""
+    item = res.data[0]
+    b64_json = item.get("b64_json") if isinstance(item, dict) else getattr(item, "b64_json", "")
     if b64_json:
-        return "data:image/jpeg;base64," + b64_json
+        return _compress("image/jpeg", b64_json)
+    image_url = item.get("url") if isinstance(item, dict) else getattr(item, "url", "")
+    if image_url:
+        if not str(image_url).startswith(("https://", "http://")):
+            print("[image_gen] rejected non-http image URL response")
+            return ""
+        try:
+            r = await asyncio.to_thread(requests.get, image_url, timeout=20)
+            content_type = (r.headers.get("content-type", "image/jpeg").split(";")[0] or "image/jpeg").strip()
+            if r.status_code == 200 and r.content and content_type.startswith("image/"):
+                return _compress(content_type, base64.b64encode(r.content).decode())
+            print(f"[image_gen] unusable image URL payload status={r.status_code} type={content_type}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[image_gen] URL fetch failed: {str(exc)[:120]}")
+    else:
+        print("[image_gen] no b64_json or url in image response")
     return ""
+
+
+def _count_words(text: str) -> int:
+    return len([w for w in text.split() if w.strip(".,!?;:")])
+
+
+def _default_illustration_prompt(data: CreateStoryInput, page_number: int) -> str:
+    return (
+        f"Page {page_number} scene for {data.recipient_name} during {data.occasion}: "
+        f"a warm, faith-filled family moment showing kindness, hope, and gratitude."
+    )
+
+
+def _expand_page_text(seed_text: str, data: CreateStoryInput, page_number: int, total_pages: int, prior_text: str) -> str:
+    values = ", ".join(data.values) if data.values else "love, faith, and gratitude"
+    transition = (
+        "Building on the previous moment, "
+        if page_number > 1 and prior_text.strip()
+        else "As the story begins, "
+    )
+    opening = seed_text.strip()
+    if opening and not opening.endswith((".", "!", "?")):
+        opening += "."
+    if not opening:
+        opening = (
+            f"{transition}{data.recipient_name} stepped into this {data.occasion.lower()} with a hopeful heart, "
+            "ready to notice God's kindness in ordinary moments."
+        )
+    paragraph = (
+        f"{opening} {transition}{data.recipient_name} remembered the shared values of {values}, and chose to respond with patience, "
+        "gentleness, and courage in each interaction. Family and friends offered encouragement, turning small worries into steady confidence "
+        "through prayer, listening, and practical acts of care. The scene moved the journey forward so this page naturally connects to the "
+        f"next one in a {total_pages}-page narrative, while honoring the chosen Christian tradition with grace, humility, and joy."
+    ).strip()
+    while _count_words(paragraph) < MIN_PAGE_WORDS:
+        paragraph += (
+            f" This moment helped {data.recipient_name} grow in compassion and trust, preparing for the next step of the story with renewed peace."
+        )
+    return paragraph
+
+
+def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
+    raw_pages = story.get("pages")
+    if not isinstance(raw_pages, list):
+        raw_pages = []
+    normalized: list[dict] = []
+    prior_text = ""
+    changed = len(raw_pages) != data.page_count
+    for idx in range(data.page_count):
+        src = raw_pages[idx] if idx < len(raw_pages) and isinstance(raw_pages[idx], dict) else {}
+        text = str(src.get("text", "")).strip()
+        if _count_words(text) < MIN_PAGE_WORDS:
+            changed = True
+            text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
+        illustration_prompt = str(src.get("illustration_prompt", "")).strip() or _default_illustration_prompt(data, idx + 1)
+        if not str(src.get("illustration_prompt", "")).strip():
+            changed = True
+        normalized.append({"text": text, "illustration_prompt": illustration_prompt})
+        prior_text = text
+    if changed:
+        print(f"[story_gen] normalized pages to requested_count={data.page_count}")
+    return normalized
 
 
 async def review_image(data_url: str) -> dict:
@@ -221,7 +320,7 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
             or "This request can't be fulfilled. Try a wholesome, uplifting theme instead."
         )
 
-    pages = story.get("pages", [])[: data.page_count]
+    pages = _normalize_story_pages(story, data)
     art_style = data.art_style or "Soft Watercolor"
 
     image_tasks = [_generate_image(story.get("cover_illustration_prompt", story.get("title", "")), art_style, refs, data.photo_notes)]
