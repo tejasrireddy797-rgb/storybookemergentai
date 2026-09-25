@@ -366,3 +366,89 @@ def test_database_guard_allows_public_routes_in_degraded_mode():
     response = asyncio.run(server.database_guard(request, call_next))
 
     assert response.status_code == 204
+
+
+def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
+    updates = []
+
+    class _Storybooks:
+        async def update_one(self, query, update):
+            updates.append((query, update))
+
+    class _DB:
+        storybooks = _Storybooks()
+
+    async def _fake_load_refs(_photo_ids, _user_id):
+        return []
+
+    async def _fake_generate_storybook(_body, _refs):
+        return {
+            "title": "A Story for Grace",
+            "subtitle": "",
+            "dedication": "",
+            "cover_image": "",
+            "cover_prompt": "cover",
+            "pages": [{"page_number": 1, "text": "test", "illustration_prompt": "prompt", "image_base64": ""}],
+            "custom_prayer": "",
+            "closing_blessing": "",
+            "review_flags": [],
+            "needs_review": False,
+        }
+
+    monkeypatch.setattr(server, "db", _DB())
+    monkeypatch.setattr(server, "_load_refs", _fake_load_refs)
+    monkeypatch.setattr(server, "generate_storybook", _fake_generate_storybook)
+    body = server.CreateStoryInput(
+        recipient_name="Grace",
+        occasion="Birthday Blessing",
+        tradition="Catholic",
+        values=["kindness"],
+        tone="Warm",
+        page_count=5,
+        art_style="Soft Watercolor",
+    )
+
+    asyncio.run(server._run_generation(server.ObjectId("507f1f77bcf86cd799439011"), body, "u-1"))
+
+    status = updates[0][1]["$set"]["status"]
+    error = updates[0][1]["$set"]["error"]
+    review_flags = updates[0][1]["$set"]["review_flags"]
+    cover_image = updates[0][1]["$set"]["cover_image"]
+    page_image = updates[0][1]["$set"]["pages"][0]["image_base64"]
+    assert status == "failed"
+    assert "cover" in error and "page 1" in error
+    assert any(flag["page"] == 0 for flag in review_flags)
+    assert any(flag["page"] == 1 for flag in review_flags)
+    assert cover_image == server.FALLBACK_IMAGE_DATA_URL
+    assert page_image == server.FALLBACK_IMAGE_DATA_URL
+
+
+def test_coerce_ready_without_images_marks_book_failed(monkeypatch):
+    updates = []
+
+    class _Storybooks:
+        async def update_one(self, query, update):
+            updates.append((query, update))
+
+    class _DB:
+        storybooks = _Storybooks()
+
+    monkeypatch.setattr(server, "db", _DB())
+    doc = {
+        "_id": server.ObjectId("507f1f77bcf86cd799439011"),
+        "status": "ready",
+        "cover_image": "data:image/jpeg;base64,cover",
+        "pages": [{"image_base64": ""}],
+        "review_flags": [],
+        "needs_review": False,
+        "error": "",
+    }
+
+    out = asyncio.run(server._coerce_ready_without_images(doc))
+
+    assert out["status"] == "failed"
+    assert "page 1" in out["error"]
+    assert out["needs_review"] is True
+    assert any(flag["page"] == 1 for flag in out["review_flags"])
+    assert updates and updates[0][0]["_id"] == doc["_id"]
+    assert out["pages"][0]["image_base64"] == server.FALLBACK_IMAGE_DATA_URL

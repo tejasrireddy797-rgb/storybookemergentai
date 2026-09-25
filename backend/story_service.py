@@ -396,7 +396,10 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
     review_flags = []
     reviews = await asyncio.gather(*[review_image(img) for img in images])
     for idx, (img, rev) in enumerate(zip(images, reviews)):
-        if not img or rev.get("ok", True):
+        if not img:
+            review_flags.append({"page": idx, "issues": ["generation failed"], "regenerated": False, "resolved": False})
+            continue
+        if rev.get("ok", True):
             continue
         retry = await _generate_image(prompts[idx] + " " + RETRY_EMPHASIS, art_style, refs, data.photo_notes)
         retry_rev = await review_image(retry) if retry else {"ok": False, "issues": rev.get("issues", [])}
