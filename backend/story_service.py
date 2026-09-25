@@ -262,7 +262,8 @@ def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_numbe
     return (
         f"Page {page_number} illustration for {data.recipient_name} during {data.occasion}. "
         f"Show only this final page scene: {cleaned} "
-        "No text, letters, or words in the image. Christian or neutral imagery only."
+        "No text, letters, or words in the image. Christian or neutral imagery only. "
+        "No bindi, tilak, kumkum, sindoor, forehead marks, or symbols from other religions."
     )
 
 
