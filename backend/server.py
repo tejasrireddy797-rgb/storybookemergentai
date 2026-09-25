@@ -261,10 +261,76 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
     return refs
 
 
+def _missing_image_slots(book: dict) -> list[int]:
+    missing: list[int] = []
+    if not (book.get("cover_image") or "").strip():
+        missing.append(0)
+    pages = book.get("pages") or []
+    for idx, page in enumerate(pages, start=1):
+        if not (page.get("image_base64") or "").strip():
+            missing.append(idx)
+    return missing
+
+
+def _image_failure_error(missing_slots: list[int]) -> str:
+    if not missing_slots:
+        return ""
+    labels = ["cover" if idx == 0 else f"page {idx}" for idx in missing_slots]
+    if len(labels) == 1:
+        targets = labels[0]
+    elif len(labels) == 2:
+        targets = f"{labels[0]} and {labels[1]}"
+    else:
+        targets = f"{', '.join(labels[:-1])}, and {labels[-1]}"
+    return f"Illustration generation failed for {targets}. Please retry creating this storybook."
+
+
+def _merge_missing_image_flags(existing_flags: list[dict], missing_slots: list[int]) -> list[dict]:
+    flags = list(existing_flags or [])
+    flagged_pages = {int(f.get("page", -1)) for f in flags if isinstance(f.get("page"), int)}
+    for idx in missing_slots:
+        if idx in flagged_pages:
+            continue
+        flags.append({"page": idx, "issues": ["generation failed"], "regenerated": False, "resolved": False})
+    return flags
+
+
+async def _coerce_ready_without_images(doc: dict) -> dict:
+    if doc.get("status") != "ready":
+        return doc
+    missing_slots = _missing_image_slots(doc)
+    if not missing_slots:
+        return doc
+    review_flags = _merge_missing_image_flags(doc.get("review_flags", []), missing_slots)
+    error = _image_failure_error(missing_slots)
+    await db.storybooks.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"status": "failed", "error": error, "review_flags": review_flags, "needs_review": True}},
+    )
+    doc.update({"status": "failed", "error": error, "review_flags": review_flags, "needs_review": True})
+    return doc
+
+
 async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: str):
     try:
         refs = await _load_refs(body.photo_ids, user_id) if body.photo_ids else []
         generated = await generate_storybook(body, refs)
+        missing_slots = _missing_image_slots(generated)
+        if missing_slots:
+            review_flags = _merge_missing_image_flags(generated.get("review_flags", []), missing_slots)
+            await db.storybooks.update_one(
+                {"_id": book_id},
+                {
+                    "$set": {
+                        **generated,
+                        "review_flags": review_flags,
+                        "needs_review": True,
+                        "status": "failed",
+                        "error": _image_failure_error(missing_slots),
+                    }
+                },
+            )
+            return
         await db.storybooks.update_one({"_id": book_id}, {"$set": {**generated, "status": "ready", "error": ""}})
     except RefusalError as exc:
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "refused", "error": exc.message}})
@@ -344,6 +410,7 @@ async def _owned_book(book_id: str, current) -> dict:
 @api_router.get("/storybooks/{book_id}")
 async def get_storybook(book_id: str, current=Depends(get_current_user)):
     doc = await _owned_book(book_id, current)
+    doc = await _coerce_ready_without_images(doc)
     book = Storybook.from_mongo(doc)
     return book.model_dump(by_alias=False)
 

@@ -224,3 +224,42 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
     assert book["cover_image"].endswith("image7")
     for page in book["pages"]:
         _assert_page_sized(page["text"])
+
+
+def test_generate_storybook_flags_missing_generated_images(monkeypatch):
+    async def _fake_story_json(_data):
+        long_text = (
+            "Grace walked with family through a gentle day of prayer, gratitude, and caring service, finding hope in each conversation "
+            "and offering kindness that brightened every heart they met. Together they celebrated small blessings, remembered God's "
+            "steady care, welcomed each neighbor warmly, and trusted Him for every step still waiting ahead."
+        )
+        return {
+            "allowed": True,
+            "title": "A Story for Grace",
+            "subtitle": "A gentle subtitle",
+            "dedication": "For Grace",
+            "cover_illustration_prompt": "Cover prompt",
+            "pages": [{"text": long_text, "illustration_prompt": f"Prompt {i}"} for i in range(1, 6)],
+            "custom_prayer": "",
+            "closing_blessing": "Blessings",
+        }
+
+    generated = {"count": 0}
+
+    async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
+        generated["count"] += 1
+        if generated["count"] == 3:
+            return ""
+        return f"data:image/jpeg;base64,image{generated['count']}"
+
+    async def _fake_review(_data_url):
+        return {"ok": True, "issues": []}
+
+    monkeypatch.setattr(story_service, "_generate_story_json", _fake_story_json)
+    monkeypatch.setattr(story_service, "_generate_image", _fake_image)
+    monkeypatch.setattr(story_service, "review_image", _fake_review)
+
+    book = asyncio.run(story_service.generate_storybook(_input(page_count=5)))
+
+    assert book["needs_review"] is True
+    assert any(flag["page"] == 2 and flag["resolved"] is False for flag in book["review_flags"])
