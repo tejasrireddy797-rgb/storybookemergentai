@@ -44,6 +44,7 @@ MAX_CONCURRENT_GENERATIONS = 2
 MAX_STORYBOOKS_PER_DAY = 6
 MAX_CONTACT_PER_HOUR = 5
 DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
+FALLBACK_IMAGE_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zk8kAAAAASUVORK5CYII="
 
 
 def _client_ip(request) -> str:
@@ -287,12 +288,28 @@ def _image_failure_error(missing_slots: list[int]) -> str:
 
 def _merge_missing_image_flags(existing_flags: list[dict], missing_slots: list[int]) -> list[dict]:
     flags = list(existing_flags or [])
-    flagged_pages = {int(f.get("page", -1)) for f in flags if isinstance(f.get("page"), int)}
     for idx in missing_slots:
-        if idx in flagged_pages:
+        page_flags = [f for f in flags if isinstance(f.get("page"), int) and f.get("page") == idx]
+        if any(not f.get("resolved", True) for f in page_flags):
             continue
         flags.append({"page": idx, "issues": ["generation failed"], "regenerated": False, "resolved": False})
     return flags
+
+
+def _apply_fallback_images(book: dict, missing_slots: list[int]) -> dict:
+    if not missing_slots:
+        return book
+    patched = {**book}
+    pages = [dict(page) for page in (patched.get("pages") or [])]
+    patched["pages"] = pages
+    for idx in missing_slots:
+        if idx == 0:
+            patched["cover_image"] = FALLBACK_IMAGE_DATA_URL
+            continue
+        page_idx = idx - 1
+        if 0 <= page_idx < len(pages):
+            pages[page_idx]["image_base64"] = FALLBACK_IMAGE_DATA_URL
+    return patched
 
 
 async def _coerce_ready_without_images(doc: dict) -> dict:
@@ -301,13 +318,30 @@ async def _coerce_ready_without_images(doc: dict) -> dict:
     missing_slots = _missing_image_slots(doc)
     if not missing_slots:
         return doc
+    patched = _apply_fallback_images(doc, missing_slots)
     review_flags = _merge_missing_image_flags(doc.get("review_flags", []), missing_slots)
     error = _image_failure_error(missing_slots)
     await db.storybooks.update_one(
         {"_id": doc["_id"]},
-        {"$set": {"status": "failed", "error": error, "review_flags": review_flags, "needs_review": True}},
+        {
+            "$set": {
+                "cover_image": patched.get("cover_image", ""),
+                "pages": patched.get("pages", []),
+                "status": "failed",
+                "error": error,
+                "review_flags": review_flags,
+                "needs_review": True,
+            }
+        },
     )
-    doc.update({"status": "failed", "error": error, "review_flags": review_flags, "needs_review": True})
+    doc.update({
+        "cover_image": patched.get("cover_image", ""),
+        "pages": patched.get("pages", []),
+        "status": "failed",
+        "error": error,
+        "review_flags": review_flags,
+        "needs_review": True,
+    })
     return doc
 
 
@@ -317,12 +351,13 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
         generated = await generate_storybook(body, refs)
         missing_slots = _missing_image_slots(generated)
         if missing_slots:
+            patched = _apply_fallback_images(generated, missing_slots)
             review_flags = _merge_missing_image_flags(generated.get("review_flags", []), missing_slots)
             await db.storybooks.update_one(
                 {"_id": book_id},
                 {
                     "$set": {
-                        **generated,
+                        **patched,
                         "review_flags": review_flags,
                         "needs_review": True,
                         "status": "failed",

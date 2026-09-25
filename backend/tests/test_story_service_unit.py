@@ -248,7 +248,7 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
 
     async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
         generated["count"] += 1
-        if generated["count"] == 3:
+        if generated["count"] in {1, 3}:
             return ""
         return f"data:image/jpeg;base64,image{generated['count']}"
 
@@ -262,4 +262,5 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
     book = asyncio.run(story_service.generate_storybook(_input(page_count=5)))
 
     assert book["needs_review"] is True
+    assert any(flag["page"] == 0 and flag["resolved"] is False for flag in book["review_flags"])
     assert any(flag["page"] == 2 and flag["resolved"] is False for flag in book["review_flags"])

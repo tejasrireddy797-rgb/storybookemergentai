@@ -413,10 +413,14 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     status = updates[0][1]["$set"]["status"]
     error = updates[0][1]["$set"]["error"]
     review_flags = updates[0][1]["$set"]["review_flags"]
+    cover_image = updates[0][1]["$set"]["cover_image"]
+    page_image = updates[0][1]["$set"]["pages"][0]["image_base64"]
     assert status == "failed"
     assert "cover" in error and "page 1" in error
     assert any(flag["page"] == 0 for flag in review_flags)
     assert any(flag["page"] == 1 for flag in review_flags)
+    assert cover_image == server.FALLBACK_IMAGE_DATA_URL
+    assert page_image == server.FALLBACK_IMAGE_DATA_URL
 
 
 def test_coerce_ready_without_images_marks_book_failed(monkeypatch):
@@ -447,3 +451,4 @@ def test_coerce_ready_without_images_marks_book_failed(monkeypatch):
     assert out["needs_review"] is True
     assert any(flag["page"] == 1 for flag in out["review_flags"])
     assert updates and updates[0][0]["_id"] == doc["_id"]
+    assert out["pages"][0]["image_base64"] == server.FALLBACK_IMAGE_DATA_URL
