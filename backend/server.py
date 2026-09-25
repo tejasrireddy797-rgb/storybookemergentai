@@ -287,10 +287,10 @@ def _image_failure_error(missing_slots: list[int]) -> str:
 
 
 def _has_unresolved_review_flags(book: dict) -> bool:
-    if book.get("needs_review"):
-        return True
-    flags = book.get("review_flags") or []
-    return any(isinstance(flag, dict) and not flag.get("resolved", True) for flag in flags)
+    flags = [flag for flag in (book.get("review_flags") or []) if isinstance(flag, dict)]
+    if flags:
+        return any(not flag.get("resolved", True) for flag in flags)
+    return bool(book.get("needs_review"))
 
 
 def _merge_missing_image_flags(existing_flags: list[dict], missing_slots: list[int]) -> list[dict]:
