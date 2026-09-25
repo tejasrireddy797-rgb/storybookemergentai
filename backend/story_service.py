@@ -311,11 +311,7 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
         if _count_words(text) < MIN_PAGE_WORDS:
             changed = True
             text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
-        original_prompt = str(src.get("illustration_prompt", "")).strip()
         illustration_prompt = _page_illustration_prompt(text, data, idx + 1)
-        prompt_regenerated = illustration_prompt != original_prompt
-        if prompt_regenerated:
-            changed = True
         normalized.append({"text": text, "illustration_prompt": illustration_prompt})
         prior_text = text
     if changed:
