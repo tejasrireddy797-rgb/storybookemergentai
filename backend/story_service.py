@@ -255,6 +255,7 @@ def _default_illustration_prompt(data: CreateStoryInput, page_number: int) -> st
 
 
 def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_number: int) -> str:
+    """Always derive the page image prompt from the final normalized page text."""
     cleaned = " ".join(page_text.split()).strip()
     if not cleaned:
         return _default_illustration_prompt(data, page_number)
@@ -311,7 +312,8 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
             text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
         original_prompt = str(src.get("illustration_prompt", "")).strip()
         illustration_prompt = _page_illustration_prompt(text, data, idx + 1)
-        if illustration_prompt != original_prompt:
+        prompt_regenerated = illustration_prompt != original_prompt
+        if prompt_regenerated:
             changed = True
         normalized.append({"text": text, "illustration_prompt": illustration_prompt})
         prior_text = text
