@@ -120,6 +120,8 @@ def test_openai_image_rejects_non_http_url(monkeypatch):
 
 
 def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
+    captured_prompts = []
+
     async def _fake_story_json(_data):
         return {
             "allowed": True,
@@ -136,6 +138,7 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
         }
 
     async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
+        captured_prompts.append(_prompt)
         return "data:image/jpeg;base64," + PNG_1X1_B64
 
     async def _fake_review(_data_url):
@@ -151,7 +154,9 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
     assert [p["page_number"] for p in book["pages"]] == [1, 2, 3, 4, 5]
     for page in book["pages"]:
         _assert_page_sized(page["text"])
+        assert page["text"] in page["illustration_prompt"]
     assert all(p["illustration_prompt"] for p in book["pages"])
+    assert captured_prompts[1:] == [p["illustration_prompt"] for p in book["pages"]]
     assert book["cover_image"].startswith("data:image/jpeg;base64,")
 
 
@@ -170,7 +175,9 @@ def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
     )
 
     assert len(pages) == 5
-    _assert_page_sized(pages[0]["text"])
+    for page in pages:
+        _assert_page_sized(page["text"])
+    assert pages[0]["text"] in pages[0]["illustration_prompt"]
     assert pages[0]["text"].endswith((".", "!", "?"))
     assert "promised to carry that comfort into tomorrow." not in pages[0]["text"]
 

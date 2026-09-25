@@ -115,7 +115,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
   "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
-    {{"text": "one complete, coherent story paragraph of about 45-70 words with concrete details and emotional progression that fits on one page without overflow", "illustration_prompt": "vivid visual scene description, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
+    {{"text": "one complete, coherent story paragraph of about 45-70 words with concrete details and emotional progression that fits on one page without overflow or scrolling", "illustration_prompt": "vivid visual scene description based on that final page text, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
@@ -125,6 +125,7 @@ Rules:
 - "pages" MUST contain exactly {data.page_count} items.
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
 - Each page text must be substantial: a coherent paragraph around 45-70 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
+- Each page's illustration prompt must match that page's final paragraph content.
 - The full story arc should progress naturally from page 1 to page {data.page_count}.
 - Keep language wholesome and age-inclusive.
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
@@ -253,6 +254,16 @@ def _default_illustration_prompt(data: CreateStoryInput, page_number: int) -> st
     )
 
 
+def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_number: int) -> str:
+    cleaned = " ".join(page_text.split()).strip()
+    if not cleaned:
+        return _default_illustration_prompt(data, page_number)
+    return (
+        f"Page {page_number} illustration for {data.recipient_name} during {data.occasion}. "
+        f"Show only this final page scene: {cleaned}"
+    )
+
+
 def _expand_page_text(seed_text: str, data: CreateStoryInput, page_number: int, total_pages: int, prior_text: str) -> str:
     values = ", ".join(data.values) if data.values else "love, faith, and gratitude"
     transition = (
@@ -298,8 +309,9 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
         if _count_words(text) < MIN_PAGE_WORDS:
             changed = True
             text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
-        illustration_prompt = str(src.get("illustration_prompt", "")).strip() or _default_illustration_prompt(data, idx + 1)
-        if not str(src.get("illustration_prompt", "")).strip():
+        original_prompt = str(src.get("illustration_prompt", "")).strip()
+        illustration_prompt = _page_illustration_prompt(text, data, idx + 1)
+        if illustration_prompt != original_prompt:
             changed = True
         normalized.append({"text": text, "illustration_prompt": illustration_prompt})
         prior_text = text
