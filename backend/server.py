@@ -286,6 +286,13 @@ def _image_failure_error(missing_slots: list[int]) -> str:
     return f"Illustration generation failed for {targets}. Please retry creating this storybook."
 
 
+def _has_unresolved_review_flags(book: dict) -> bool:
+    flags = [flag for flag in (book.get("review_flags") or []) if isinstance(flag, dict)]
+    if flags:
+        return any(not flag.get("resolved", True) for flag in flags)
+    return bool(book.get("needs_review"))
+
+
 def _merge_missing_image_flags(existing_flags: list[dict], missing_slots: list[int]) -> list[dict]:
     flags = list(existing_flags or [])
     for idx in missing_slots:
@@ -362,6 +369,18 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
                         "needs_review": True,
                         "status": "failed",
                         "error": _image_failure_error(missing_slots),
+                    }
+                },
+            )
+            return
+        if _has_unresolved_review_flags(generated):
+            await db.storybooks.update_one(
+                {"_id": book_id},
+                {
+                    "$set": {
+                        **generated,
+                        "status": "failed",
+                        "error": "Illustration review is still pending for one or more images. Please retry creating this storybook.",
                     }
                 },
             )

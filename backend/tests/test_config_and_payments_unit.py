@@ -423,6 +423,104 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     assert page_image == server.FALLBACK_IMAGE_DATA_URL
 
 
+def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeypatch):
+    updates = []
+
+    class _Storybooks:
+        async def update_one(self, query, update):
+            updates.append((query, update))
+
+    class _DB:
+        storybooks = _Storybooks()
+
+    async def _fake_load_refs(_photo_ids, _user_id):
+        return []
+
+    async def _fake_generate_storybook(_body, _refs):
+        return {
+            "title": "A Story for Grace",
+            "subtitle": "",
+            "dedication": "",
+            "cover_image": "data:image/jpeg;base64,cover",
+            "cover_prompt": "cover",
+            "pages": [{"page_number": 1, "text": "test", "illustration_prompt": "prompt", "image_base64": "data:image/jpeg;base64,page1"}],
+            "custom_prayer": "",
+            "closing_blessing": "",
+            "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": False}],
+            "needs_review": True,
+        }
+
+    monkeypatch.setattr(server, "db", _DB())
+    monkeypatch.setattr(server, "_load_refs", _fake_load_refs)
+    monkeypatch.setattr(server, "generate_storybook", _fake_generate_storybook)
+    body = server.CreateStoryInput(
+        recipient_name="Grace",
+        occasion="Birthday Blessing",
+        tradition="Catholic",
+        values=["kindness"],
+        tone="Warm",
+        page_count=5,
+        art_style="Soft Watercolor",
+    )
+
+    asyncio.run(server._run_generation(server.ObjectId("507f1f77bcf86cd799439011"), body, "u-1"))
+
+    status = updates[0][1]["$set"]["status"]
+    error = updates[0][1]["$set"]["error"]
+    review_flags = updates[0][1]["$set"]["review_flags"]
+    assert status == "failed"
+    assert "review is still pending" in error
+    assert review_flags[0]["resolved"] is False
+
+
+def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
+    updates = []
+
+    class _Storybooks:
+        async def update_one(self, query, update):
+            updates.append((query, update))
+
+    class _DB:
+        storybooks = _Storybooks()
+
+    async def _fake_load_refs(_photo_ids, _user_id):
+        return []
+
+    async def _fake_generate_storybook(_body, _refs):
+        return {
+            "title": "A Story for Grace",
+            "subtitle": "",
+            "dedication": "",
+            "cover_image": "data:image/jpeg;base64,cover",
+            "cover_prompt": "cover",
+            "pages": [{"page_number": 1, "text": "test", "illustration_prompt": "prompt", "image_base64": "data:image/jpeg;base64,page1"}],
+            "custom_prayer": "",
+            "closing_blessing": "",
+            "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": True}],
+            "needs_review": True,
+        }
+
+    monkeypatch.setattr(server, "db", _DB())
+    monkeypatch.setattr(server, "_load_refs", _fake_load_refs)
+    monkeypatch.setattr(server, "generate_storybook", _fake_generate_storybook)
+    body = server.CreateStoryInput(
+        recipient_name="Grace",
+        occasion="Birthday Blessing",
+        tradition="Catholic",
+        values=["kindness"],
+        tone="Warm",
+        page_count=5,
+        art_style="Soft Watercolor",
+    )
+
+    asyncio.run(server._run_generation(server.ObjectId("507f1f77bcf86cd799439011"), body, "u-1"))
+
+    status = updates[0][1]["$set"]["status"]
+    error = updates[0][1]["$set"]["error"]
+    assert status == "ready"
+    assert error == ""
+
+
 def test_coerce_ready_without_images_marks_book_failed(monkeypatch):
     updates = []
 
