@@ -161,11 +161,36 @@ def test_generate_image_prompt_labels_all_reference_images(monkeypatch):
             "Soft Watercolor",
             refs=refs,
             photo_notes="Image 1 child; Image 2 mother",
+            photo_metadata=[
+                {"person_name": "Akshadha", "role": "child", "description": "curly hair"},
+                {"person_name": "Priya", "role": "mother", "description": ""},
+            ],
         )
     )
 
     assert out.startswith("data:image/jpeg;base64,")
     assert captured["refs"] == refs
     assert "Image 1, Image 2" in captured["prompt"]
+    assert "Image 1: Akshadha — child. curly hair." in captured["prompt"]
+    assert "Image 2: Priya — mother." in captured["prompt"]
     assert "include every uploaded person" in captured["prompt"]
+    assert "Never merge two labeled people into one character" in captured["prompt"]
     assert "face shape, hair, skin tone, age, and distinguishing features" in captured["prompt"]
+
+
+def test_reference_identity_mapping_falls_back_to_photo_notes():
+    mapping = story_service._reference_identity_mapping([], "Image 1: child. Image 2: mother.", 2)
+    assert mapping == "Image 1: child. Image 2: mother."
+
+
+def test_reference_identity_mapping_uses_metadata_order():
+    mapping = story_service._reference_identity_mapping(
+        [
+            {"person_name": "Akshadha", "role": "child", "description": ""},
+            {"person_name": "Priya", "role": "mother", "description": "short hair"},
+        ],
+        "",
+        2,
+    )
+    assert "Image 1: Akshadha — child." in mapping
+    assert "Image 2: Priya — mother. short hair." in mapping

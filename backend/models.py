@@ -46,6 +46,12 @@ class StoryPage(BaseModel):
     image_base64: str = ""
 
 
+class PhotoMetadata(BaseModel):
+    person_name: str = Field(default="", max_length=80)
+    role: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=200)
+
+
 class CreateStoryInput(BaseModel):
     recipient_name: str = Field(min_length=1, max_length=60)
     occasion: str
@@ -61,6 +67,7 @@ class CreateStoryInput(BaseModel):
     custom_prayer_request: str = Field(default="", max_length=1000)
     photo_ids: List[str] = Field(default=[], max_length=5)
     photo_notes: str = Field(default="", max_length=300)
+    photo_metadata: List[PhotoMetadata] = Field(default=[], max_length=5)
     photo_consent: bool = False
 
 
@@ -83,6 +90,7 @@ class Storybook(BaseDocument):
     custom_prayer: str = ""
     photo_ids: List[str] = []
     photo_notes: str = ""
+    photo_metadata: List[PhotoMetadata] = []
     photos_deleted_at: Optional[str] = None
     share_token: Optional[str] = None
     share_message: str = ""

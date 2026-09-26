@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
@@ -13,6 +13,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import PhotoUploader from "@/components/PhotoUploader";
+import { buildLabeledPhotoNotes, orderedPhotoMetadata, prunePhotoMetadataByIds } from "@/lib/photoMetadata";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
@@ -38,8 +39,13 @@ export default function Create() {
     const [values, setValues] = useState(["Love", "Faith in God", "Gratitude"]);
     const [wantPrayer, setWantPrayer] = useState(false);
     const [photos, setPhotos] = useState([]);
+    const [photoMetadataById, setPhotoMetadataById] = useState({});
     const [photoNotes, setPhotoNotes] = useState("");
     const [photoConsent, setPhotoConsent] = useState(false);
+
+    useEffect(() => {
+        setPhotoMetadataById((current) => prunePhotoMetadataByIds(current, photos));
+    }, [photos]);
 
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
     const toggleValue = (v) =>
@@ -59,10 +65,15 @@ export default function Create() {
         }
         setLoading(true);
         try {
+            const metadata = orderedPhotoMetadata(photos, photoMetadataById);
+            const hasStructuredPhotoMetadata = metadata.some((entry) => entry.person_name || entry.role || entry.description);
             const payload = {
                 ...form, values,
                 custom_prayer_request: wantPrayer ? form.custom_prayer_request : "",
-                photo_ids: photos.map((p) => p.id), photo_notes: photoNotes, photo_consent: photoConsent,
+                photo_ids: photos.map((p) => p.id),
+                photo_notes: buildLabeledPhotoNotes(metadata, photoNotes),
+                photo_consent: photoConsent,
+                ...(hasStructuredPhotoMetadata ? { photo_metadata: metadata } : {}),
             };
             const { data } = await api.post("/storybooks", payload);
             navigate(`/preview/${data.id}`);
@@ -215,8 +226,18 @@ export default function Create() {
                         </div>
                     </div>
 
-                    <PhotoUploader photos={photos} onChange={setPhotos} notes={photoNotes} onNotes={setPhotoNotes}
-                        consent={photoConsent} onConsent={setPhotoConsent} />
+                    <PhotoUploader
+                        photos={photos}
+                        onChange={setPhotos}
+                        photoMetadata={photoMetadataById}
+                        onPhotoMetadataChange={(photoId, next) => {
+                            setPhotoMetadataById((current) => ({ ...current, [photoId]: next }));
+                        }}
+                        notes={photoNotes}
+                        onNotes={setPhotoNotes}
+                        consent={photoConsent}
+                        onConsent={setPhotoConsent}
+                    />
 
                     {/* Custom prayer add-on */}
                     <div className={`rounded-2xl border p-6 sm:p-8 transition-colors ${wantPrayer ? "bg-white border-brand-gold/60 soft-shadow" : "bg-white border-black/5 soft-shadow"}`}>
