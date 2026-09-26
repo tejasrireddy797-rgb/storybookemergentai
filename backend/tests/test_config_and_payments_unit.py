@@ -562,7 +562,7 @@ def test_normalize_photo_metadata_trims_and_limits_to_uploaded_photo_order():
 
     out = server._normalize_photo_metadata(photo_ids, metadata)
 
-    assert out == [
+    assert [item.model_dump() for item in out] == [
         {"person_name": "Akshadha", "role": "child", "description": "curly hair"},
         {"person_name": "Priya", "role": "mother", "description": ""},
     ]

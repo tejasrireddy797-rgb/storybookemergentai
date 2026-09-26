@@ -262,17 +262,17 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
     return refs
 
 
-def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMetadata]) -> list[dict]:
+def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMetadata]) -> list[PhotoMetadata]:
     if not photo_metadata:
         return []
     ordered = []
     for meta in photo_metadata[: min(len(photo_ids), MAX_PHOTOS)]:
         ordered.append(
-            {
-                "person_name": (meta.person_name or "").strip(),
-                "role": (meta.role or "").strip(),
-                "description": (meta.description or "").strip(),
-            }
+            PhotoMetadata(
+                person_name=(meta.person_name or "").strip(),
+                role=(meta.role or "").strip(),
+                description=(meta.description or "").strip(),
+            )
         )
     return ordered
 
