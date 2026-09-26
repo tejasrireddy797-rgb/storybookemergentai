@@ -24,17 +24,20 @@ def test_calculate_costs_supported_page_counts():
     assert costs["retail_total"] == 69.98
 
 
-def test_public_pricing_includes_print_prices_and_print_order_feature():
-    tiers = public_pricing()["tiers"]
-    ten_page = next(tier for tier in tiers if tier["pages"] == 10)
-    assert ten_page["price"] == 14.99
-    assert ten_page["print_price"] == 34.99
-    assert "Order physical keepsake copies after unlock" in ten_page["features"]
-
-
 def test_calculate_costs_rejects_invalid_page_count():
     with pytest.raises(ValueError):
         calculate_costs(7, 1)
+
+
+def test_public_pricing_surfaces_print_and_download_prices():
+    payload = public_pricing()
+    tiers = {tier["id"]: tier for tier in payload["tiers"]}
+
+    assert payload["print_shipping_price"] == 7.6
+    assert tiers["blessing_5"]["price"] == 24.99
+    assert tiers["blessing_5"]["download_price"] == 7.99
+    assert tiers["storybook_10"]["price"] == 34.99
+    assert "Printed copy ordering after unlock" in tiers["storybook_10"]["features"]
 
 
 def test_validate_shipping_address_requires_us_state():

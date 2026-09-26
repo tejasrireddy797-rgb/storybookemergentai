@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Unlock your storybook"
-            intro="Pay once to unlock a print-ready PDF, every illustration, and physical-copy ordering from your account. You'll be redirected to Stripe's secure checkout."
+            intro="Pay once to unlock the printable PDF, every illustration, and printed-copy ordering from your account. You'll be redirected to Stripe's secure checkout."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
@@ -89,6 +89,7 @@ export default function Checkout() {
                         </div>
                     </dl>
                     <p className="text-xs text-white/60 mt-2">Taxes, if applicable, are calculated at checkout.</p>
+                    <p className="text-xs text-white/70 mt-2">Want a physical copy? After payment, printed keepsake books for this size start at {money(tier.printPrice)} each plus shipping.</p>
                     <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
                         Pay {money(total)} with Stripe

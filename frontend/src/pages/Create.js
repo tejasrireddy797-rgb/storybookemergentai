@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, tierForPages, money } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, PRINT_SHIPPING_PRICE, tierForPages, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -170,7 +170,7 @@ export default function Create() {
                     {/* Book size */}
                     <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8">
                         <Label className="text-base">Book size</Label>
-                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — when you unlock your storybook, you can download print-ready files and order printed copies.</p>
+                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — unlock the digital files first, then order printed copies whenever you're ready.</p>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="tier-group">
                             {PAGE_TIERS.map((t) => {
                                 const active = form.page_count === t.pages;
@@ -183,7 +183,8 @@ export default function Create() {
                                         {t.popular && <span className="absolute -top-2 right-3 text-[10px] font-semibold tracking-wider uppercase bg-brand-gold text-brand-ink px-2 py-0.5 rounded-full">Popular</span>}
                                         <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{t.pages} pages</p>
                                         <p className="font-serif text-xl font-medium mt-1 leading-tight">{t.name}</p>
-                                        <p className="text-sm text-brand-ink2 mt-1">Unlock {money(t.price)}</p>
+                                        <p className="text-sm text-brand-ink2 mt-1">Digital unlock {money(t.price)}</p>
+                                        <p className="text-sm text-brand-ink2">Printed copy {money(t.printPrice)}</p>
                                     </button>
                                 );
                             })}
@@ -239,9 +240,12 @@ export default function Create() {
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
-                        <span>Download price after preview</span>
+                        <span>Digital unlock after preview</span>
                         <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
                     </div>
+                    <p className="px-2 -mt-4 text-sm text-brand-ink2">
+                        Printed copies start at {money(tierForPages(form.page_count).printPrice)} per book, plus shipping from {money(PRINT_SHIPPING_PRICE)}, after checkout.
+                    </p>
 
                     <Button type="submit" disabled={loading}
                         className="w-full h-14 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base gap-2"

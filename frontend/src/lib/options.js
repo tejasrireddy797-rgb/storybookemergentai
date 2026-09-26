@@ -97,8 +97,10 @@ export const PAGE_TIERS = [
 ];
 
 export const CUSTOM_PRAYER_PRICE = 2.99;
+export const PRINT_SHIPPING_PRICE = 7.60;
 
 export const tierForPages = (n) => PAGE_TIERS.find((t) => t.pages === n) || PAGE_TIERS[0];
+export const printPriceForPages = (n) => tierForPages(n).printPrice || tierForPages(n).price;
 
 export const bookPrice = (book) =>
     tierForPages(book?.page_count || (book?.pages || []).length).price + (book?.custom_prayer ? CUSTOM_PRAYER_PRICE : 0);
