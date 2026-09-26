@@ -9,6 +9,7 @@ from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
 from printful_service import PrintfulService
+from pricing import public_pricing
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
@@ -26,6 +27,17 @@ def test_calculate_costs_supported_page_counts():
 def test_calculate_costs_rejects_invalid_page_count():
     with pytest.raises(ValueError):
         calculate_costs(7, 1)
+
+
+def test_public_pricing_surfaces_print_and_download_prices():
+    payload = public_pricing()
+    tiers = {tier["id"]: tier for tier in payload["tiers"]}
+
+    assert payload["print_shipping_price"] == 7.6
+    assert tiers["blessing_5"]["price"] == 24.99
+    assert tiers["blessing_5"]["download_price"] == 7.99
+    assert tiers["storybook_10"]["price"] == 34.99
+    assert "Printed copy ordering after unlock" in tiers["storybook_10"]["features"]
 
 
 def test_validate_shipping_address_requires_us_state():

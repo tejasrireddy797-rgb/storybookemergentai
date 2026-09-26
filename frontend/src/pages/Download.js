@@ -124,6 +124,18 @@ export default function Download() {
                             </Button>
                         </div>
                     ))}
+                    <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6">
+                        <div className="flex gap-4">
+                            <Printer className="w-8 h-8 text-brand-sand shrink-0" strokeWidth={1.4} />
+                            <div>
+                                <h2 className="font-serif text-2xl font-medium">Printed copies available</h2>
+                                <p className="text-sm text-brand-ink2 mt-1">Order a shipped keepsake book for this storybook or use the browser print preview for a home copy.</p>
+                                <Link to={`/print/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-sage hover:text-brand-sageDark mt-4" data-testid="download-print">
+                                    <Printer className="w-4 h-4" /> Order printed copies
+                                </Link>
+                            </div>
+                        </div>
+                    </div>
                     <div className="bg-brand-sageDark text-white rounded-2xl p-6 soft-shadow" data-testid="share-card">
                         <div className="flex gap-4">
                             <Gift className="w-8 h-8 text-brand-gold shrink-0" strokeWidth={1.4} />
@@ -160,9 +172,6 @@ export default function Download() {
                     </div>
                     <Link to={`/preview/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2" data-testid="download-read-online">
                         <BookOpen className="w-4 h-4" /> Read online
-                    </Link>
-                    <Link to={`/print/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2 ml-5" data-testid="download-print">
-                        <Printer className="w-4 h-4" /> Order printed copy
                     </Link>
                 </div>
             </div>

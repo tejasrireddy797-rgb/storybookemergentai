@@ -90,15 +90,17 @@ export const HERO_OCCASIONS = [
 ];
 
 export const PAGE_TIERS = [
-    { pages: 5, name: "Little Blessing", price: 7.99 },
-    { pages: 10, name: "Heartfelt Story", price: 14.99, popular: true },
-    { pages: 15, name: "Beautiful Keepsake", price: 24.99 },
-    { pages: 20, name: "Treasured Story", price: 34.99 },
+    { pages: 5, name: "Little Blessing", price: 7.99, printPrice: 24.99 },
+    { pages: 10, name: "Heartfelt Story", price: 14.99, printPrice: 34.99, popular: true },
+    { pages: 15, name: "Beautiful Keepsake", price: 24.99, printPrice: 44.99 },
+    { pages: 20, name: "Treasured Story", price: 34.99, printPrice: 54.99 },
 ];
 
 export const CUSTOM_PRAYER_PRICE = 2.99;
+export const PRINT_SHIPPING_PRICE = 7.60;
 
 export const tierForPages = (n) => PAGE_TIERS.find((t) => t.pages === n) || PAGE_TIERS[0];
+export const printPriceForPages = (n) => tierForPages(n).printPrice || tierForPages(n).price;
 
 export const bookPrice = (book) =>
     tierForPages(book?.page_count || (book?.pages || []).length).price + (book?.custom_prayer ? CUSTOM_PRAYER_PRICE : 0);
