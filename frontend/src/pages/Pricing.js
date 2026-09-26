@@ -14,8 +14,8 @@ export default function Pricing() {
     }, []);
 
     return (
-        <PageShell wide eyebrow="Simple, honest pricing" title="Preview free. Pay only to download."
-            intro="Every storybook can be read in full on screen before you buy. When you love it, unlock a print-ready PDF and all illustration files."
+        <PageShell wide eyebrow="Simple, honest pricing" title="Preview free. Choose the printed keepsake you want."
+            intro="Every storybook can be read in full on screen before you buy. When you unlock it, you receive print-ready files and can order physical copies from your account."
             testId="pricing-page">
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-5" data-testid="pricing-tiers">
                 {(pricing?.tiers || []).map((t, i) => (
@@ -32,7 +32,11 @@ export default function Pricing() {
                         <p className={`text-xs tracking-[0.25em] uppercase font-medium ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>{t.pages} pages</p>
                         <h2 className="font-serif text-3xl font-medium mt-2">{t.name}</h2>
                         <p className={`text-sm mt-1 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>{t.tagline}</p>
-                        <p className="font-serif text-5xl font-medium mt-6" data-testid={`price-${t.id}`}>{money(t.price)}</p>
+                        <p className={`text-xs uppercase tracking-[0.2em] mt-6 ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>Printed copy from</p>
+                        <p className="font-serif text-5xl font-medium mt-2" data-testid={`price-${t.id}`}>{money(t.print_price ?? t.price)}</p>
+                        <p className={`text-sm mt-2 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>
+                            Storybook unlock + print-ready files {money(t.price)}
+                        </p>
                         <ul className="mt-6 space-y-2.5 flex-1">
                             {t.features.map((f) => (
                                 <li key={f} className={`flex items-start gap-2 text-sm ${t.popular ? "text-white/85" : "text-brand-ink2"}`}>
@@ -43,7 +47,7 @@ export default function Pricing() {
                         <Link to={`/create?pages=${t.pages}`} className="mt-8">
                             <Button className={`w-full h-11 rounded-full ${t.popular ? "bg-brand-gold text-brand-ink hover:bg-brand-gold/90" : "bg-brand-sand hover:bg-brand-sandDark text-white"}`}
                                 data-testid={`choose-${t.id}`}>
-                                Start this book
+                                Create & preview free
                             </Button>
                         </Link>
                     </motion.div>
@@ -75,8 +79,8 @@ export default function Pricing() {
             <section className="mt-16 rounded-3xl bg-brand-bgAlt border border-black/5 p-8 md:p-12 grid md:grid-cols-3 gap-8">
                 {[
                     ["Free full preview", "Read every page and see every illustration before you decide."],
-                    ["Instant download", "Get a print-ready PDF plus a ZIP of every image the moment payment clears."],
-                    ["Fair refunds", "Corrupt files or duplicate charges are always made right. See our Refund Policy."],
+                    ["Print-ready download", "Get a print-ready PDF plus a ZIP of every image the moment payment clears."],
+                    ["Physical copy ordering", "After unlock, order printed keepsake copies from your download page or use the included files with your home printer."],
                 ].map(([h, d]) => (
                     <div key={h}>
                         <h3 className="font-serif text-2xl font-medium">{h}</h3>

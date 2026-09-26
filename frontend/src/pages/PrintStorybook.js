@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { money, tierForPages } from "@/lib/options";
 import { blankPrintOrderForm, buildPrintOrderPayload, matchesStorybookPrintOrder } from "@/pages/printOrder";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,10 @@ export default function PrintStorybook() {
     const storybookOrders = useMemo(
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
+    );
+    const printTier = useMemo(
+        () => (book ? tierForPages(book.page_count) : null),
+        [book],
     );
 
     useEffect(() => {
@@ -176,8 +181,13 @@ export default function PrintStorybook() {
                         <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">Printed copies</p>
                         <h1 className="font-serif text-4xl mt-2">Order your keepsake</h1>
                         <p className="text-brand-ink2 mt-2">
-                            Submit your shipping address and quantity here. We&apos;ll create a Prodigi print order after payment is confirmed.
+                            Submit your shipping address and quantity here. We&apos;ll create a Printful order for your physical copies after payment is confirmed.
                         </p>
+                        {printTier && (
+                            <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
+                                This {book.page_count}-page storybook starts at {money(printTier.printPrice ?? printTier.price)} per printed copy, plus shipping and any applicable tax.
+                            </p>
+                        )}
 
                         {confirmation && (
                             <div className="mt-5 rounded-2xl border border-brand-sage/20 bg-brand-sage/5 p-4" data-testid="print-order-confirmation">
@@ -265,7 +275,7 @@ export default function PrintStorybook() {
                                         For {book.recipient_name} · {book.page_count} pages · {book.art_style}
                                     </p>
                                     <p className="text-sm text-brand-ink2 mt-4">
-                                        Your payment is confirmed, so you can order physical copies or use the browser print preview.
+                                        Your payment is confirmed, so you can order physical copies through Printful or use the browser print preview.
                                     </p>
                                 </div>
                             </div>
@@ -288,7 +298,7 @@ export default function PrintStorybook() {
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <div>
                                                         <p className="font-medium">{orderId}</p>
-                                                        <p className="text-sm text-brand-ink2">{prodigiJobId ? `Prodigi job ${prodigiJobId}` : "Awaiting provider sync"}</p>
+                                                        <p className="text-sm text-brand-ink2">{prodigiJobId ? `Provider job ${prodigiJobId}` : "Awaiting provider sync"}</p>
                                                     </div>
                                                     <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize ${statusClass(order.status)}`}>
                                                         {String(order.status || "created").toLowerCase()}

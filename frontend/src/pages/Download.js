@@ -86,10 +86,10 @@ export default function Download() {
 
     if (!book.is_paid)
         return (
-            <PageShell eyebrow="Download" title="This storybook is locked" intro="Unlock it to download the PDF and illustrations." testId="download-locked">
+            <PageShell eyebrow="Download" title="This storybook is locked" intro="Unlock it to download the PDF, keep the illustrations, and order printed copies." testId="download-locked">
                 <Lock className="w-10 h-10 text-brand-sandLight" />
                 <div className="mt-8 flex gap-3">
-                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white h-11 px-6" data-testid="download-go-checkout">Unlock & download</Button></Link>
+                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white h-11 px-6" data-testid="download-go-checkout">Unlock & print</Button></Link>
                     <Link to={`/preview/${id}`}><Button variant="outline" className="rounded-full h-11 px-6" data-testid="download-go-preview">Back to preview</Button></Link>
                 </div>
             </PageShell>
@@ -102,7 +102,7 @@ export default function Download() {
 
     return (
         <PageShell wide eyebrow="Your keepsake is ready" title={book.title}
-            intro={`For ${book.recipient_name} · ${book.page_count} pages · Downloads never expire and are always available from My Orders.`}
+            intro={`For ${book.recipient_name} · ${book.page_count} pages · Downloads never expire, and you can order printed copies from this page anytime.`}
             testId="download-page">
             <div className="grid md:grid-cols-[260px_1fr] gap-8 items-start">
                 <div className="rounded-2xl overflow-hidden soft-shadow border border-black/5 bg-brand-bgAlt aspect-[3/4]">
@@ -162,7 +162,7 @@ export default function Download() {
                         <BookOpen className="w-4 h-4" /> Read online
                     </Link>
                     <Link to={`/print/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2 ml-5" data-testid="download-print">
-                        <Printer className="w-4 h-4" /> Order printed copy
+                        <Printer className="w-4 h-4" /> Order printed copies
                     </Link>
                 </div>
             </div>

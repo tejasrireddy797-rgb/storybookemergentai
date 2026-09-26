@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { tierForPages, CUSTOM_PRAYER_PRICE, bookPrice, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, Lock, ShieldCheck, FileDown, Images } from "lucide-react";
+import { Loader2, Lock, ShieldCheck, FileDown, Images, Printer } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Checkout() {
@@ -42,8 +42,8 @@ export default function Checkout() {
 
     if (book.is_paid) {
         return (
-            <PageShell eyebrow="Checkout" title="Already unlocked" intro="This storybook has been purchased. Head to your download page." testId="checkout-page">
-                <Link to={`/download/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="checkout-go-download">Go to download</Button></Link>
+            <PageShell eyebrow="Checkout" title="Already unlocked" intro="This storybook has been purchased. Head to your downloads and print options." testId="checkout-page">
+                <Link to={`/download/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="checkout-go-download">Go to downloads & print</Button></Link>
             </PageShell>
         );
     }
@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Unlock your storybook"
-            intro="Pay once and download a print-ready PDF plus every illustration. You'll be redirected to Stripe's secure checkout."
+            intro="Pay once to unlock a print-ready PDF, every illustration, and physical-copy ordering from your account. You'll be redirected to Stripe's secure checkout."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
@@ -73,6 +73,7 @@ export default function Checkout() {
                     <div className="border-t border-black/5 p-6 grid sm:grid-cols-2 gap-4 text-sm text-brand-ink2">
                         <div className="flex gap-3"><FileDown className="w-5 h-5 text-brand-sand shrink-0" /> Print-ready PDF storybook, cover to closing blessing.</div>
                         <div className="flex gap-3"><Images className="w-5 h-5 text-brand-sand shrink-0" /> ZIP of every illustration in high resolution.</div>
+                        <div className="flex gap-3 sm:col-span-2"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> Order printed keepsake copies after checkout from your download page.</div>
                     </div>
                 </div>
 

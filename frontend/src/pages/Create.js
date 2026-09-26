@@ -170,7 +170,7 @@ export default function Create() {
                     {/* Book size */}
                     <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8">
                         <Label className="text-base">Book size</Label>
-                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — you only pay to download.</p>
+                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — when you unlock your storybook, you can download print-ready files and order printed copies.</p>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="tier-group">
                             {PAGE_TIERS.map((t) => {
                                 const active = form.page_count === t.pages;
@@ -183,7 +183,7 @@ export default function Create() {
                                         {t.popular && <span className="absolute -top-2 right-3 text-[10px] font-semibold tracking-wider uppercase bg-brand-gold text-brand-ink px-2 py-0.5 rounded-full">Popular</span>}
                                         <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{t.pages} pages</p>
                                         <p className="font-serif text-xl font-medium mt-1 leading-tight">{t.name}</p>
-                                        <p className="text-sm text-brand-ink2 mt-1">{money(t.price)}</p>
+                                        <p className="text-sm text-brand-ink2 mt-1">Unlock {money(t.price)}</p>
                                     </button>
                                 );
                             })}

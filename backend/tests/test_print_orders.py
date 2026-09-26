@@ -8,6 +8,7 @@ import print_orders
 from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
+from pricing import public_pricing
 from printful_service import PrintfulService
 
 
@@ -21,6 +22,14 @@ def test_calculate_costs_supported_page_counts():
     assert costs["shipping_price"] == 7.6
     assert costs["retail_unit_price"] == 34.99
     assert costs["retail_total"] == 69.98
+
+
+def test_public_pricing_includes_print_prices_and_print_order_feature():
+    tiers = public_pricing()["tiers"]
+    ten_page = next(tier for tier in tiers if tier["pages"] == 10)
+    assert ten_page["price"] == 14.99
+    assert ten_page["print_price"] == 34.99
+    assert "Order physical keepsake copies after unlock" in ten_page["features"]
 
 
 def test_calculate_costs_rejects_invalid_page_count():
