@@ -8,8 +8,8 @@ import print_orders
 from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
-from printful_service import PrintfulService
 from pricing import public_pricing
+from printful_service import PrintfulService
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:

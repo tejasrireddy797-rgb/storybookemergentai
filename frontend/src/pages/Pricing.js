@@ -47,7 +47,7 @@ export default function Pricing() {
                         <Link to={`/create?pages=${t.pages}`} className="mt-8">
                             <Button className={`w-full h-11 rounded-full ${t.popular ? "bg-brand-gold text-brand-ink hover:bg-brand-gold/90" : "bg-brand-sand hover:bg-brand-sandDark text-white"}`}
                                 data-testid={`choose-${t.id}`}>
-                                Start this book
+                                Create & preview free
                             </Button>
                         </Link>
                     </motion.div>

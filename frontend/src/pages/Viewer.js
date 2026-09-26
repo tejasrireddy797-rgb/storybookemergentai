@@ -104,16 +104,16 @@ export default function Viewer() {
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to download the PDF and all illustrations.</p>
+                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to download the PDF, keep every illustration, and order printed copies.</p>
                         <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-unlock">
                             <Download className="w-4 h-4" /> Unlock & download · {money(bookPrice(book))}
                         </Button>
                     </>
                 ) : (
                     <>
-                        <p className="text-sm text-white/80">This storybook is yours. Download it anytime.</p>
+                        <p className="text-sm text-white/80">This storybook is yours. Download it anytime or order printed copies from your library.</p>
                         <Button onClick={() => navigate(`/download/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-download">
-                            <Download className="w-4 h-4" /> Download
+                            <Download className="w-4 h-4" /> Downloads & print
                         </Button>
                     </>
                 )}

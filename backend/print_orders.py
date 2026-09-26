@@ -11,6 +11,7 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
+from pricing import PRINT_RETAIL_PRICE_BY_PAGE_COUNT
 from printful_service import printful_service
 from storage import APP_NAME, put_object, scrub_object
 
@@ -19,12 +20,6 @@ logger = logging.getLogger(__name__)
 print_orders_router = APIRouter(prefix="/api", tags=["print-orders"])
 
 ALLOWED_PAGE_COUNTS = {5, 10, 15, 20}
-RETAIL_PRICE_BY_PAGE_COUNT = {
-    5: 24.99,
-    10: 34.99,
-    15: 44.99,
-    20: 54.99,
-}
 PRINT_PROVIDER_BASE_PRICE = 13.00
 STANDARD_SHIPPING = 7.60
 
@@ -47,7 +42,7 @@ def calculate_costs(page_count: int, quantity: int) -> dict:
         raise ValueError(f"page_count must be one of {sorted(ALLOWED_PAGE_COUNTS)}")
     if quantity < 1:
         raise ValueError("quantity must be at least 1")
-    retail_unit = RETAIL_PRICE_BY_PAGE_COUNT[page_count]
+    retail_unit = PRINT_RETAIL_PRICE_BY_PAGE_COUNT[page_count]
     return {
         "base_price": PRINT_PROVIDER_BASE_PRICE,
         "shipping_price": STANDARD_SHIPPING,

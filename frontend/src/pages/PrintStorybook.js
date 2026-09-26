@@ -182,6 +182,11 @@ export default function PrintStorybook() {
                         <p className="text-brand-ink2 mt-2">
                             Submit your shipping address and quantity here. We&apos;ll create a Printful print order after payment is confirmed.
                         </p>
+                        {book && (
+                            <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
+                                This {book.page_count}-page storybook starts at {money(unitPrice)} per printed copy, plus shipping and any applicable tax.
+                            </p>
+                        )}
 
                         {confirmation && (
                             <div className="mt-5 rounded-2xl border border-brand-sage/20 bg-brand-sage/5 p-4" data-testid="print-order-confirmation">
@@ -280,7 +285,7 @@ export default function PrintStorybook() {
                                         For {book.recipient_name} · {book.page_count} pages · {book.art_style}
                                     </p>
                                     <p className="text-sm text-brand-ink2 mt-4">
-                                        Your payment is confirmed, so you can order physical copies shipped to you or use the browser print preview.
+                                        Your payment is confirmed, so you can order physical copies shipped to you through Printful or use the browser print preview.
                                     </p>
                                 </div>
                             </div>

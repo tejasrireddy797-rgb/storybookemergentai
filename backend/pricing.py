@@ -42,6 +42,13 @@ TIERS = {
     },
 }
 
+PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
+    5: 24.99,
+    10: 34.99,
+    15: 44.99,
+    20: 54.99,
+}
+
 ADDONS = {
     "custom_prayer": {
         "id": "custom_prayer",

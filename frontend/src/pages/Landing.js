@@ -219,7 +219,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, baptism, wedding, anniversary, Christmas, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, a prayer, or a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful, faith-filled illustrated story." },
-                            { icon: Download, t: "Preview, download, or print", d: "Preview your creation, then unlock the printable files and order a printed copy if you want one shipped." },
+                            { icon: Download, t: "Preview, unlock & print", d: "Preview your creation, then unlock the printable files and order printed copies whenever you want one shipped." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -239,6 +239,9 @@ export default function Landing() {
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(PAGE_TIERS[0].printPrice)}.</h2>
+                        <p className="mt-4 text-brand-ink2 leading-relaxed">
+                            Choose your page count, unlock the storybook you love, then order printed keepsake copies from your account.
+                        </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">
                         See full pricing <ArrowRight className="w-4 h-4" />
@@ -250,6 +253,7 @@ export default function Landing() {
                             className={`rounded-2xl p-6 border transition-transform hover:-translate-y-1 ${t.popular ? "bg-brand-sageDark text-white border-brand-sageDark" : "bg-white border-black/5 soft-shadow"}`}>
                             <p className={`text-xs tracking-[0.2em] uppercase font-medium ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>{t.pages} pages</p>
                             <p className="font-serif text-2xl font-medium mt-1">{t.name}</p>
+                            <p className="text-xs uppercase tracking-[0.2em] mt-4 opacity-80">Printed copy from</p>
                             <p className="font-serif text-4xl mt-4">{money(t.printPrice)}</p>
                             <p className={`text-sm mt-2 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>Digital unlock {money(t.price)}</p>
                         </Link>
