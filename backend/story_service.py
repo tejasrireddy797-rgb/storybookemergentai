@@ -165,16 +165,67 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
         "size": "1024x1024",
         "n": 1,
     }
-    async with IMAGE_CONCURRENCY:
-        try:
-            res = await client.images.generate(**req, response_format="b64_json")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+
+    def _decoded_reference_files() -> list[io.BytesIO]:
+        decoded: list[io.BytesIO] = []
+        for idx, ref in enumerate(refs or [], start=1):
             try:
-                res = await client.images.generate(**req)
-            except Exception as retry_exc:  # noqa: BLE001
-                logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
-                return ""
+                payload = base64.b64decode(ref, validate=True)
+            except Exception:  # noqa: BLE001
+                logger.warning("[image_gen] skipped invalid reference image payload at index %s", idx)
+                continue
+            if not payload:
+                logger.warning("[image_gen] skipped empty reference image payload at index %s", idx)
+                continue
+            file_obj = io.BytesIO(payload)
+            file_obj.name = f"reference-{idx}.png"
+            decoded.append(file_obj)
+        return decoded
+
+    async with IMAGE_CONCURRENCY:
+        if refs:
+            reference_files = _decoded_reference_files()
+            if reference_files:
+                edit_req = {**req, "quality": "high"}
+                try:
+                    res = await client.images.edit(
+                        **edit_req,
+                        image=reference_files,
+                        input_fidelity="high",
+                        response_format="b64_json",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[image_gen] b64 edit request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                    try:
+                        res = await client.images.edit(
+                            **edit_req,
+                            image=reference_files,
+                            input_fidelity="high",
+                        )
+                    except Exception as retry_exc:  # noqa: BLE001
+                        logger.warning("[image_gen] openai image edit failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                        return ""
+            else:
+                logger.warning("[image_gen] no usable reference image payloads; falling back to text-only image generation")
+                try:
+                    res = await client.images.generate(**req, response_format="b64_json")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                    try:
+                        res = await client.images.generate(**req)
+                    except Exception as retry_exc:  # noqa: BLE001
+                        logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                        return ""
+        else:
+            try:
+                res = await client.images.generate(**req, response_format="b64_json")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                try:
+                    res = await client.images.generate(**req)
+                except Exception as retry_exc:  # noqa: BLE001
+                    logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                    return ""
     items = getattr(res, "data", None) or []
     if not items:
         logger.warning("[image_gen] openai returned no image data for model %s", OPENAI_IMAGE_MODEL)
@@ -359,10 +410,13 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
         + CHRISTIAN_VISUAL_RULES
     )
     if refs:
+        refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
         full_prompt += (
-            " The reference photos show the real people this story is about"
-            + (f" ({photo_notes.strip()})" if photo_notes.strip() else "")
-            + ". Keep their likeness recognizable (face shape, hair, skin tone, age) while rendering them in the illustration style. "
+            f" The uploaded reference photos are {refs_by_index}. Use all of them in this same order as identity references."
+            + (f" Photo notes: {photo_notes.strip()}." if photo_notes.strip() else "")
+            + " When a scene calls for these people, include every uploaded person and preserve each person's identity as closely as possible"
+            " (face shape, hair, skin tone, age, and distinguishing features) while rendering them in the requested illustration style."
+            " Reference-guided generation improves likeness but may not be pixel-perfect. "
             "Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
             "the forehead must be plain and unmarked."
         )
