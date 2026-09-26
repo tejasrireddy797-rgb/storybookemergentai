@@ -8,8 +8,8 @@ describe("photo metadata helpers", () => {
             p2: { person_name: "Akshadha", role: "child", description: "curly hair" },
         };
         expect(orderedPhotoMetadata(photos, metadataById)).toEqual([
-            { person_name: "Akshadha", role: "child", description: "curly hair" },
-            { person_name: "Priya", role: "mother", description: "" },
+            { photo_id: "p2", person_name: "Akshadha", role: "child", description: "curly hair" },
+            { photo_id: "p1", person_name: "Priya", role: "mother", description: "" },
         ]);
     });
 

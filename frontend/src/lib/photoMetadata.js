@@ -9,6 +9,7 @@ export function orderedPhotoMetadata(photos, photoMetadataById) {
     return (photos || []).map((photo) => {
         const metadata = photoMetadataById?.[photo.id] || {};
         return {
+            photo_id: photo.id,
             person_name: String(metadata.person_name || "").trim(),
             role: String(metadata.role || "").trim(),
             description: String(metadata.description || "").trim(),

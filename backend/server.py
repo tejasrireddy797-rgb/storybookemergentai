@@ -265,10 +265,24 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
 def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMetadata]) -> list[PhotoMetadata]:
     if not photo_metadata:
         return []
+    by_photo_id = {
+        (meta.photo_id or "").strip(): meta
+        for meta in photo_metadata
+        if (meta.photo_id or "").strip()
+    }
     ordered = []
-    for meta in photo_metadata[: min(len(photo_ids), MAX_PHOTOS)]:
+    for idx, photo_id in enumerate(photo_ids[:MAX_PHOTOS]):
+        meta = by_photo_id.get(photo_id)
+        if meta is None and idx < len(photo_metadata):
+            candidate = photo_metadata[idx]
+            candidate_photo_id = (candidate.photo_id or "").strip()
+            if not candidate_photo_id or candidate_photo_id == photo_id:
+                meta = candidate
+        if meta is None:
+            continue
         ordered.append(
             PhotoMetadata(
+                photo_id=photo_id,
                 person_name=(meta.person_name or "").strip(),
                 role=(meta.role or "").strip(),
                 description=(meta.description or "").strip(),

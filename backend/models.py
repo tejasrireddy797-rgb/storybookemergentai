@@ -47,6 +47,7 @@ class StoryPage(BaseModel):
 
 
 class PhotoMetadata(BaseModel):
+    photo_id: str = Field(default="", max_length=80)
     person_name: str = Field(default="", max_length=80)
     role: str = Field(default="", max_length=80)
     description: str = Field(default="", max_length=200)
