@@ -450,7 +450,8 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     if limited_photo_ids:
         ids = [ObjectId(p) for p in limited_photo_ids if ObjectId.is_valid(p)]
         await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
-    task = asyncio.create_task(_run_generation(result.inserted_id, body, str(current["_id"])))
+    generation_input = body.model_copy(update={"photo_ids": limited_photo_ids, "photo_metadata": normalized_photo_metadata})
+    task = asyncio.create_task(_run_generation(result.inserted_id, generation_input, str(current["_id"])))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return book.model_dump(by_alias=False)
