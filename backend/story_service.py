@@ -35,7 +35,7 @@ CHRISTIAN_VISUAL_RULES = (
 )
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
-OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "dall-e-3")
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
 MIN_PAGE_WORDS = 45
 MAX_PAGE_WORDS = 70
 
@@ -161,7 +161,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     req = {
         "model": OPENAI_IMAGE_MODEL,
         "prompt": full_prompt,
-        "quality": "standard",
+        "quality": "auto",
         "size": "1024x1024",
         "n": 1,
     }
