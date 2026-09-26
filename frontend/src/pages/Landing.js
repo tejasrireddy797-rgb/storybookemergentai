@@ -38,7 +38,7 @@ export default function Landing() {
                             className="mt-6 text-lg text-brand-ink2 leading-relaxed max-w-lg"
                         >
                             Create a personalized, wholesome Christian storybook with beautiful
-                            illustrations — a heartfelt keepsake celebrating faith, family, and the people you love.
+                            illustrations — then keep it as a printable download or order a printed keepsake for the people you love.
                         </motion.p>
                         <motion.div
                             variants={fadeUp} initial="hidden" animate="show" custom={3}
@@ -219,7 +219,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, baptism, wedding, anniversary, Christmas, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, a prayer, or a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful, faith-filled illustrated story." },
-                            { icon: Download, t: "Preview & keep it forever", d: "Preview your creation, then download your finished storybook." },
+                            { icon: Download, t: "Preview, download, or print", d: "Preview your creation, then unlock the printable files and order a printed copy if you want one shipped." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -238,7 +238,7 @@ export default function Landing() {
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
-                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Pay only to download.</h2>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(PAGE_TIERS[0].printPrice)}.</h2>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">
                         See full pricing <ArrowRight className="w-4 h-4" />
@@ -250,7 +250,8 @@ export default function Landing() {
                             className={`rounded-2xl p-6 border transition-transform hover:-translate-y-1 ${t.popular ? "bg-brand-sageDark text-white border-brand-sageDark" : "bg-white border-black/5 soft-shadow"}`}>
                             <p className={`text-xs tracking-[0.2em] uppercase font-medium ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>{t.pages} pages</p>
                             <p className="font-serif text-2xl font-medium mt-1">{t.name}</p>
-                            <p className="font-serif text-4xl mt-4">{money(t.price)}</p>
+                            <p className="font-serif text-4xl mt-4">{money(t.printPrice)}</p>
+                            <p className={`text-sm mt-2 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>Digital unlock {money(t.price)}</p>
                         </Link>
                     ))}
                 </div>

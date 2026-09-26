@@ -53,10 +53,13 @@ def test_pricing():
     data = r.json()
     tiers = {t["id"]: t for t in data["tiers"]}
     assert set(tiers) == {"blessing_5", "storybook_10", "premium_15", "deluxe_20"}
-    assert tiers["blessing_5"]["price"] == 7.99
-    assert tiers["storybook_10"]["price"] == 14.99
-    assert tiers["premium_15"]["price"] == 24.99
-    assert tiers["deluxe_20"]["price"] == 34.99
+    assert tiers["blessing_5"]["price"] == 24.99
+    assert tiers["storybook_10"]["price"] == 34.99
+    assert tiers["premium_15"]["price"] == 44.99
+    assert tiers["deluxe_20"]["price"] == 54.99
+    assert tiers["blessing_5"]["download_price"] == 7.99
+    assert tiers["storybook_10"]["download_price"] == 14.99
+    assert data["print_shipping_price"] == 7.6
     # New tier names (iteration 3 rename)
     assert tiers["blessing_5"]["name"] == "Little Blessing"
     assert tiers["storybook_10"]["name"] == "Heartfelt Story"
