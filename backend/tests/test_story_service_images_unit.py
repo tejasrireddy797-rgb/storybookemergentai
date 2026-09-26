@@ -161,11 +161,42 @@ def test_generate_image_prompt_labels_all_reference_images(monkeypatch):
             "Soft Watercolor",
             refs=refs,
             photo_notes="Image 1 child; Image 2 mother",
+            photo_ids=["photo-1", "photo-2"],
+            photo_metadata=[
+                {"photo_id": "photo-2", "person_name": "Mother", "role": "mother"},
+                {"photo_id": "photo-1", "person_name": "Akshadha", "role": "child"},
+            ],
         )
     )
 
     assert out.startswith("data:image/jpeg;base64,")
     assert captured["refs"] == refs
     assert "Image 1, Image 2" in captured["prompt"]
+    assert "Image 1: Akshadha — child; Image 2: Mother — mother" in captured["prompt"]
     assert "include every uploaded person" in captured["prompt"]
     assert "face shape, hair, skin tone, age, and distinguishing features" in captured["prompt"]
+
+
+def test_generate_image_prompt_keeps_legacy_photo_notes_without_metadata(monkeypatch):
+    captured = {}
+
+    async def _fake_openai_image(full_prompt, refs):
+        captured["prompt"] = full_prompt
+        captured["refs"] = refs
+        return "data:image/jpeg;base64,ok"
+
+    monkeypatch.setattr(story_service, "_openai_image", _fake_openai_image)
+    refs = [_PNG_B64]
+
+    out = asyncio.run(
+        story_service._generate_image(
+            "A family scene",
+            "Soft Watercolor",
+            refs=refs,
+            photo_notes="Only one photo of Akshadha",
+        )
+    )
+
+    assert out.startswith("data:image/jpeg;base64,")
+    assert captured["refs"] == refs
+    assert "Photo notes: Additional details: Only one photo of Akshadha." in captured["prompt"]

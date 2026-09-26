@@ -423,6 +423,28 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     assert page_image == server.FALLBACK_IMAGE_DATA_URL
 
 
+def test_normalize_photo_metadata_preserves_photo_order_and_drops_unknown_ids():
+    photo_ids = ["photo-1", "photo-2", "photo-3"]
+    metadata = [
+        server.PhotoMetadata(photo_id="photo-2", person_name="Mother", role="mother"),
+        server.PhotoMetadata(photo_id="unknown", person_name="Ignore", role="guest"),
+        server.PhotoMetadata(photo_id="photo-1", person_name="Akshadha", role="child"),
+        server.PhotoMetadata(photo_id="photo-3", person_name="", role="grandfather"),
+    ]
+
+    normalized = server._normalize_photo_metadata(photo_ids, metadata)
+
+    assert normalized == [
+        {"photo_id": "photo-1", "person_name": "Akshadha", "role": "child"},
+        {"photo_id": "photo-2", "person_name": "Mother", "role": "mother"},
+        {"photo_id": "photo-3", "person_name": "", "role": "grandfather"},
+    ]
+
+
+def test_normalize_photo_metadata_returns_empty_when_metadata_omitted():
+    assert server._normalize_photo_metadata(["photo-1"], []) == []
+
+
 def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeypatch):
     updates = []
 

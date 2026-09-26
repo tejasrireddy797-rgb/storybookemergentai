@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
+import { composePhotoNotes, serializePhotoMetadata } from "@/lib/photoMetadata";
 import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, PRINT_SHIPPING_PRICE, tierForPages, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,10 +60,14 @@ export default function Create() {
         }
         setLoading(true);
         try {
+            const photoMetadata = serializePhotoMetadata(photos);
             const payload = {
                 ...form, values,
                 custom_prayer_request: wantPrayer ? form.custom_prayer_request : "",
-                photo_ids: photos.map((p) => p.id), photo_notes: photoNotes, photo_consent: photoConsent,
+                photo_ids: photos.map((p) => p.id),
+                photo_notes: composePhotoNotes(photos, photoNotes),
+                photo_metadata: photoMetadata,
+                photo_consent: photoConsent,
             };
             const { data } = await api.post("/storybooks", payload);
             navigate(`/preview/${data.id}`);

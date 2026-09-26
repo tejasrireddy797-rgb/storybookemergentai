@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import api, { formatApiErrorDetail } from "@/lib/api";
+import { normalizePhotoEntry } from "@/lib/photoMetadata";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ImagePlus, Loader2, X, ShieldCheck } from "lucide-react";
@@ -33,7 +34,7 @@ export default function PhotoUploader({ photos, onChange, notes, onNotes, consen
             form.append("file", f);
             try {
                 const { data } = await api.post("/photos", form, { headers: { "Content-Type": "multipart/form-data" }, timeout: 60000 });
-                added.push({ id: data.id, name: f.name });
+                added.push(normalizePhotoEntry({ id: data.id, name: f.name }));
             } catch (err) {
                 toast.error(formatApiErrorDetail(err.response?.data?.detail) || `Could not upload ${f.name}`);
             }
@@ -45,6 +46,10 @@ export default function PhotoUploader({ photos, onChange, notes, onNotes, consen
     const remove = async (p) => {
         onChange(photos.filter((x) => x.id !== p.id));
         api.delete(`/photos/${p.id}`).catch(() => {});
+    };
+
+    const updateMeta = (photoId, key, value) => {
+        onChange(photos.map((photo) => (photo.id === photoId ? { ...photo, [key]: value } : photo)));
     };
 
     return (
@@ -79,10 +84,40 @@ export default function PhotoUploader({ photos, onChange, notes, onNotes, consen
 
             {photos.length > 0 && (
                 <div className="mt-5 space-y-4">
+                    <div className="space-y-3" data-testid="photo-metadata-list">
+                        {photos.map((photo, index) => (
+                            <div key={`${photo.id}-metadata`} className="grid sm:grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <Label htmlFor={`photo-person-${photo.id}`}>Image {index + 1} person/name</Label>
+                                    <Input
+                                        id={`photo-person-${photo.id}`}
+                                        value={photo.person_name || ""}
+                                        onChange={(e) => updateMeta(photo.id, "person_name", e.target.value)}
+                                        maxLength={80}
+                                        placeholder="e.g. Akshadha"
+                                        className="h-11 bg-brand-bg"
+                                        data-testid={`photo-person-${photo.id}`}
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor={`photo-role-${photo.id}`}>Image {index + 1} role/relationship</Label>
+                                    <Input
+                                        id={`photo-role-${photo.id}`}
+                                        value={photo.role || ""}
+                                        onChange={(e) => updateMeta(photo.id, "role", e.target.value)}
+                                        maxLength={80}
+                                        placeholder="e.g. child, mother, grandfather"
+                                        className="h-11 bg-brand-bg"
+                                        data-testid={`photo-role-${photo.id}`}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
                     <div className="space-y-2">
-                        <Label>Who is in the photos?</Label>
+                        <Label>Additional photo details (optional)</Label>
                         <Input value={notes} onChange={(e) => onNotes(e.target.value)} maxLength={300}
-                            placeholder="e.g. Sarah (age 7, curly brown hair) and her grandmother Ruth"
+                            placeholder="e.g. Image 1 has curly hair and glasses"
                             className="h-11 bg-brand-bg" data-testid="photo-notes" />
                     </div>
                     <label className="flex items-start gap-3 text-sm text-brand-ink2 cursor-pointer">

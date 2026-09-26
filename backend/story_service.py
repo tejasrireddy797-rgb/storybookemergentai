@@ -76,6 +76,46 @@ class RefusalError(Exception):
         super().__init__(message)
 
 
+def _normalize_photo_metadata(photo_ids: list[str] | None, photo_metadata: list | None) -> list[dict]:
+    if not photo_ids or not photo_metadata:
+        return []
+    by_photo_id = {}
+    for item in photo_metadata:
+        if hasattr(item, "model_dump"):
+            item = item.model_dump()
+        photo_id = str((item or {}).get("photo_id", "")).strip()
+        if not photo_id or photo_id in by_photo_id:
+            continue
+        person_name = str((item or {}).get("person_name", "")).strip()
+        role = str((item or {}).get("role", "")).strip()
+        if not person_name and not role:
+            continue
+        by_photo_id[photo_id] = {"photo_id": photo_id, "person_name": person_name, "role": role}
+    ordered = []
+    for photo_id in photo_ids:
+        if photo_id in by_photo_id:
+            ordered.append(by_photo_id[photo_id])
+    return ordered
+
+
+def _photo_reference_notes(photo_ids: list[str] | None, photo_metadata: list | None, photo_notes: str, ref_count: int | None = None) -> str:
+    lines = []
+    ordered = _normalize_photo_metadata(photo_ids or [], photo_metadata or [])
+    if ref_count is None:
+        ref_count = len(photo_ids or [])
+    for idx in range(ref_count):
+        if idx >= len(ordered):
+            continue
+        item = ordered[idx]
+        person = item["person_name"] or "Name not provided"
+        role = item["role"]
+        lines.append(f"Image {idx + 1}: {person}{f' — {role}' if role else ''}")
+    freeform = (photo_notes or "").strip()
+    if freeform:
+        lines.append(f"Additional details: {freeform}")
+    return "; ".join(lines)
+
+
 def _build_prompt(data: CreateStoryInput) -> str:
     verse_block = "No Bible verse supplied. Do NOT quote any specific verse."
     if data.bible_verse.strip():
@@ -101,7 +141,7 @@ Christian tradition: {data.tradition}
 Christian values / themes to celebrate: {values}
 Tone: {data.tone}
 Extra personal details: {data.details or "none"}
-People shown in the customer's reference photos: {data.photo_notes or "none provided"}
+People shown in the customer's reference photos: {_photo_reference_notes(data.photo_ids, data.photo_metadata, data.photo_notes) or "none provided"}
 Number of story pages: EXACTLY {data.page_count} — the "pages" array MUST contain exactly {data.page_count} items, no more and no fewer (the cover, dedication, and closing blessing are separate and do not count as pages).
 Bible verse rule: {verse_block}
 Custom prayer rule: {prayer_block}
@@ -393,7 +433,14 @@ async def review_image(data_url: str) -> dict:
 async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | None = None) -> tuple[str, dict]:
     """page_index 0 = cover, 1..N = story pages. Returns (image, review)."""
     prompt = book.get("cover_prompt", book.get("title", "")) if page_index == 0 else book["pages"][page_index - 1].get("illustration_prompt", "")
-    img = await _generate_image(prompt + " " + RETRY_EMPHASIS, book.get("art_style") or "Soft Watercolor", refs, book.get("photo_notes", ""))
+    img = await _generate_image(
+        prompt + " " + RETRY_EMPHASIS,
+        book.get("art_style") or "Soft Watercolor",
+        refs,
+        book.get("photo_notes", ""),
+        book.get("photo_metadata", []),
+        book.get("photo_ids", []),
+    )
     rev = await review_image(img) if img else {"ok": False, "issues": ["generation failed"]}
     return img, rev
 
@@ -402,7 +449,14 @@ async def _generate_story_json(data: CreateStoryInput) -> dict:
     return await _openai_story_json(data)
 
 
-async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = None, photo_notes: str = "") -> str:
+async def _generate_image(
+    prompt: str,
+    art_style: str,
+    refs: list[str] | None = None,
+    photo_notes: str = "",
+    photo_metadata: list | None = None,
+    photo_ids: list[str] | None = None,
+) -> str:
     full_prompt = (
         f"{art_style} children's storybook illustration. {prompt}. "
         "Warm, wholesome, reverent Christian family art, soft natural lighting, "
@@ -411,9 +465,10 @@ async def _generate_image(prompt: str, art_style: str, refs: list[str] | None = 
     )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
+        reference_notes = _photo_reference_notes(photo_ids or [], photo_metadata or [], photo_notes, len(refs))
         full_prompt += (
             f" The uploaded reference photos are {refs_by_index}. Use all of them in this same order as identity references."
-            + (f" Photo notes: {photo_notes.strip()}." if photo_notes.strip() else "")
+            + (f" Photo notes: {reference_notes}." if reference_notes else "")
             + " When a scene calls for these people, include every uploaded person and preserve each person's identity as closely as possible"
             " (face shape, hair, skin tone, age, and distinguishing features) while rendering them in the requested illustration style."
             " Reference-guided generation improves likeness but may not be pixel-perfect. "
@@ -439,9 +494,18 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
     pages = _normalize_story_pages(story, data)
     art_style = data.art_style or "Soft Watercolor"
 
-    image_tasks = [_generate_image(story.get("cover_illustration_prompt", story.get("title", "")), art_style, refs, data.photo_notes)]
+    image_tasks = [
+        _generate_image(
+            story.get("cover_illustration_prompt", story.get("title", "")),
+            art_style,
+            refs,
+            data.photo_notes,
+            data.photo_metadata,
+            data.photo_ids,
+        )
+    ]
     for p in pages:
-        image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style, refs, data.photo_notes))
+        image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style, refs, data.photo_notes, data.photo_metadata, data.photo_ids))
 
     images = list(await asyncio.gather(*image_tasks))
     prompts = [story.get("cover_illustration_prompt", story.get("title", ""))] + [p.get("illustration_prompt", "") for p in pages]
@@ -455,7 +519,7 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
             continue
         if rev.get("ok", True):
             continue
-        retry = await _generate_image(prompts[idx] + " " + RETRY_EMPHASIS, art_style, refs, data.photo_notes)
+        retry = await _generate_image(prompts[idx] + " " + RETRY_EMPHASIS, art_style, refs, data.photo_notes, data.photo_metadata, data.photo_ids)
         retry_rev = await review_image(retry) if retry else {"ok": False, "issues": rev.get("issues", [])}
         if retry and retry_rev.get("ok", True):
             images[idx] = retry
