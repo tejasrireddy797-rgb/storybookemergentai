@@ -37,6 +37,8 @@ def test_openai_image_uses_b64_response_format_and_returns_data_url(monkeypatch)
     out = asyncio.run(story_service._openai_image("gentle watercolor", None))
 
     assert out.startswith("data:image/jpeg;base64,")
+    assert images.calls[0]["model"] == story_service.OPENAI_IMAGE_MODEL
+    assert images.calls[0]["quality"] == "auto"
     assert images.calls[0]["response_format"] == "b64_json"
 
 
@@ -66,6 +68,8 @@ def test_openai_image_falls_back_to_fetch_url_payload(monkeypatch):
 
     assert out.startswith("data:image/jpeg;base64,")
     assert calls == {"url": "https://img.example/1.png", "timeout": 60}
+    assert images.calls[0]["model"] == story_service.OPENAI_IMAGE_MODEL
+    assert images.calls[0]["quality"] == "auto"
 
 
 @pytest.mark.parametrize(
