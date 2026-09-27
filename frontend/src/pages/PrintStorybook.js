@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { blankPrintOrderForm, buildPrintOrderPayload, matchesStorybookPrintOrder } from "@/pages/printOrder";
-import { PRINT_SHIPPING_PRICE, money, printPriceForPages } from "@/lib/options";
+import { money, printPriceForPages } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -184,7 +184,7 @@ export default function PrintStorybook() {
                         </p>
                         {book && (
                             <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
-                                This {book.page_count}-page storybook starts at {money(unitPrice)} per printed copy, plus shipping and any applicable tax.
+                                This {book.page_count}-page printed storybook is {money(unitPrice)} per copy and includes standard shipping (tax may apply).
                             </p>
                         )}
 
@@ -268,7 +268,7 @@ export default function PrintStorybook() {
                                 <span>Estimated merchandise total</span>
                                 <span className="font-medium text-brand-ink">{money(merchandiseTotal)}</span>
                             </div>
-                            <p className="mt-2">Shipping starts at {money(PRINT_SHIPPING_PRICE)} per order and is confirmed by the print provider.</p>
+                            <p className="mt-2">Price shown includes standard shipping. Final tax (if applicable) is confirmed by the print provider.</p>
                         </div>
                     </div>
 

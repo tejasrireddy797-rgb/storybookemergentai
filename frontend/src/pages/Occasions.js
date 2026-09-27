@@ -9,7 +9,7 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)
 export default function Occasions() {
     return (
         <PageShell wide eyebrow="For every season of life" title="Occasions worth a story"
-            intro="Choose the moment you're celebrating and we'll shape a wholesome, faith-filled story around it — personalized with the names and details you share."
+            intro="Choose the moment you're celebrating and we'll shape a wholesome, personalized story around it — with the names and details you share."
             testId="occasions-page">
             <div className="space-y-16">
                 {OCCASION_GROUPS.map((group) => (

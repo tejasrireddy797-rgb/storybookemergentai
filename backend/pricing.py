@@ -1,52 +1,55 @@
+PRINT_PROVIDER_BASE_PRICE = 13.00
+PRINT_SHIPPING_PRICE = 7.60
+
+PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
+    5: 26.99,
+    10: 26.99,
+    15: 26.99,
+    20: 26.99,
+}
+
 TIERS = {
     "blessing_5": {
         "id": "blessing_5",
         "name": "Little Blessing",
         "pages": 5,
         "amount": 799,
-        "print_amount": 2499,
+        "print_amount": int(round(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5] * 100)),
         "lookup_key": "lp_blessing_5",
-        "tagline": "A short, heartfelt blessing.",
-        "features": ["5 illustrated story pages + cover & closing blessing", "Personalized names & details", "Dedication & closing blessing", "Printable PDF + image download", "Printed copy ordering after unlock"],
+        "tagline": "A short, heartfelt keepsake.",
+        "features": ["5 illustrated story pages + cover & closing page", "Personalized names & details", "Dedication included", "Printed storybook price includes standard shipping", "Printed copy ordering after checkout"],
     },
     "storybook_10": {
         "id": "storybook_10",
         "name": "Heartfelt Story",
         "pages": 10,
         "amount": 1499,
-        "print_amount": 3499,
+        "print_amount": int(round(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10] * 100)),
         "lookup_key": "lp_storybook_10",
         "tagline": "Our most-loved keepsake.",
         "popular": True,
-        "features": ["10 illustrated story pages + cover & closing blessing", "Personalized names & details", "Your chosen Bible verse", "Dedication & closing blessing", "Printable PDF + image download", "Printed copy ordering after unlock"],
+        "features": ["10 illustrated story pages + cover & closing page", "Personalized names & details", "Your chosen quote or message", "Dedication included", "Printed storybook price includes standard shipping", "Printed copy ordering after checkout"],
     },
     "premium_15": {
         "id": "premium_15",
         "name": "Beautiful Keepsake",
         "pages": 15,
         "amount": 2499,
-        "print_amount": 4499,
+        "print_amount": int(round(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15] * 100)),
         "lookup_key": "lp_premium_15",
-        "tagline": "A fuller journey of faith.",
-        "features": ["15 illustrated story pages + cover & closing blessing", "Richer, multi-chapter narrative", "Your chosen Bible verse", "Dedication & closing blessing", "Printable PDF + image download", "Printed copy ordering after unlock"],
+        "tagline": "A fuller keepsake journey.",
+        "features": ["15 illustrated story pages + cover & closing page", "Richer, multi-chapter narrative", "Your chosen quote or message", "Dedication included", "Printed storybook price includes standard shipping", "Printed copy ordering after checkout"],
     },
     "deluxe_20": {
         "id": "deluxe_20",
         "name": "Treasured Story",
         "pages": 20,
         "amount": 3499,
-        "print_amount": 5499,
+        "print_amount": int(round(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20] * 100)),
         "lookup_key": "lp_deluxe_20",
         "tagline": "The complete heirloom edition.",
-        "features": ["20 illustrated story pages + cover & closing blessing", "Epic, chapter-style narrative", "Your chosen Bible verse", "Dedication & closing blessing", "Printable PDF + image download", "Printed copy ordering after unlock"],
+        "features": ["20 illustrated story pages + cover & closing page", "Epic, chapter-style narrative", "Your chosen quote or message", "Dedication included", "Printed storybook price includes standard shipping", "Printed copy ordering after checkout"],
     },
-}
-
-PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
-    5: 24.99,
-    10: 34.99,
-    15: 44.99,
-    20: 54.99,
 }
 
 ADDONS = {
@@ -58,8 +61,6 @@ ADDONS = {
         "description": "A personalized prayer or message page written from your own words.",
     },
 }
-
-PRINT_SHIPPING_PRICE = 7.60
 
 PAGE_COUNTS = sorted(t["pages"] for t in TIERS.values())
 
