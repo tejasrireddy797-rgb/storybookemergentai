@@ -80,17 +80,19 @@ export default function Checkout() {
                 <div className="bg-brand-sageDark text-white rounded-2xl p-7 soft-shadow" data-testid="order-summary">
                     <h2 className="font-serif text-2xl font-medium">Order summary</h2>
                     <dl className="mt-5 space-y-3 text-sm">
-                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages printed storybook</dt><dd data-testid="summary-tier-price">{money(tier.printPrice)}</dd></div>
+                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages unlock charge</dt><dd data-testid="summary-tier-price">{money(tier.price)}</dd></div>
                         {book.custom_prayer && (
                             <div className="flex justify-between"><dt>Custom prayer page</dt><dd data-testid="summary-addon-price">+{money(CUSTOM_PRAYER_PRICE)}</dd></div>
                         )}
-                        <div className="flex justify-between"><dt>Checkout unlock charge (internal prerequisite)</dt><dd>{money(total)}</dd></div>
                         <div className="flex justify-between border-t border-white/15 pt-3 text-base font-semibold">
                             <dt>Pay now</dt><dd data-testid="summary-total">{money(total)}</dd>
                         </div>
                     </dl>
                     <p className="text-xs text-white/60 mt-2">Taxes, if applicable, are calculated at checkout.</p>
-                    <p className="text-xs text-white/70 mt-2">Printed storybook price for this size is {money(tier.printPrice)} and includes standard shipping.</p>
+                    <div className="mt-4 rounded-xl border border-white/15 bg-white/5 p-3 text-xs text-white/80">
+                        <p className="uppercase tracking-[0.15em] text-white/65">After checkout</p>
+                        <p className="mt-1">Printed storybook price for this size is {money(tier.printPrice)} and includes standard shipping.</p>
+                    </div>
                     <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
                         Pay {money(total)} with Stripe

@@ -69,6 +69,9 @@ export const HERO_OCCASIONS = [
     },
 ];
 
+export const PRINT_PROVIDER_BASE_PRICE = 13.00;
+export const PRINT_SHIPPING_PRICE = 7.60;
+
 export const PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
     5: 26.99,
     10: 26.99,
@@ -84,7 +87,6 @@ export const PAGE_TIERS = [
 ];
 
 export const CUSTOM_PRAYER_PRICE = 2.99;
-export const PRINT_SHIPPING_PRICE = 7.60;
 
 export const tierForPages = (n) => PAGE_TIERS.find((t) => t.pages === n) || PAGE_TIERS[0];
 export const printPriceForPages = (n) => tierForPages(n).printPrice || tierForPages(n).price;

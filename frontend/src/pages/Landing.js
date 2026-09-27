@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CookieBanner from "@/components/CookieBanner";
+import { Button } from "@/components/ui/button";
 import { HERO_OCCASIONS, PAGE_TIERS, money } from "@/lib/options";
 import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, ArrowRight, HandHeart, Lock, Trash2 } from "lucide-react";
 
@@ -12,6 +13,7 @@ const fadeUp = {
 };
 
 export default function Landing() {
+    const startingPrintPrice = Math.min(...PAGE_TIERS.map((tier) => tier.printPrice));
     return (
         <div className="min-h-screen bg-brand-bg text-brand-ink">
             <Navbar />
@@ -45,6 +47,16 @@ export default function Landing() {
                         >
                             <ShieldCheck className="w-4 h-4 text-brand-sage" />
                             Every story is checked against our content quality promise.
+                        </motion.div>
+                        <motion.div
+                            variants={fadeUp} initial="hidden" animate="show" custom={4}
+                            className="mt-7"
+                        >
+                            <Link to="/pricing">
+                                <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-pricing">
+                                    See pricing
+                                </Button>
+                            </Link>
                         </motion.div>
                     </div>
 
@@ -222,7 +234,7 @@ export default function Landing() {
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
-                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(PAGE_TIERS[0].printPrice)}.</h2>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(startingPrintPrice)}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
                             Choose your page count, unlock the storybook you love, then place your printed storybook order from your account.
                         </p>

@@ -1,4 +1,10 @@
-import { PAGE_TIERS, PRINT_SHIPPING_PRICE, printPriceForPages, tierForPages } from "../lib/options";
+import {
+    PAGE_TIERS,
+    PRINT_RETAIL_PRICE_BY_PAGE_COUNT,
+    PRINT_SHIPPING_PRICE,
+    printPriceForPages,
+    tierForPages,
+} from "../lib/options";
 
 describe("pricing metadata", () => {
     test("exposes print pricing with shipping included", () => {
@@ -6,7 +12,7 @@ describe("pricing metadata", () => {
         expect(printPriceForPages(10)).toBe(26.99);
 
         for (const tier of PAGE_TIERS) {
-            expect(tier.printPrice).toBe(26.99);
+            expect(tier.printPrice).toBe(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[tier.pages]);
         }
         expect(tierForPages(10).price).toBe(14.99);
     });

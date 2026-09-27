@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
 import { Loader2, ArrowLeft, BookHeart, Lock, Download, HeartHandshake, AlertTriangle } from "lucide-react";
 
-const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
+export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
 
 export default function Viewer() {
     const { id } = useParams();
