@@ -11,7 +11,7 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from pricing import PRINT_RETAIL_PRICE_BY_PAGE_COUNT
+from pricing import PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE
 from printful_service import printful_service
 from storage import APP_NAME, put_object, scrub_object
 
@@ -20,10 +20,6 @@ logger = logging.getLogger(__name__)
 print_orders_router = APIRouter(prefix="/api", tags=["print-orders"])
 
 ALLOWED_PAGE_COUNTS = {5, 10, 15, 20}
-PRINT_PROVIDER_BASE_PRICE = 13.00
-STANDARD_SHIPPING = 7.60
-
-
 def validate_shipping_address(address: ShippingAddress) -> None:
     if not address.street1.strip():
         raise ValueError("street1 is required")
@@ -43,9 +39,12 @@ def calculate_costs(page_count: int, quantity: int) -> dict:
     if quantity < 1:
         raise ValueError("quantity must be at least 1")
     retail_unit = PRINT_RETAIL_PRICE_BY_PAGE_COUNT[page_count]
+    provider_total = round(PRINT_PROVIDER_BASE_PRICE + PRINT_SHIPPING_PRICE, 2)
     return {
         "base_price": PRINT_PROVIDER_BASE_PRICE,
-        "shipping_price": STANDARD_SHIPPING,
+        "shipping_price": PRINT_SHIPPING_PRICE,
+        "provider_total": provider_total,
+        "retail_margin": round(retail_unit - provider_total, 2),
         "retail_unit_price": retail_unit,
         "retail_total": round(retail_unit * quantity, 2),
     }
@@ -259,7 +258,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         "retail_costs": {
             "currency": "USD",
             "subtotal": f"{merchandise_total:.2f}",
-            "shipping": f"{costs['shipping_price']:.2f}",
+            "shipping": "0.00",
             "tax": "0.00",
         },
     }

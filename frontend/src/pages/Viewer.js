@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
 import { Loader2, ArrowLeft, BookHeart, Lock, Download, HeartHandshake, AlertTriangle } from "lucide-react";
 
-const GEN_STEPS = ["Praying over the details…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
+const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
 
 export default function Viewer() {
     const { id } = useParams();
@@ -56,7 +56,7 @@ export default function Viewer() {
                     <BookHeart className="w-12 h-12 text-brand-sand mx-auto animate-pulse" strokeWidth={1.5} />
                     <p className="font-serif text-3xl sm:text-4xl mt-6">{GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
                     <p className="text-brand-ink2 mt-3 leading-relaxed">
-                        We're crafting a {book.page_count}-page faith-filled story for {book.recipient_name} and painting each
+                        We're crafting a {book.page_count}-page story for {book.recipient_name} and painting each
                         illustration. This usually takes 1–3 minutes — you can safely leave and find it in My Storybooks.
                     </p>
                     <Loader2 className="w-5 h-5 animate-spin text-brand-sand mx-auto mt-6" />
@@ -104,16 +104,16 @@ export default function Viewer() {
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to download the PDF, keep every illustration, and order printed copies.</p>
+                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to place your printed storybook order.</p>
                         <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-unlock">
-                            <Download className="w-4 h-4" /> Unlock & download · {money(bookPrice(book))}
+                            <Download className="w-4 h-4" /> Unlock for print · {money(bookPrice(book))}
                         </Button>
                     </>
                 ) : (
                     <>
-                        <p className="text-sm text-white/80">This storybook is yours. Download it anytime or order printed copies from your library.</p>
+                        <p className="text-sm text-white/80">This storybook is yours. Place printed-copy orders from your library anytime.</p>
                         <Button onClick={() => navigate(`/download/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-download">
-                            <Download className="w-4 h-4" /> Downloads & print
+                            <Download className="w-4 h-4" /> Print options
                         </Button>
                     </>
                 )}

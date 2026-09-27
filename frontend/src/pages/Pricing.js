@@ -15,7 +15,7 @@ export default function Pricing() {
 
     return (
         <PageShell wide eyebrow="Simple, honest pricing" title="Preview free. Printed books start here."
-            intro="Every storybook can be read in full on screen before you buy. When you love it, unlock the printable files and order a printed keepsake book."
+            intro="Every storybook can be read in full on screen before you buy. When you love it, unlock and place your printed storybook order."
             testId="pricing-page">
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-5" data-testid="pricing-tiers">
                 {(pricing?.tiers || []).map((t, i) => (
@@ -35,7 +35,7 @@ export default function Pricing() {
                         <p className={`text-xs uppercase tracking-[0.2em] mt-6 ${t.popular ? "text-brand-sageLight" : "text-brand-ink2"}`}>Printed keepsake</p>
                         <p className="font-serif text-5xl font-medium mt-1" data-testid={`price-${t.id}`}>{money(t.print_price ?? t.price)}</p>
                         <p className={`text-sm mt-2 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>
-                            Unlock digital files first for {money(t.download_price ?? t.price)}
+                            Includes standard shipping
                         </p>
                         <ul className="mt-6 space-y-2.5 flex-1">
                             {t.features.map((f) => (
@@ -59,7 +59,7 @@ export default function Pricing() {
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Add-ons</p>
                     <h2 className="font-serif text-3xl md:text-4xl font-medium tracking-tight">Make it even more personal</h2>
                     <p className="text-sm text-brand-ink2 mt-3">
-                        Printed copy pricing is per book. Shipping starts at {money(pricing?.print_shipping_price || 0)} and is confirmed during print ordering.
+                        Printed storybook pricing includes standard shipping ({money(pricing?.print_shipping_price || 0)} baseline).
                     </p>
                 </div>
                 <div className="space-y-4" data-testid="pricing-addons">
@@ -82,8 +82,8 @@ export default function Pricing() {
             <section className="mt-16 rounded-3xl bg-brand-bgAlt border border-black/5 p-8 md:p-12 grid md:grid-cols-3 gap-8">
                 {[
                     ["Free full preview", "Read every page and see every illustration before you decide."],
-                    ["Printable files unlocked", "Get a printable PDF plus a ZIP of every image the moment payment clears."],
-                    ["Printed copies available", "Place a print order from your download page once your storybook is unlocked."],
+                    ["Printed storybook ordering", "Place your print order after checkout from your account."],
+                    ["Fast reorders", "Order additional printed copies from your library whenever you need them."],
                 ].map(([h, d]) => (
                     <div key={h}>
                         <h3 className="font-serif text-2xl font-medium">{h}</h3>

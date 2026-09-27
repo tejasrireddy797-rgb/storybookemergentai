@@ -42,8 +42,8 @@ export default function Checkout() {
 
     if (book.is_paid) {
         return (
-            <PageShell eyebrow="Checkout" title="Already unlocked" intro="This storybook has been purchased. Head to your downloads and print options." testId="checkout-page">
-                <Link to={`/download/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="checkout-go-download">Go to downloads & print</Button></Link>
+            <PageShell eyebrow="Checkout" title="Already unlocked" intro="This storybook has been purchased. Head to your print options." testId="checkout-page">
+                <Link to={`/download/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="checkout-go-download">Go to print options</Button></Link>
             </PageShell>
         );
     }
@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Unlock your storybook"
-            intro="Pay once to unlock the printable PDF, every illustration, and printed-copy ordering from your account. You'll be redirected to Stripe's secure checkout."
+            intro="Pay once to unlock printed-storybook ordering from your account. You'll be redirected to Stripe's secure checkout."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
@@ -71,25 +71,26 @@ export default function Checkout() {
                         </div>
                     </div>
                     <div className="border-t border-black/5 p-6 grid sm:grid-cols-2 gap-4 text-sm text-brand-ink2">
-                        <div className="flex gap-3"><FileDown className="w-5 h-5 text-brand-sand shrink-0" /> Print-ready PDF storybook, cover to closing blessing.</div>
-                        <div className="flex gap-3"><Images className="w-5 h-5 text-brand-sand shrink-0" /> ZIP of every illustration in high resolution.</div>
-                        <div className="flex gap-3 sm:col-span-2"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> Order printed keepsake copies after checkout from your download page.</div>
+                        <div className="flex gap-3"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> Printed storybook order access from your account after checkout.</div>
+                        <div className="flex gap-3"><FileDown className="w-5 h-5 text-brand-sand shrink-0" /> Print-ready files stay available in your library after purchase.</div>
+                        <div className="flex gap-3 sm:col-span-2"><Images className="w-5 h-5 text-brand-sand shrink-0" /> Reorder printed copies any time from your library.</div>
                     </div>
                 </div>
 
                 <div className="bg-brand-sageDark text-white rounded-2xl p-7 soft-shadow" data-testid="order-summary">
                     <h2 className="font-serif text-2xl font-medium">Order summary</h2>
                     <dl className="mt-5 space-y-3 text-sm">
-                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages</dt><dd data-testid="summary-tier-price">{money(tier.price)}</dd></div>
+                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages printed storybook</dt><dd data-testid="summary-tier-price">{money(tier.printPrice)}</dd></div>
                         {book.custom_prayer && (
                             <div className="flex justify-between"><dt>Custom prayer page</dt><dd data-testid="summary-addon-price">+{money(CUSTOM_PRAYER_PRICE)}</dd></div>
                         )}
+                        <div className="flex justify-between"><dt>Checkout unlock charge (internal prerequisite)</dt><dd>{money(total)}</dd></div>
                         <div className="flex justify-between border-t border-white/15 pt-3 text-base font-semibold">
-                            <dt>Total</dt><dd data-testid="summary-total">{money(total)}</dd>
+                            <dt>Pay now</dt><dd data-testid="summary-total">{money(total)}</dd>
                         </div>
                     </dl>
                     <p className="text-xs text-white/60 mt-2">Taxes, if applicable, are calculated at checkout.</p>
-                    <p className="text-xs text-white/70 mt-2">Want a physical copy? After payment, printed keepsake books for this size start at {money(tier.printPrice)} each plus shipping.</p>
+                    <p className="text-xs text-white/70 mt-2">Printed storybook price for this size is {money(tier.printPrice)} and includes standard shipping.</p>
                     <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
                         Pay {money(total)} with Stripe
