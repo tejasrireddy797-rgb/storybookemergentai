@@ -550,3 +550,38 @@ def test_coerce_ready_without_images_marks_book_failed(monkeypatch):
     assert any(flag["page"] == 1 for flag in out["review_flags"])
     assert updates and updates[0][0]["_id"] == doc["_id"]
     assert out["pages"][0]["image_base64"] == server.FALLBACK_IMAGE_DATA_URL
+
+
+def test_normalize_photo_metadata_trims_and_limits_to_uploaded_photo_order():
+    photo_ids = ["p1", "p2"]
+    metadata = [
+        server.PhotoMetadata(photo_id="p1", person_name=" Akshadha ", role=" child ", description=" curly hair "),
+        server.PhotoMetadata(photo_id="p2", person_name=" Priya ", role=" mother ", description=""),
+        server.PhotoMetadata(person_name=" Extra ", role="ignore", description="ignore"),
+    ]
+
+    out = server._normalize_photo_metadata(photo_ids, metadata)
+
+    assert [item.model_dump() for item in out] == [
+        {"photo_id": "p1", "person_name": "Akshadha", "role": "child", "description": "curly hair"},
+        {"photo_id": "p2", "person_name": "Priya", "role": "mother", "description": ""},
+    ]
+
+
+def test_normalize_photo_metadata_keeps_backward_compat_when_omitted():
+    out = server._normalize_photo_metadata(["p1"], [])
+    assert out == []
+
+
+def test_normalize_photo_metadata_aligns_to_photo_id_when_reordered():
+    out = server._normalize_photo_metadata(
+        ["p2", "p1"],
+        [
+            server.PhotoMetadata(photo_id="p1", person_name="Priya", role="mother"),
+            server.PhotoMetadata(photo_id="p2", person_name="Akshadha", role="child"),
+        ],
+    )
+    assert [item.model_dump() for item in out] == [
+        {"photo_id": "p2", "person_name": "Akshadha", "role": "child", "description": ""},
+        {"photo_id": "p1", "person_name": "Priya", "role": "mother", "description": ""},
+    ]

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 export const MAX_PHOTOS = 5;
 
-export default function PhotoUploader({ photos, onChange, notes, onNotes, consent, onConsent }) {
+export default function PhotoUploader({ photos, onChange, photoMetadata, onPhotoMetadataChange, notes, onNotes, consent, onConsent }) {
     const inputRef = useRef(null);
     const [uploading, setUploading] = useState(false);
     const [urls, setUrls] = useState({});
@@ -79,10 +79,47 @@ export default function PhotoUploader({ photos, onChange, notes, onNotes, consen
 
             {photos.length > 0 && (
                 <div className="mt-5 space-y-4">
+                    <div className="space-y-3">
+                        <Label>Label each uploaded photo</Label>
+                        {photos.map((p, idx) => {
+                            const metadata = photoMetadata?.[p.id] || {};
+                            const update = (key, value) => {
+                                onPhotoMetadataChange?.(p.id, { ...metadata, [key]: value });
+                            };
+                            return (
+                                <div key={`meta-${p.id}`} className="rounded-xl border border-black/10 bg-brand-bgAlt p-3 space-y-2">
+                                    <p className="text-sm font-medium text-brand-ink">Image {idx + 1}</p>
+                                    <div className="grid sm:grid-cols-3 gap-2">
+                                        <Input
+                                            value={metadata.person_name || ""}
+                                            onChange={(e) => update("person_name", e.target.value)}
+                                            placeholder="Person name"
+                                            className="h-10 bg-white"
+                                            data-testid={`photo-meta-name-${p.id}`}
+                                        />
+                                        <Input
+                                            value={metadata.role || ""}
+                                            onChange={(e) => update("role", e.target.value)}
+                                            placeholder="Role (child, mother...)"
+                                            className="h-10 bg-white"
+                                            data-testid={`photo-meta-role-${p.id}`}
+                                        />
+                                        <Input
+                                            value={metadata.description || ""}
+                                            onChange={(e) => update("description", e.target.value)}
+                                            placeholder="Optional distinguishing detail"
+                                            className="h-10 bg-white"
+                                            data-testid={`photo-meta-description-${p.id}`}
+                                        />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
                     <div className="space-y-2">
-                        <Label>Who is in the photos?</Label>
+                        <Label>Additional photo notes (optional)</Label>
                         <Input value={notes} onChange={(e) => onNotes(e.target.value)} maxLength={300}
-                            placeholder="e.g. Sarah (age 7, curly brown hair) and her grandmother Ruth"
+                            placeholder="Anything else the illustrator should keep in mind"
                             className="h-11 bg-brand-bg" data-testid="photo-notes" />
                     </div>
                     <label className="flex items-start gap-3 text-sm text-brand-ink2 cursor-pointer">

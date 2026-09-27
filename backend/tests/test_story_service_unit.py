@@ -137,7 +137,7 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
             "closing_blessing": "Blessings",
         }
 
-    async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
+    async def _fake_image(_prompt, _art_style, _refs, _photo_notes, _photo_metadata):
         captured_prompts.append(_prompt)
         return "data:image/jpeg;base64," + PNG_1X1_B64
 
@@ -203,7 +203,7 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
 
     generated = {"count": 0}
 
-    async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
+    async def _fake_image(_prompt, _art_style, _refs, _photo_notes, _photo_metadata):
         generated["count"] += 1
         return f"data:image/jpeg;base64,image{generated['count']}"
 
@@ -246,7 +246,7 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
 
     generated = {"count": 0}
 
-    async def _fake_image(_prompt, _art_style, _refs, _photo_notes):
+    async def _fake_image(_prompt, _art_style, _refs, _photo_notes, _photo_metadata):
         generated["count"] += 1
         if generated["count"] in {1, 3}:
             return ""

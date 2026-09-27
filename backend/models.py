@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, List, Optional
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, conlist
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
@@ -46,11 +46,18 @@ class StoryPage(BaseModel):
     image_base64: str = ""
 
 
+class PhotoMetadata(BaseModel):
+    photo_id: str = Field(default="", max_length=80)
+    person_name: str = Field(default="", max_length=80)
+    role: str = Field(default="", max_length=80)
+    description: str = Field(default="", max_length=200)
+
+
 class CreateStoryInput(BaseModel):
     recipient_name: str = Field(min_length=1, max_length=60)
     occasion: str
     tradition: str
-    values: List[str] = []
+    values: List[str] = Field(default_factory=list)
     tone: str = "Warm & Heartfelt"
     relationship: str = ""
     details: str = ""
@@ -59,8 +66,9 @@ class CreateStoryInput(BaseModel):
     page_count: int = Field(default=5, ge=5, le=20)
     art_style: str = "Soft Watercolor"
     custom_prayer_request: str = Field(default="", max_length=1000)
-    photo_ids: List[str] = Field(default=[], max_length=5)
+    photo_ids: conlist(str, max_length=5) = Field(default_factory=list)
     photo_notes: str = Field(default="", max_length=300)
+    photo_metadata: conlist(PhotoMetadata, max_length=5) = Field(default_factory=list)
     photo_consent: bool = False
 
 
@@ -72,7 +80,7 @@ class Storybook(BaseDocument):
     recipient_name: str
     occasion: str
     tradition: str
-    values: List[str] = []
+    values: List[str] = Field(default_factory=list)
     tone: str = ""
     art_style: str = ""
     bible_verse: str = ""
@@ -81,17 +89,18 @@ class Storybook(BaseDocument):
     tier_id: str = ""
     custom_prayer_request: str = ""
     custom_prayer: str = ""
-    photo_ids: List[str] = []
+    photo_ids: List[str] = Field(default_factory=list)
     photo_notes: str = ""
+    photo_metadata: List[PhotoMetadata] = Field(default_factory=list)
     photos_deleted_at: Optional[str] = None
     share_token: Optional[str] = None
     share_message: str = ""
     share_enabled: bool = False
     cover_image: str = ""
     cover_prompt: str = ""
-    pages: List[StoryPage] = []
+    pages: List[StoryPage] = Field(default_factory=list)
     closing_blessing: str = ""
-    review_flags: List[dict] = []
+    review_flags: List[dict] = Field(default_factory=list)
     needs_review: bool = False
     status: str = "generating"
     error: str = ""

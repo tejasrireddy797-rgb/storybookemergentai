@@ -23,7 +23,7 @@ from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
 from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
-from models import ContactInput, CreateStoryInput, Photo, ShareInput, Storybook, utcnow_iso  # noqa: E402
+from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from print_orders import print_orders_router  # noqa: E402
@@ -262,6 +262,35 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
     return refs
 
 
+def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMetadata]) -> list[PhotoMetadata]:
+    if not photo_metadata:
+        return []
+    by_photo_id = {
+        (meta.photo_id or "").strip(): meta
+        for meta in photo_metadata
+        if (meta.photo_id or "").strip()
+    }
+    ordered = []
+    for idx, photo_id in enumerate(photo_ids[:MAX_PHOTOS]):
+        meta = by_photo_id.get(photo_id)
+        if meta is None and idx < len(photo_metadata):
+            candidate = photo_metadata[idx]
+            candidate_photo_id = (candidate.photo_id or "").strip()
+            if not candidate_photo_id or candidate_photo_id == photo_id:
+                meta = candidate
+        if meta is None:
+            continue
+        ordered.append(
+            PhotoMetadata(
+                photo_id=photo_id,
+                person_name=(meta.person_name or "").strip(),
+                role=(meta.role or "").strip(),
+                description=(meta.description or "").strip(),
+            )
+        )
+    return ordered
+
+
 def _missing_image_slots(book: dict) -> list[int]:
     missing: list[int] = []
     if not (book.get("cover_image") or "").strip():
@@ -409,6 +438,8 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     if today >= MAX_STORYBOOKS_PER_DAY:
         raise HTTPException(status_code=429, detail=f"You can create up to {MAX_STORYBOOKS_PER_DAY} storybook previews per day. Please come back tomorrow.")
     tier = tier_for_pages(body.page_count)
+    limited_photo_ids = body.photo_ids[:MAX_PHOTOS]
+    normalized_photo_metadata = _normalize_photo_metadata(limited_photo_ids, body.photo_metadata)
     book = Storybook(
         user_id=str(current["_id"]),
         title=f"A story for {body.recipient_name}",
@@ -423,16 +454,18 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         page_count=body.page_count,
         tier_id=tier["id"],
         custom_prayer_request=body.custom_prayer_request,
-        photo_ids=body.photo_ids[:MAX_PHOTOS],
+        photo_ids=limited_photo_ids,
         photo_notes=body.photo_notes,
+        photo_metadata=normalized_photo_metadata,
         status="generating",
     )
     result = await db.storybooks.insert_one(book.to_mongo())
     book.id = str(result.inserted_id)
-    if body.photo_ids:
-        ids = [ObjectId(p) for p in body.photo_ids if ObjectId.is_valid(p)]
+    if limited_photo_ids:
+        ids = [ObjectId(p) for p in limited_photo_ids if ObjectId.is_valid(p)]
         await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
-    task = asyncio.create_task(_run_generation(result.inserted_id, body, str(current["_id"])))
+    generation_input = body.model_copy(update={"photo_ids": limited_photo_ids, "photo_metadata": normalized_photo_metadata})
+    task = asyncio.create_task(_run_generation(result.inserted_id, generation_input, str(current["_id"])))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return book.model_dump(by_alias=False)
