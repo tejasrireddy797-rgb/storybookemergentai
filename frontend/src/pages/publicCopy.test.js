@@ -1,4 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import fs from "fs";
+import path from "path";
 
 jest.mock("react-router-dom", () => ({
     Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
@@ -41,5 +43,32 @@ describe("public copy regressions", () => {
         expect(markup).not.toContain("data-testid=\"hero-start\"");
         expect(markup).not.toContain("data-testid=\"hero-signin\"");
         expect(markup.toLowerCase()).not.toContain("christian");
+    });
+
+    test("landing How it works presents one print-only purchase action", () => {
+        const Landing = require("./Landing").default;
+        const markup = renderToStaticMarkup(<Landing />);
+
+        expect(markup).toContain("Preview &amp; order");
+        expect(markup).toContain("Preview your creation, then pay for and order your printed storybook.");
+        expect(markup.toLowerCase()).not.toContain("unlock");
+        expect(markup.toLowerCase()).not.toContain("download");
+    });
+
+    test("purchase flow source omits obsolete customer-facing actions", () => {
+        const files = [
+            "Checkout.js",
+            "Create.js",
+            "Landing.js",
+            "Orders.js",
+            "PaymentSuccess.js",
+            "Pricing.js",
+            "PrintStorybook.js",
+            "Viewer.js",
+        ];
+        const source = files.map((file) => fs.readFileSync(path.join(__dirname, file), "utf8")).join("\n");
+
+        expect(source).not.toMatch(/Unlock & print|Unlock for print|Open downloads|Back to downloads|Download PDF|Download ZIP/i);
+        expect(source).toContain("Pay &amp; Print");
     });
 });

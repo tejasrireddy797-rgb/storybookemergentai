@@ -92,6 +92,6 @@ export const tierForPages = (n) => PAGE_TIERS.find((t) => t.pages === n) || PAGE
 export const printPriceForPages = (n) => tierForPages(n).printPrice || tierForPages(n).price;
 
 export const bookPrice = (book) =>
-    tierForPages(book?.page_count || (book?.pages || []).length).price + (book?.custom_prayer ? CUSTOM_PRAYER_PRICE : 0);
+    tierForPages(book?.page_count || (book?.pages || []).length).printPrice + (book?.custom_prayer ? CUSTOM_PRAYER_PRICE : 0);
 
 export const money = (n) => `$${Number(n).toFixed(2)}`;

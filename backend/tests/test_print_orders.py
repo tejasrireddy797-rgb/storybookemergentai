@@ -31,13 +31,13 @@ def test_calculate_costs_rejects_invalid_page_count():
         calculate_costs(7, 1)
 
 
-def test_public_pricing_surfaces_print_and_download_prices():
+def test_public_pricing_surfaces_print_prices_only():
     payload = public_pricing()
     tiers = {tier["id"]: tier for tier in payload["tiers"]}
 
     assert payload["print_shipping_price"] == 7.6
     assert tiers["blessing_5"]["price"] == 26.99
-    assert tiers["blessing_5"]["download_price"] == 7.99
+    assert "download_price" not in tiers["blessing_5"]
     assert tiers["storybook_10"]["price"] == 26.99
     assert "Printed storybook price includes standard shipping" in tiers["storybook_10"]["features"]
 

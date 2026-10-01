@@ -40,9 +40,9 @@ export default function PaymentSuccess() {
 
     const views = {
         checking: [Loader2, "Confirming your payment…", "This takes just a moment. Please don't close this page.", "animate-spin text-brand-sand"],
-        paid: [CheckCircle2, "Thank you — your storybook is unlocked!", "Your downloads and print options are ready. May this story be a blessing to the one who receives it.", "text-brand-sage"],
+        paid: [CheckCircle2, "Thank you — payment confirmed!", "Add your shipping details to place your printed storybook order.", "text-brand-sage"],
         failed: [AlertTriangle, "Payment didn't go through", "No charge was made. You can try again from your storybook's checkout page.", "text-destructive"],
-        timeout: [AlertTriangle, "Still confirming…", "Your payment may still be processing. Check My Orders in a minute — your downloads and print options unlock automatically once confirmed.", "text-brand-gold"],
+        timeout: [AlertTriangle, "Still confirming…", "Your payment may still be processing. Check My Orders in a minute — your print order will be available once payment is confirmed.", "text-brand-gold"],
         error: [AlertTriangle, "We couldn't confirm your payment", detail || "We couldn't verify the payment session. Please check My Orders or try again from checkout.", "text-destructive"],
     };
     const [Icon, h, d, cls] = views[state];
@@ -52,8 +52,8 @@ export default function PaymentSuccess() {
             <Icon className={`w-12 h-12 ${cls}`} strokeWidth={1.5} />
             <div className="mt-8 flex flex-wrap gap-3">
                 {state === "paid" && bookId && (
-                    <Link to={`/download/${bookId}`}>
-                        <Button className="h-12 px-8 rounded-full bg-brand-sage hover:bg-brand-sageDark text-white text-base" data-testid="success-download">Open downloads & print</Button>
+                    <Link to={`/print/${bookId}`}>
+                        <Button className="h-12 px-8 rounded-full bg-brand-sage hover:bg-brand-sageDark text-white text-base" data-testid="success-print">Add shipping details</Button>
                     </Link>
                 )}
                 {(state === "failed") && bookId && (

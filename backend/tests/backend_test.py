@@ -57,8 +57,8 @@ def test_pricing():
     assert tiers["storybook_10"]["price"] == 26.99
     assert tiers["premium_15"]["price"] == 26.99
     assert tiers["deluxe_20"]["price"] == 26.99
-    assert tiers["blessing_5"]["download_price"] == 7.99
-    assert tiers["storybook_10"]["download_price"] == 14.99
+    assert "download_price" not in tiers["blessing_5"]
+    assert "download_price" not in tiers["storybook_10"]
     assert data["print_shipping_price"] == 7.6
     # New tier names (iteration 3 rename)
     assert tiers["blessing_5"]["name"] == "Little Blessing"
@@ -206,7 +206,7 @@ def test_other_user_cannot_access(other_user_token):
 
 # ---------- Payments ----------
 def test_checkout_and_orders(auth):
-    """Uses existing pre-seeded ready book (5-page, no addon => $7.99)."""
+    """Uses existing pre-seeded ready book (5-page printed storybook => $26.99)."""
     bid = EXISTING_READY_BOOK
     r = requests.post(f"{API}/payments/checkout", headers=auth, json={
         "storybook_id": bid, "origin_url": BASE_URL,
@@ -230,7 +230,7 @@ def test_checkout_and_orders(auth):
     assert ours, f"no order with session_id={session_id}"
     order = ours[0]
     assert order["status"] == "initiated"
-    assert abs(order["amount"] - 7.99) < 0.01, f"amount={order['amount']}"
+    assert abs(order["amount"] - 26.99) < 0.01, f"amount={order['amount']}"
 
 
 def test_checkout_on_generating_returns_409(auth):

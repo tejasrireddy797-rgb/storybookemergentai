@@ -215,7 +215,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, wedding, anniversary, graduation, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, and a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful illustrated storybook." },
-                            { icon: ArrowRight, t: "Preview, unlock & order", d: "Preview your creation, then unlock and place your printed storybook order." },
+                            { icon: ArrowRight, t: "Preview & order", d: "Preview your creation, then pay for and order your printed storybook." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -236,7 +236,7 @@ export default function Landing() {
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(startingPrintPrice)}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Choose your page count, unlock the storybook you love, then place your printed storybook order from your account.
+                            Choose your page count, preview the storybook you love, then pay for and order your printed copy.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">

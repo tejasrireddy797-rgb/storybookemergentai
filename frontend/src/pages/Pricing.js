@@ -15,7 +15,7 @@ export default function Pricing() {
 
     return (
         <PageShell wide eyebrow="Simple, honest pricing" title="Preview free. Printed books start here."
-            intro="Every storybook can be read in full on screen before you buy. When you love it, unlock and place your printed storybook order."
+            intro="Every storybook can be read in full on screen before you buy. When you love it, pay for and order your printed storybook."
             testId="pricing-page">
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-5" data-testid="pricing-tiers">
                 {(pricing?.tiers || []).map((t, i) => (

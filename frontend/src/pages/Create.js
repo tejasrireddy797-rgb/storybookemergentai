@@ -51,7 +51,7 @@ export default function Create() {
     const toggleValue = (v) =>
         setValues((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
 
-    const total = tierForPages(form.page_count).price + (wantPrayer && form.custom_prayer_request.trim() ? CUSTOM_PRAYER_PRICE : 0);
+    const total = tierForPages(form.page_count).printPrice + (wantPrayer && form.custom_prayer_request.trim() ? CUSTOM_PRAYER_PRICE : 0);
 
     const submit = async (e) => {
         e.preventDefault();
@@ -260,11 +260,11 @@ export default function Create() {
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
-                        <span>Checkout unlock charge (required before print ordering)</span>
+                        <span>Pay &amp; Print price</span>
                         <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
                     </div>
                     <p className="px-2 -mt-4 text-sm text-brand-ink2">
-                        Printed storybook price for this size: {money(tierForPages(form.page_count).printPrice)} (includes standard shipping).
+                        Includes one printed storybook and standard shipping.
                     </p>
 
                     <Button type="submit" disabled={loading}

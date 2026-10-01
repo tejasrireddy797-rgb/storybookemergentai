@@ -40,7 +40,7 @@ export const LEGAL_PAGES = {
             ] },
             { h: "7. Data Retention", p: [
                 "We retain information only for as long as reasonably necessary for the purposes described in this Privacy Policy, including providing the Services, maintaining business records, resolving disputes, preventing fraud, enforcing agreements, and complying with legal obligations.",
-                "Customer-uploaded photographs are deleted from our systems once your finished storybook has been downloaded. Only your finished storybook (text and illustrations) remains available in your account so you can download it again. You may delete any storybook from your library at any time.",
+                "Customer-uploaded photographs are retained only as long as needed to create and fulfill your storybook order. Your finished storybook (text and illustrations) remains available in your account. You may delete any storybook from your library at any time.",
                 "Customers may contact us to request deletion, subject to applicable legal requirements and legitimate business needs.",
             ] },
             { h: "8. Security", p: ["We use reasonable administrative, technical, and organizational safeguards designed to protect personal information. However, no internet transmission or electronic storage system can be guaranteed to be completely secure."] },
@@ -70,7 +70,7 @@ export const LEGAL_PAGES = {
             { h: "5. Prohibited Content", p: ["You may not submit content that is unlawful, fraudulent, threatening, abusive, defamatory, sexually exploitative, or intended to facilitate illegal activity. We create only wholesome, faith-centered, family-friendly content and may refuse or remove content that violates these Terms, our content promise, or applicable law."] },
             { h: "6. AI-Generated Content", p: ["Our Services use artificial-intelligence systems. AI-generated content may occasionally contain errors, unexpected visual elements, inaccurate text, or other imperfections. We do not guarantee that every AI-generated element will be perfect. We will make commercially reasonable efforts to provide the purchased Service according to its description. See our AI Disclosure."] },
             { h: "7. Personalized Products", p: ["Because personalized products are created specifically for individual customers, cancellation and refund rights differ from ordinary merchandise. Our Refund Policy forms part of these Terms."] },
-            { h: "8. Digital Delivery", p: ["Digital products are delivered through your account as downloadable files. Customers are responsible for providing an accurate email address and maintaining access to their account."] },
+            { h: "8. Printed Delivery", p: ["Printed storybooks are shipped to the address provided when the order is placed. Customers are responsible for providing accurate contact and shipping information."] },
             { h: "9. Intellectual Property", p: ["Our Website, software, templates, original artwork, branding, designs, text, and other Company-created materials are owned by or licensed to us and are protected by applicable intellectual-property laws. Except for the rights expressly granted in these Terms, no ownership rights are transferred to you."] },
             { h: "10. Customer License to Final Product", p: ["After payment, we grant you a personal, non-exclusive license to use the completed personalized product for personal, non-commercial purposes unless your purchase expressly includes commercial rights. You may not resell, redistribute, sublicense, or commercially exploit our underlying templates, software, characters, or production system."] },
             { h: "11. Copyright Complaints", p: ["If you believe content available through our Services infringes your copyright, contact us through " + C.contact + " with sufficient information for us to evaluate the claim. See our Copyright Policy."] },
@@ -90,8 +90,8 @@ export const LEGAL_PAGES = {
         eyebrow: "Legal",
         intro: "Because our products are personalized and generated specifically for each customer, the following policy applies.",
         sections: [
-            { h: "Preview Before You Pay", p: ["Every storybook can be read in full on screen — text and illustrations — before you purchase. Please review it carefully. Payment unlocks the download of the exact storybook you previewed."] },
-            { h: "No Refunds After Download", p: ["Because each storybook is customized and created specifically for you, purchases are final once the PDF or image files have been downloaded. Please make sure the names, details, and story are exactly as you want them before completing your purchase."] },
+            { h: "Preview Before You Pay", p: ["Every storybook can be read in full on screen — text and illustrations — before you purchase. Please review it carefully. Payment purchases the printed storybook you previewed."] },
+            { h: "Personalized Orders", p: ["Because each printed storybook is customized and created specifically for you, purchases are final once the print order has been submitted. Please make sure the names, details, and story are exactly as you want them before completing your purchase."] },
             { h: "Quality Problems", p: ["If your final product contains a significant technical problem, missing content, a corrupted file, or a material failure to match the purchased product description, contact us within 14 days of purchase. We may, at our discretion and subject to applicable law, correct the product, regenerate the product, provide a replacement, or provide an appropriate refund."] },
             { h: "Customer Input Errors", p: ["We are not responsible for errors caused by incorrect information supplied by the customer, including misspelled names, incorrect dates, incorrect photographs, or incorrect instructions. Because the full preview is free, please check every page before purchasing."] },
             { h: "Duplicate Purchases", p: ["If you accidentally purchase the same storybook more than once, contact us as soon as possible and we will refund the duplicate charge."] },
@@ -144,7 +144,7 @@ export const LEGAL_PAGES = {
                 "You have appropriate authority to provide photographs or information relating to children;",
                 "The content does not knowingly violate another person's intellectual-property, privacy, publicity, or other rights.",
             ] },
-            { h: "How We Use Uploads", p: ["We use uploaded content to provide the personalized Services you request. We do not claim ownership of your personal photographs merely because you upload them. We may temporarily process and store uploaded content through third-party technology providers necessary to provide the Service. Uploaded photographs are deleted from our systems once your finished storybook has been downloaded."] },
+            { h: "How We Use Uploads", p: ["We use uploaded content to provide the personalized Services you request. We do not claim ownership of your personal photographs merely because you upload them. We may temporarily process and store uploaded content through third-party technology providers necessary to provide the Service. Uploaded photographs are retained only as long as needed to create and fulfill your storybook order."] },
             { h: "You Should Not Upload", p: [
                 "Government identification documents;",
                 "Credit-card information;",

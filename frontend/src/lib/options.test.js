@@ -1,8 +1,8 @@
 import { OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, tierForPages, bookPrice } from "./options";
 
 describe("storybook pricing helpers", () => {
-    test("retains digital unlock pricing for checkout calculations", () => {
-        expect(bookPrice({ page_count: 10, custom_prayer: false })).toBe(14.99);
+    test("uses printed-book pricing for checkout calculations", () => {
+        expect(bookPrice({ page_count: 10, custom_prayer: false })).toBe(26.99);
     });
 
     test("exposes print pricing metadata for marketing pages", () => {

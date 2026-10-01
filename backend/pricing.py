@@ -80,7 +80,6 @@ def public_pricing() -> dict:
             **t,
             "price": t["print_amount"] / 100,
             "print_price": t["print_amount"] / 100,
-            "download_price": t["amount"] / 100,
         } for t in TIERS.values()],
         "addons": [{**a, "price": a["amount"] / 100} for a in ADDONS.values()],
     }
