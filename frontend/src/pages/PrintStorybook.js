@@ -7,7 +7,7 @@ import { money, printPriceForPages } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Printer, AlertTriangle, Lock, CheckCircle2, PackageCheck } from "lucide-react";
+import { Loader2, AlertTriangle, Lock, CheckCircle2, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 
 const ORDER_STATUS_STYLE = {
@@ -157,9 +157,9 @@ export default function PrintStorybook() {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg px-6 text-center gap-4" data-testid="print-locked">
                 <Lock className="w-10 h-10 text-brand-sand" />
-                <p className="font-serif text-2xl">Please unlock this storybook before ordering a printed copy.</p>
+                <p className="font-serif text-2xl">Pay & Print to order your printed storybook.</p>
                 <div className="flex gap-3">
-                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white">Unlock</Button></Link>
+                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white">Pay & Print</Button></Link>
                     <Link to={`/preview/${id}`}><Button variant="outline" className="rounded-full">Back to preview</Button></Link>
                 </div>
             </div>
@@ -168,23 +168,21 @@ export default function PrintStorybook() {
 
     return (
         <div className="min-h-screen bg-brand-bg text-black">
-            <div className="print:hidden sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-black/10 px-4 py-3 flex justify-between gap-3">
-                <Button variant="outline" className="rounded-full" onClick={() => navigate(`/download/${id}`)}>Back to downloads</Button>
-                <Button className="rounded-full bg-brand-sage text-white gap-2" onClick={() => window.print()} data-testid="print-storybook-button">
-                    <Printer className="w-4 h-4" /> Browser print preview
-                </Button>
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-black/10 px-4 py-3 flex gap-3">
+                <Button variant="outline" className="rounded-full" onClick={() => navigate(`/preview/${id}`)}>Back to storybook</Button>
+                <Button variant="outline" className="rounded-full" onClick={() => navigate(`/keepsake/${id}`)}>Gift link</Button>
             </div>
             <main className="max-w-6xl mx-auto p-6 sm:p-10">
-                <section className="print:hidden grid xl:grid-cols-[1.05fr_0.95fr] gap-8 items-start">
+                <section className="grid xl:grid-cols-[1.05fr_0.95fr] gap-8 items-start">
                     <div className="bg-white rounded-3xl border border-black/5 soft-shadow p-6" data-testid="print-order-form-card">
                         <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">Printed copies</p>
                         <h1 className="font-serif text-4xl mt-2">Order your keepsake</h1>
                         <p className="text-brand-ink2 mt-2">
-                            Submit your shipping address and quantity here. We&apos;ll create a Printful print order after payment is confirmed.
+                            Enter your delivery address to place the printed copy you paid for. We&apos;ll submit the order to our print partner.
                         </p>
                         {book && (
                             <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
-                                This {book.page_count}-page printed storybook is {money(unitPrice)} per copy and includes standard shipping (tax may apply).
+                                Your {book.page_count}-page printed storybook includes standard shipping. No second payment is needed.
                             </p>
                         )}
 
@@ -208,7 +206,7 @@ export default function PrintStorybook() {
                             </div>
                         )}
 
-                        <form className="mt-6 grid sm:grid-cols-2 gap-4" onSubmit={submit} data-testid="print-order-form">
+                        {storybookOrders.length === 0 && <form className="mt-6 grid sm:grid-cols-2 gap-4" onSubmit={submit} data-testid="print-order-form">
                             <div className="sm:col-span-2 space-y-2">
                                 <Label htmlFor="print-contact-email">Contact email</Label>
                                 <Input id="print-contact-email" type="email" required value={form.contact_email} onChange={(e) => setField("contact_email", e.target.value)} data-testid="print-contact-email" />
@@ -218,8 +216,8 @@ export default function PrintStorybook() {
                                 <Input id="print-name" required value={form.name} onChange={(e) => setField("name", e.target.value)} data-testid="print-name" />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="print-quantity">Quantity</Label>
-                                <Input id="print-quantity" type="number" min="1" max="20" required value={form.quantity} onChange={(e) => setField("quantity", e.target.value)} data-testid="print-quantity" />
+                                <Label>Quantity</Label>
+                                <p className="text-sm text-brand-ink2">1 paid copy</p>
                             </div>
                             <div className="sm:col-span-2 space-y-2">
                                 <Label htmlFor="print-street1">Street address</Label>
@@ -252,23 +250,23 @@ export default function PrintStorybook() {
                             <div className="sm:col-span-2 flex flex-wrap gap-3 pt-2">
                                 <Button type="submit" disabled={submitting} className="rounded-full bg-brand-sand hover:bg-brand-sandDark text-white px-6" data-testid="print-order-submit">
                                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageCheck className="w-4 h-4" />}
-                                    Place print order
+                                    Place prepaid print order
                                 </Button>
                                 <p className="text-sm text-brand-ink2 self-center">
-                                    Paid storybooks only. The API will block unpaid books and show provider/configuration errors here.
+                                    Payment covers one printed copy. You can track your order here after placing it.
                                 </p>
                             </div>
-                        </form>
+                        </form>}
                         <div className="mt-6 rounded-2xl bg-brand-bgAlt border border-black/5 p-4 text-sm text-brand-ink2" data-testid="print-pricing-summary">
                             <div className="flex items-center justify-between gap-4">
-                                <span>Printed copy price</span>
+                                <span>Printed copy paid at checkout</span>
                                 <span className="font-medium text-brand-ink">{money(unitPrice)} each</span>
                             </div>
                             <div className="flex items-center justify-between gap-4 mt-2">
-                                <span>Estimated merchandise total</span>
+                                <span>Order total (already paid)</span>
                                 <span className="font-medium text-brand-ink">{money(merchandiseTotal)}</span>
                             </div>
-                            <p className="mt-2">Price shown includes standard shipping. Final tax (if applicable) is confirmed by the print provider.</p>
+                            <p className="mt-2">Standard shipping is included. No additional payment is collected here.</p>
                         </div>
                     </div>
 
@@ -285,7 +283,7 @@ export default function PrintStorybook() {
                                         For {book.recipient_name} · {book.page_count} pages · {book.art_style}
                                     </p>
                                     <p className="text-sm text-brand-ink2 mt-4">
-                                        Your payment is confirmed, so you can order physical copies shipped to you through Printful or use the browser print preview.
+                                        Your payment is confirmed for one printed copy. Add your delivery address to place your order.
                                     </p>
                                 </div>
                             </div>
@@ -341,37 +339,6 @@ export default function PrintStorybook() {
                     </div>
                 </section>
 
-                <section className="mt-12 print:mt-0 bg-white rounded-3xl border border-black/5 soft-shadow print:border-0 print:rounded-none print:shadow-none">
-                    <div className="print:hidden px-6 pt-6">
-                        <h2 className="font-serif text-3xl">Browser print preview</h2>
-                        <p className="text-sm text-brand-ink2 mt-2">
-                            Need a home printer copy right away? Use the button above. The form stays hidden during browser printing.
-                        </p>
-                    </div>
-                    <div className="max-w-3xl mx-auto p-6 sm:p-10">
-                        <h3 className="font-serif text-4xl">{book.title}</h3>
-                        <p className="mt-2 text-sm">For {book.recipient_name}</p>
-                        {book.dedication && <p className="mt-6 italic">{book.dedication}</p>}
-                        {book.cover_image && <img src={book.cover_image} alt={`${book.title} cover`} className="mt-6 w-full rounded-lg border border-black/10" />}
-                        <section className="mt-8 space-y-10">
-                            {(book.pages || []).map((page) => (
-                                <article key={page.page_number} className="break-inside-avoid-page">
-                                    <h4 className="font-serif text-2xl mb-3">Page {page.page_number}</h4>
-                                    {page.image_base64 && (
-                                        <img src={page.image_base64} alt={`Page ${page.page_number}`} className="w-full rounded-lg border border-black/10 mb-4" />
-                                    )}
-                                    <p className="leading-7 whitespace-pre-wrap">{page.text}</p>
-                                </article>
-                            ))}
-                        </section>
-                        {book.closing_blessing && (
-                            <section className="mt-10 border-t border-black/10 pt-6 break-inside-avoid-page">
-                                <h4 className="font-serif text-2xl mb-3">Closing Blessing</h4>
-                                <p className="leading-7 whitespace-pre-wrap">{book.closing_blessing}</p>
-                            </section>
-                        )}
-                    </div>
-                </section>
             </main>
         </div>
     );

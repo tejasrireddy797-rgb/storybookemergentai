@@ -1,19 +1,33 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 
+const mockNavigate = jest.fn();
 jest.mock("react-router-dom", () => ({
     Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
     NavLink: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
-    useNavigate: () => () => {},
+    useNavigate: () => mockNavigate,
     useParams: () => ({ id: "book-1" }),
+    useSearchParams: () => [new URLSearchParams("session_id=cs_1&book=book-1")],
 }), { virtual: true });
 
 jest.mock("@/components/Navbar", () => () => <nav>Navbar</nav>, { virtual: true });
 jest.mock("@/components/Footer", () => () => <footer>Footer</footer>, { virtual: true });
 jest.mock("@/components/CookieBanner", () => () => <div>CookieBanner</div>, { virtual: true });
 jest.mock("@/components/ui/button", () => ({ Button: ({ children, ...props }) => <button {...props}>{children}</button> }), { virtual: true });
-jest.mock("@/components/PageShell", () => ({ children, testId }) => <div data-testid={testId}>{children}</div>, { virtual: true });
 jest.mock("@/components/BookReader", () => () => <div>BookReader</div>, { virtual: true });
-jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: jest.fn() } }), { virtual: true });
+jest.mock("@/components/PageShell", () => ({ title, intro, children }) => <main><h1>{title}</h1><p>{intro}</p>{children}</main>, { virtual: true });
+jest.mock("@/pages/printOrder", () => ({
+    blankPrintOrderForm: { quantity: "1", country_code: "US" },
+    buildPrintOrderPayload: jest.fn(),
+    matchesStorybookPrintOrder: jest.fn(),
+}), { virtual: true });
+jest.mock("@/components/ui/input", () => ({ Input: (props) => <input {...props} /> }), { virtual: true });
+jest.mock("@/components/ui/label", () => ({ Label: (props) => <label {...props} /> }), { virtual: true });
+jest.mock("@/components/ui/textarea", () => ({ Textarea: (props) => <textarea {...props} /> }), { virtual: true });
+jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: jest.fn() }, formatApiErrorDetail: () => "Error" }), { virtual: true });
+jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { email: "reader@example.com" } }) }), { virtual: true });
+
 const mockOccasionDetails = [
     { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake.", image: "https://example.com/birthday.jpg" },
     { title: "Graduation", group: "Milestones", desc: "Capture pride and encouragement for a new chapter ahead.", image: "https://example.com/graduation.jpg" },
@@ -32,7 +46,11 @@ jest.mock("@/lib/options", () => ({
         { pages: 10, name: "Heartfelt Story", printPrice: 26.99, popular: true },
     ],
     money: (n) => `$${Number(n).toFixed(2)}`,
-    bookPrice: () => 14.99,
+    bookPrice: () => 26.99,
+    tierForPages: () => ({ name: "Heartfelt Story", pages: 10, price: 26.99, printPrice: 26.99 }),
+    printPriceForPages: () => 26.99,
+    CUSTOM_PRAYER_PRICE: 2.99,
+    PRINT_SHIPPING_PRICE: 7.60,
 }), { virtual: true });
 
 describe("public copy regressions", () => {
@@ -42,6 +60,55 @@ describe("public copy regressions", () => {
         expect(GEN_STEPS[0]).not.toContain("Praying");
     });
 
+    describe("print-only purchase pages", () => {
+        const book = { id: "book-1", title: "Our Story", recipient_name: "Grace", page_count: 10, pages: [], is_paid: false, status: "ready" };
+        const api = require("@/lib/api").default;
+        let container;
+        let root;
+
+        beforeEach(() => {
+            global.IS_REACT_ACT_ENVIRONMENT = true;
+            container = document.createElement("div");
+            document.body.appendChild(container);
+            root = createRoot(container);
+            api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
+                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 26.99, features: [] }], addons: [] }
+                : path.startsWith("/payments/status/")
+                    ? { payment_status: "paid" }
+                    : path === "/orders" ? [] : book }));
+        });
+        afterEach(async () => {
+            await act(async () => root.unmount());
+            container.remove();
+            api.get.mockReset();
+        });
+
+        test.each([
+            ["Checkout", false, "Pay & Print"],
+            ["Viewer", false, "Pay & Print"],
+            ["Download", false, "Pay & Print"],
+            ["PrintStorybook", false, "Pay & Print"],
+            ["PaymentSuccess", false, "Complete print order"],
+            ["Pricing", false, "Pay & Print"],
+            ["Orders", false, "Pay & Print"],
+            ["Viewer", true, "Complete print order"],
+            ["Checkout", true, "Complete print order"],
+            ["Download", true, "View print order"],
+            ["PrintStorybook", true, "Place prepaid print order"],
+        ])("%s (paid: %s) displays print actions without digital sales copy", async (page, paid, action) => {
+            api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
+                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 26.99, features: [] }], addons: [] }
+                : path.startsWith("/payments/status/")
+                    ? { payment_status: "paid" }
+                    : path === "/orders" || path === "/print-orders" ? [] : { ...book, is_paid: paid } }));
+            const Component = require(`./${page}`).default;
+            await act(async () => root.render(<Component />));
+            expect(container.textContent).toContain(action);
+            expect(container.textContent).not.toMatch(/unlock|download|digital files|printable pdf/i);
+            expect(container.querySelector('[download]')).toBeNull();
+        });
+    });
+
     test("landing hero hides sign-in/create buttons and christian-marketing wording", () => {
         const Landing = require("./Landing").default;
         const markup = renderToStaticMarkup(<Landing />);
@@ -49,6 +116,9 @@ describe("public copy regressions", () => {
         expect(markup).not.toContain("data-testid=\"hero-start\"");
         expect(markup).not.toContain("data-testid=\"hero-signin\"");
         expect(markup.toLowerCase()).not.toContain("christian");
+        expect(markup).toContain("Preview &amp; order");
+        expect(markup).toContain("Preview your creation, then pay for and order your printed storybook.");
+        expect(markup).not.toMatch(/unlock|download/i);
     });
 
     test("occasion cards show an image that matches each card title", () => {

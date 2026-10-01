@@ -4,7 +4,7 @@ import api from "@/lib/api";
 import { bookPrice, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
-import { Loader2, ArrowLeft, BookHeart, Lock, Download, HeartHandshake, AlertTriangle } from "lucide-react";
+import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer } from "lucide-react";
 
 export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
 
@@ -100,20 +100,20 @@ export default function Viewer() {
                 <BookReader book={book} locked={locked} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
 
-            {/* Unlock / download bar */}
+            {/* Print order bar */}
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to place your printed storybook order.</p>
-                        <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-unlock">
-                            <Download className="w-4 h-4" /> Unlock for print · {money(bookPrice(book))}
+                        <p className="text-sm text-white/80">Free preview · One printed copy with standard shipping for {money(bookPrice(book))}.</p>
+                        <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
+                            <Printer className="w-4 h-4" /> Pay & Print
                         </Button>
                     </>
                 ) : (
                     <>
-                        <p className="text-sm text-white/80">This storybook is yours. Place printed-copy orders from your library anytime.</p>
-                        <Button onClick={() => navigate(`/download/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-download">
-                            <Download className="w-4 h-4" /> Print options
+                        <p className="text-sm text-white/80">Payment complete. Finish your print order with your delivery address.</p>
+                        <Button onClick={() => navigate(`/print/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-print">
+                            <Printer className="w-4 h-4" /> Complete print order
                         </Button>
                     </>
                 )}

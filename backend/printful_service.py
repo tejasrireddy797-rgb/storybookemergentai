@@ -8,6 +8,12 @@ import requests
 logger = logging.getLogger(__name__)
 
 
+class PrintfulRejected(RuntimeError):
+    def __init__(self, status_code: int, message: str):
+        self.status_code = status_code
+        super().__init__(message)
+
+
 class PrintfulService:
     def __init__(self):
         self.base_url = os.environ.get("PRINTFUL_API_BASE_URL", "https://api.printful.com").rstrip("/")
@@ -34,7 +40,7 @@ class PrintfulService:
                 if resp.status_code in (408, 429, 500, 502, 503, 504):
                     raise RuntimeError(f"retryable status {resp.status_code}: {resp.text[:200]}")
                 if resp.status_code >= 400:
-                    raise RuntimeError(f"Printful request failed ({resp.status_code}): {resp.text[:300]}")
+                    raise PrintfulRejected(resp.status_code, f"Printful request failed ({resp.status_code}): {resp.text[:300]}")
                 if not resp.content:
                     return {}
                 payload = resp.json()
@@ -42,6 +48,8 @@ class PrintfulService:
                     return payload["result"]
                 return payload if isinstance(payload, dict) else {}
             except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, PrintfulRejected):
+                    raise
                 last_exc = exc
                 logger.warning("printful request attempt %s/%s failed: %s", attempt + 1, retries, exc)
                 if attempt < retries - 1:

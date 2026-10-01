@@ -260,11 +260,11 @@ export default function Create() {
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
-                        <span>Checkout unlock charge (required before print ordering)</span>
+                        <span>One printed storybook (pay after your free preview)</span>
                         <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
                     </div>
                     <p className="px-2 -mt-4 text-sm text-brand-ink2">
-                        Printed storybook price for this size: {money(tierForPages(form.page_count).printPrice)} (includes standard shipping).
+                        Includes standard shipping. Add your delivery address after payment.
                     </p>
 
                     <Button type="submit" disabled={loading}
