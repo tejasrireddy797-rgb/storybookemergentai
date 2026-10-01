@@ -116,12 +116,19 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
     if book.get("status", "ready") != "ready":
         raise HTTPException(status_code=409, detail="Storybook is still being created")
     if book.get("is_paid"):
-        raise HTTPException(status_code=409, detail="This storybook is already unlocked")
+        raise HTTPException(status_code=409, detail="This storybook has already been purchased")
 
     tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
     addons: List[str] = ["custom_prayer"] if book.get("custom_prayer") else []
-    line_items = [_line_item(tier["lookup_key"], f"Stories We Wrote — {tier['name']}", tier["amount"])]
-    amount = tier["amount"]
+    line_items = [{
+        "price_data": {
+            "currency": "usd",
+            "unit_amount": tier["print_amount"],
+            "product_data": {"name": f"Stories We Wrote — {tier['name']} printed storybook (standard shipping included)"},
+        },
+        "quantity": 1,
+    }]
+    amount = tier["print_amount"]
     for a in addons:
         line_items.append(_line_item(ADDONS[a]["lookup_key"], ADDONS[a]["name"], ADDONS[a]["amount"]))
         amount += ADDONS[a]["amount"]

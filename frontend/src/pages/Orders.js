@@ -21,14 +21,14 @@ export default function Orders() {
     }, []);
 
     return (
-        <PageShell wide eyebrow="Your purchases" title="My Orders" intro="Every storybook you've unlocked, with downloads that never expire." testId="orders-page">
+        <PageShell wide eyebrow="Your purchases" title="My Orders" intro="Your storybook purchases and printed orders." testId="orders-page">
             {orders === null ? (
                 <Loader2 className="w-8 h-8 animate-spin text-brand-sand" />
             ) : orders.length === 0 ? (
                 <div className="text-center py-20 border border-dashed border-brand-sandLight rounded-3xl bg-white/50" data-testid="orders-empty">
                     <Receipt className="w-10 h-10 text-brand-sandLight mx-auto mb-4" strokeWidth={1.5} />
                     <h2 className="font-serif text-3xl font-medium">No orders yet</h2>
-                    <p className="text-brand-ink2 mt-2 mb-6">Preview a storybook and unlock it to see it here.</p>
+                    <p className="text-brand-ink2 mt-2 mb-6">Preview a storybook, then Pay & Print to see your order here.</p>
                     <Link to="/dashboard"><Button className="rounded-full bg-brand-sage text-white h-11 px-7" data-testid="orders-go-library">My Storybooks</Button></Link>
                 </div>
             ) : (
@@ -51,8 +51,8 @@ export default function Orders() {
                             </span>
                             <div className="md:text-right">
                                 {o.status === "paid" ? (
-                                    <Link to={`/download/${o.storybook_id}`}>
-                                        <Button size="sm" className="rounded-full bg-brand-sage text-white" data-testid={`order-download-${o.id}`}>Download</Button>
+                                    <Link to={`/print/${o.storybook_id}`}>
+                                        <Button size="sm" className="rounded-full bg-brand-sage text-white" data-testid={`order-print-${o.id}`}>Print order</Button>
                                     </Link>
                                 ) : o.status === "initiated" ? (
                                     <Link to={`/checkout/${o.storybook_id}`}>

@@ -31,15 +31,15 @@ def test_calculate_costs_rejects_invalid_page_count():
         calculate_costs(7, 1)
 
 
-def test_public_pricing_surfaces_print_and_download_prices():
+def test_public_pricing_surfaces_print_price_only():
     payload = public_pricing()
     tiers = {tier["id"]: tier for tier in payload["tiers"]}
 
     assert payload["print_shipping_price"] == 7.6
     assert tiers["blessing_5"]["price"] == 26.99
-    assert tiers["blessing_5"]["download_price"] == 7.99
+    assert "download_price" not in tiers["blessing_5"]
     assert tiers["storybook_10"]["price"] == 26.99
-    assert "Printed storybook price includes standard shipping" in tiers["storybook_10"]["features"]
+    assert "One printed copy with standard shipping" in tiers["storybook_10"]["features"]
 
 
 def test_validate_shipping_address_requires_us_state():
@@ -160,7 +160,7 @@ def test_map_shipping_level_supports_express():
     assert print_orders._map_shipping_level("priority") == "EXPRESS"
 
 
-def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypatch):
+def test_create_print_order_keeps_reservation_on_ambiguous_printful_failure(monkeypatch):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
     monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
@@ -168,6 +168,9 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypa
     class _Storybooks:
         async def find_one(self, _query):
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
+
+        async def update_one(self, _query, update):
+            return type("Result", (), {"modified_count": 1})()
 
     class _PrintOrders:
         async def insert_one(self, _doc):
@@ -213,8 +216,8 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypa
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
     assert exc.value.status_code == 502
-    assert any(path.endswith("/interior.pdf") for path in scrubbed)
-    assert any(path.endswith("/cover.pdf") for path in scrubbed)
+    assert not scrubbed
+    assert "contact support" in exc.value.detail
 
 
 def test_create_print_order_builds_printful_payload_and_persists_order_id(monkeypatch):
@@ -226,8 +229,17 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     captured_payloads = []
 
     class _Storybooks:
+        placed = False
+
         async def find_one(self, _query):
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
+
+        async def update_one(self, _query, update):
+            if "$set" in update:
+                if self.placed:
+                    return type("Result", (), {"modified_count": 0})()
+                self.placed = True
+            return type("Result", (), {"modified_count": 1})()
 
     class _InsertResult:
         inserted_id = "507f1f77bcf86cd799439099"
@@ -249,6 +261,7 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     monkeypatch.setattr(print_orders, "build_print_interior_pdf", lambda *_a, **_k: b"%PDF interior")
     monkeypatch.setattr(print_orders, "build_print_cover_pdf", lambda *_a, **_k: b"%PDF cover")
     monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://example.com/{path}"})
+    monkeypatch.setattr(print_orders, "scrub_object", lambda *_a: None)
     def _capture(payload):
         captured_payloads.append(payload)
         return {"id": "po_123", "status": "pending"}
@@ -271,6 +284,12 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
         shipping_level="MAIL",
     )
 
+    extra_copy = body.model_copy(update={"quantity": 2})
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(extra_copy, current={"_id": "u-1", "email": "jane@example.com"}))
+    assert exc.value.status_code == 422
+    assert not captured_payloads
+
     response = asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
 
     assert response["printfulOrderId"] == "po_123"
@@ -278,6 +297,11 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     assert inserted_docs[0]["printfulOrderId"] == "po_123"
     assert captured_payloads[0]["shipping"] == "STANDARD"
     assert captured_payloads[0]["recipient"]["name"] == "Jane Doe"
+    assert captured_payloads[0]["items"][0]["quantity"] == 1
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
+    assert exc.value.status_code == 409
+    assert len(captured_payloads) == 1
     assert captured_payloads[0]["items"][0]["sync_variant_id"] == 100
     files = captured_payloads[0]["items"][0]["files"]
     assert files[0]["type"] == "cover"

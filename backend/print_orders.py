@@ -197,6 +197,8 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
     if storybook.get("page_count") != body.page_count:
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
+    if body.quantity != 1:
+        raise HTTPException(status_code=422, detail="Payment covers one printed copy")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
     cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
@@ -265,20 +267,24 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     if not printful_payload["recipient"]["email"]:
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
+    reserved = await db.storybooks.update_one(
+        {"_id": storybook["_id"], "is_paid": True, "print_order_placed": {"$ne": True}},
+        {"$set": {"print_order_placed": True}},
+    )
+    if not reserved.modified_count:
+        await asyncio.to_thread(scrub_object, interior_path)
+        await asyncio.to_thread(scrub_object, cover_path)
+        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
     try:
         printful_resp = await asyncio.to_thread(printful_service.create_order, printful_payload)
     except Exception:  # noqa: BLE001
-        await asyncio.to_thread(scrub_object, interior_path)
-        await asyncio.to_thread(scrub_object, cover_path)
         logger.exception("failed to create printful order")
-        raise HTTPException(status_code=502, detail="Printful print service is unavailable")
+        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
 
     job_id = _extract_printful_order_id(printful_resp)
     if not job_id:
-        await asyncio.to_thread(scrub_object, interior_path)
-        await asyncio.to_thread(scrub_object, cover_path)
         logger.error("printful response missing order id: %s", printful_resp)
-        raise HTTPException(status_code=502, detail="Printful response did not include an order ID")
+        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
     status = str(printful_resp.get("status") or "pending")
     order = PrintOrder(
         order_id=order_id,
