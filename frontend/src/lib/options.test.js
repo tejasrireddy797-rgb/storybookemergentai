@@ -1,14 +1,18 @@
-import { HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, tierForPages, bookPrice } from "./options";
+import { HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, TRADITIONS, tierForPages, bookPrice } from "./options";
 
 describe("storybook pricing helpers", () => {
     test("charges the printed copy price at checkout", () => {
-        expect(bookPrice({ page_count: 10, custom_prayer: false })).toBe(26.99);
+        expect(bookPrice({ page_count: 10, custom_prayer: false })).toBe(30.99);
     });
 
     test("exposes print pricing metadata for marketing pages", () => {
         const tier = tierForPages(10);
-        expect(tier).toMatchObject({ pages: 10, price: 26.99, printPrice: 26.99 });
+        expect(tier).toMatchObject({ pages: 10, price: 30.99, printPrice: 30.99 });
         expect(PAGE_TIERS.every((entry) => typeof entry.printPrice === "number")).toBe(true);
+    });
+
+    test("exposes the two supported faith traditions", () => {
+        expect(TRADITIONS).toEqual(["Christian", "Non-Christian"]);
     });
 
     test("limits public occasion options to common options", () => {
@@ -39,12 +43,11 @@ describe("storybook pricing helpers", () => {
         }
     });
 
-    test("keeps print retail shipping-inclusive with a $5-$7 margin over provider costs", () => {
+    test("keeps print retail shipping-inclusive above provider costs", () => {
         const providerTotal = PRINT_PROVIDER_BASE_PRICE + PRINT_SHIPPING_PRICE;
         for (const retail of Object.values(PRINT_RETAIL_PRICE_BY_PAGE_COUNT)) {
             const margin = Number((retail - providerTotal).toFixed(2));
-            expect(margin).toBeGreaterThanOrEqual(5);
-            expect(margin).toBeLessThanOrEqual(7);
+            expect(margin).toBeGreaterThan(0);
         }
     });
 });

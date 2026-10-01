@@ -127,7 +127,7 @@ export default function Create() {
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label>Christian tradition</Label>
+                                <Label>Faith tradition</Label>
                                 <Select value={form.tradition} onValueChange={(v) => set("tradition", v)}>
                                     <SelectTrigger className="h-11 bg-brand-bg" data-testid="select-tradition"><SelectValue /></SelectTrigger>
                                     <SelectContent>
