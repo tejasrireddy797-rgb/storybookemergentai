@@ -53,7 +53,7 @@ export default function PrintStorybook() {
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
     );
-    const quantity = Math.max(1, Number(form.quantity) || 1);
+    const hasPlacedOrder = storybookOrders.some((order) => !["cancelled", "failed"].includes(String(order.status || "").toLowerCase()));
     const unitPrice = printPriceForPages(book?.page_count || 0);
 
     useEffect(() => {
@@ -242,9 +242,9 @@ export default function PrintStorybook() {
                                 <Input id="print-phone" value={form.phone_number} onChange={(e) => setField("phone_number", e.target.value)} data-testid="print-phone" />
                             </div>
                             <div className="sm:col-span-2 flex flex-wrap gap-3 pt-2">
-                                <Button type="submit" disabled={submitting} className="rounded-full bg-brand-sand hover:bg-brand-sandDark text-white px-6" data-testid="print-order-submit">
+                                <Button type="submit" disabled={submitting || hasPlacedOrder} className="rounded-full bg-brand-sand hover:bg-brand-sandDark text-white px-6" data-testid="print-order-submit">
                                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageCheck className="w-4 h-4" />}
-                                    Place print order
+                                    {hasPlacedOrder ? "Print order placed" : "Place print order"}
                                 </Button>
                                 <p className="text-sm text-brand-ink2 self-center">
                                     No additional payment is required.
@@ -255,10 +255,6 @@ export default function PrintStorybook() {
                             <div className="flex items-center justify-between gap-4">
                                 <span>Paid at checkout</span>
                                 <span className="font-medium text-brand-ink">{money(unitPrice)}</span>
-                            </div>
-                            <div className="flex items-center justify-between gap-4 mt-2">
-                                <span>Quantity</span>
-                                <span className="font-medium text-brand-ink">{quantity}</span>
                             </div>
                             <p className="mt-2">Price shown includes standard shipping. Final tax (if applicable) is confirmed by the print provider.</p>
                         </div>

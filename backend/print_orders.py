@@ -197,6 +197,15 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
     if storybook.get("page_count") != body.page_count:
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
+    existing_order = await db.print_orders.find_one({
+        "$and": [
+            _storybook_query(body.storybook_id),
+            _orders_by_owner_query(str(current["_id"])),
+            {"status": {"$nin": ["cancelled", "failed", "CANCELLED", "FAILED"]}},
+        ]
+    })
+    if existing_order:
+        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
     cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)

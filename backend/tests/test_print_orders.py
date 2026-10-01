@@ -170,6 +170,9 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypa
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
 
     class _PrintOrders:
+        async def find_one(self, _query):
+            return None
+
         async def insert_one(self, _doc):
             raise AssertionError("insert_one should not be called when Printify creation fails")
 
@@ -233,6 +236,9 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
         inserted_id = "507f1f77bcf86cd799439099"
 
     class _PrintOrders:
+        async def find_one(self, _query):
+            return None
+
         async def insert_one(self, doc):
             inserted_docs.append(doc)
             return _InsertResult()
@@ -284,6 +290,46 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     assert files[0]["url"].endswith("/print-orders/print-abc123abc123ab/cover.pdf")
     assert files[1]["type"] == "interior"
     assert files[1]["url"].endswith("/print-orders/print-abc123abc123ab/interior.pdf")
+
+
+def test_create_print_order_rejects_duplicate_fulfillment(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
+    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+
+    class _Storybooks:
+        async def find_one(self, _query):
+            return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "status": "ready", "is_paid": True}
+
+    class _PrintOrders:
+        async def find_one(self, query):
+            assert query["$and"][0] == print_orders._storybook_query("507f1f77bcf86cd799439011")
+            return {"orderId": "print-existing", "status": "pending"}
+
+    class _DB:
+        storybooks = _Storybooks()
+        print_orders = _PrintOrders()
+
+    monkeypatch.setattr(print_orders, "db", _DB())
+    body = CreatePrintOrderInput(
+        storybook_id="507f1f77bcf86cd799439011",
+        page_count=5,
+        shipping_address=ShippingAddress(
+            name="Jane Doe",
+            street1="123 Main",
+            city="Charlotte",
+            state_code="NC",
+            country_code="US",
+            postcode="28202",
+        ),
+        contact_email="jane@example.com",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "A print order has already been placed for this storybook"
 
 
 def test_printful_webhook_returns_404_when_order_missing(monkeypatch):
