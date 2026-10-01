@@ -169,6 +169,9 @@ def test_create_print_order_cleans_up_uploaded_pdfs_on_printful_failure(monkeypa
         async def find_one(self, _query):
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
 
+        async def update_one(self, _query, _update):
+            return type("Result", (), {"modified_count": 1})()
+
     class _PrintOrders:
         async def find_one(self, _query):
             return None
@@ -231,6 +234,9 @@ def test_create_print_order_builds_printful_payload_and_persists_order_id(monkey
     class _Storybooks:
         async def find_one(self, _query):
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
+
+        async def update_one(self, _query, _update):
+            return type("Result", (), {"modified_count": 1})()
 
     class _InsertResult:
         inserted_id = "507f1f77bcf86cd799439099"
@@ -330,6 +336,32 @@ def test_create_print_order_rejects_duplicate_fulfillment(monkeypatch):
 
     assert exc.value.status_code == 409
     assert exc.value.detail == "A print order has already been placed for this storybook"
+
+
+def test_create_print_order_rejects_multiple_copies(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
+    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
+    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+    body = CreatePrintOrderInput(
+        storybook_id="507f1f77bcf86cd799439011",
+        page_count=5,
+        quantity=2,
+        shipping_address=ShippingAddress(
+            name="Jane Doe",
+            street1="123 Main",
+            city="Charlotte",
+            state_code="NC",
+            country_code="US",
+            postcode="28202",
+        ),
+        contact_email="jane@example.com",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
+
+    assert exc.value.status_code == 422
+    assert exc.value.detail == "This purchase includes exactly one printed storybook"
 
 
 def test_printful_webhook_returns_404_when_order_missing(monkeypatch):

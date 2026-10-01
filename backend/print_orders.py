@@ -180,6 +180,8 @@ def _map_shipping_level(level: str) -> str:
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
     _require_printful_configured()
+    if body.quantity != 1:
+        raise HTTPException(status_code=422, detail="This purchase includes exactly one printed storybook")
     try:
         validate_shipping_address(body.shipping_address)
         costs = calculate_costs(body.page_count, body.quantity)
@@ -201,22 +203,49 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         "$and": [
             _storybook_query(body.storybook_id),
             _orders_by_owner_query(str(current["_id"])),
-            {"status": {"$nin": ["cancelled", "failed", "CANCELLED", "FAILED"]}},
+            {"status": {"$nin": ["canceled", "cancelled", "failed", "CANCELED", "CANCELLED", "FAILED"]}},
         ]
     })
     if existing_order:
         raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
+    retryable_order = await db.print_orders.find_one({
+        "$and": [
+            _storybook_query(body.storybook_id),
+            _orders_by_owner_query(str(current["_id"])),
+            {"status": {"$in": ["canceled", "cancelled", "failed", "CANCELED", "CANCELLED", "FAILED"]}},
+        ]
+    })
+    if retryable_order:
+        await db.storybooks.update_one(
+            {"_id": ObjectId(body.storybook_id)},
+            {"$set": {"print_order_claimed": False}},
+        )
+    claim = await db.storybooks.update_one(
+        {
+            "_id": ObjectId(body.storybook_id),
+            "user_id": str(current["_id"]),
+            "is_paid": True,
+            "print_order_claimed": {"$ne": True},
+        },
+        {"$set": {"print_order_claimed": True}},
+    )
+    if claim.modified_count != 1:
+        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
     cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
-    interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
-    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
     try:
+        interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
+        cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
         interior_url, interior_md5 = await _upload_pdf(interior_path, interior_pdf)
         cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf)
     except Exception:  # noqa: BLE001
+        await db.storybooks.update_one(
+            {"_id": ObjectId(body.storybook_id)},
+            {"$set": {"print_order_claimed": False}},
+        )
         logger.exception("failed to upload print PDFs")
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
@@ -237,6 +266,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     try:
         variant_id_int = int(variant_id)
     except ValueError:
+        await db.storybooks.update_one(
+            {"_id": ObjectId(body.storybook_id)},
+            {"$set": {"print_order_claimed": False}},
+        )
         raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
     shipping = _map_shipping_level(body.shipping_level)
     merchandise_total = round(line_item.unit_price * line_item.quantity, 2)
@@ -272,6 +305,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         },
     }
     if not printful_payload["recipient"]["email"]:
+        await db.storybooks.update_one(
+            {"_id": ObjectId(body.storybook_id)},
+            {"$set": {"print_order_claimed": False}},
+        )
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
     try:
@@ -279,6 +316,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     except Exception:  # noqa: BLE001
         await asyncio.to_thread(scrub_object, interior_path)
         await asyncio.to_thread(scrub_object, cover_path)
+        await db.storybooks.update_one(
+            {"_id": ObjectId(body.storybook_id)},
+            {"$set": {"print_order_claimed": False}},
+        )
         logger.exception("failed to create printful order")
         raise HTTPException(status_code=502, detail="Printful print service is unavailable")
 

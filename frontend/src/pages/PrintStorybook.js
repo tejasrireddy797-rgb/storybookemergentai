@@ -53,7 +53,7 @@ export default function PrintStorybook() {
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
     );
-    const hasPlacedOrder = storybookOrders.some((order) => !["cancelled", "failed"].includes(String(order.status || "").toLowerCase()));
+    const hasPlacedOrder = storybookOrders.some((order) => !["canceled", "cancelled", "failed"].includes(String(order.status || "").toLowerCase()));
     const unitPrice = printPriceForPages(book?.page_count || 0);
 
     useEffect(() => {
