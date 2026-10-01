@@ -56,10 +56,10 @@ export const ART_STYLES = [
 
 const HERO_OCCASION_TITLES = ["Birthday", "Wedding / Anniversary", "Graduation"];
 
-export const HERO_OCCASIONS = HERO_OCCASION_TITLES.map((title) => {
-    const occasion = OCCASION_DETAILS.find((o) => o.title === title);
-    return { title: occasion.title, desc: occasion.desc, url: occasion.image };
-});
+export const HERO_OCCASIONS = OCCASION_DETAILS
+    .filter((o) => HERO_OCCASION_TITLES.includes(o.title))
+    .sort((a, b) => HERO_OCCASION_TITLES.indexOf(a.title) - HERO_OCCASION_TITLES.indexOf(b.title))
+    .map((o) => ({ title: o.title, desc: o.desc, url: o.image }));
 
 export const PRINT_PROVIDER_BASE_PRICE = 13.00;
 export const PRINT_SHIPPING_PRICE = 7.60;
