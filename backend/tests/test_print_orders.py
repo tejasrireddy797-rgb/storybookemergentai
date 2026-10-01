@@ -9,7 +9,7 @@ from models import CreatePrintOrderInput
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from print_orders import calculate_costs, validate_shipping_address
 from pricing import public_pricing
-from printful_service import PrintfulService
+from printful_service import PrintfulRejected, PrintfulService
 
 
 def _pdf_page_count(pdf_bytes: bytes) -> int:
@@ -29,6 +29,21 @@ def test_calculate_costs_supported_page_counts():
 def test_calculate_costs_rejects_invalid_page_count():
     with pytest.raises(ValueError):
         calculate_costs(7, 1)
+
+
+def test_printful_does_not_retry_a_definitive_rejection(monkeypatch):
+    monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
+    calls = []
+
+    def reject(*_args, **_kwargs):
+        calls.append(1)
+        return type("Response", (), {"status_code": 400, "text": "Invalid address"})()
+
+    monkeypatch.setattr("printful_service.requests.request", reject)
+    with pytest.raises(PrintfulRejected) as exc:
+        PrintfulService().create_order({})
+    assert exc.value.status_code == 400
+    assert len(calls) == 1
 
 
 def test_public_pricing_surfaces_print_price_only():
@@ -160,16 +175,23 @@ def test_map_shipping_level_supports_express():
     assert print_orders._map_shipping_level("priority") == "EXPRESS"
 
 
-def test_create_print_order_keeps_reservation_on_ambiguous_printful_failure(monkeypatch):
+@pytest.mark.parametrize("failure, releases", [
+    (RuntimeError("timeout"), False),
+    (PrintfulRejected(400, "Invalid address"), True),
+])
+def test_create_print_order_handles_printful_failure(monkeypatch, failure, releases):
     monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
     monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
     monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
+
+    updates = []
 
     class _Storybooks:
         async def find_one(self, _query):
             return {"_id": "507f1f77bcf86cd799439011", "user_id": "u-1", "page_count": 5, "pages": [], "status": "ready", "is_paid": True}
 
         async def update_one(self, _query, update):
+            updates.append(update)
             return type("Result", (), {"modified_count": 1})()
 
     class _PrintOrders:
@@ -195,7 +217,7 @@ def test_create_print_order_keeps_reservation_on_ambiguous_printful_failure(monk
     monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://example.com/{path}"})
     monkeypatch.setattr(print_orders, "scrub_object", _scrub)
     def _raise_printify(*_a, **_k):
-        raise RuntimeError("boom")
+        raise failure
 
     monkeypatch.setattr(print_orders.printful_service, "create_order", _raise_printify)
 
@@ -216,7 +238,8 @@ def test_create_print_order_keeps_reservation_on_ambiguous_printful_failure(monk
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
     assert exc.value.status_code == 502
-    assert not scrubbed
+    assert bool(scrubbed) is releases
+    assert any("$unset" in update for update in updates) is releases
     assert "contact support" in exc.value.detail
 
 
