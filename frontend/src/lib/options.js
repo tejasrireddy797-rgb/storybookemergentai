@@ -17,16 +17,8 @@ export const OCCASIONS = OCCASION_DETAILS.map((o) => o.title);
 export const OCCASION_GROUPS = [...new Set(OCCASION_DETAILS.map((o) => o.group))];
 
 export const TRADITIONS = [
-    "Non-denominational / Broadly Christian",
-    "Catholic",
-    "Protestant / Evangelical",
-    "Baptist",
-    "Methodist",
-    "Lutheran",
-    "Presbyterian",
-    "Pentecostal",
-    "Orthodox",
-    "Anglican / Episcopal",
+    "Christian",
+    "Non-Christian",
 ];
 
 export const VALUES = [
@@ -65,10 +57,10 @@ export const PRINT_PROVIDER_BASE_PRICE = 13.00;
 export const PRINT_SHIPPING_PRICE = 7.60;
 
 export const PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
-    5: 26.99,
-    10: 26.99,
-    15: 26.99,
-    20: 26.99,
+    5: 25.99,
+    10: 30.99,
+    15: 35.99,
+    20: 40.99,
 };
 
 export const PAGE_TIERS = [

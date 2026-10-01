@@ -21,9 +21,9 @@ def test_calculate_costs_supported_page_counts():
     assert costs["base_price"] == 13.0
     assert costs["shipping_price"] == 7.6
     assert costs["provider_total"] == 20.6
-    assert costs["retail_unit_price"] == 26.99
-    assert costs["retail_margin"] == 6.39
-    assert costs["retail_total"] == 53.98
+    assert costs["retail_unit_price"] == 30.99
+    assert costs["retail_margin"] == 10.39
+    assert costs["retail_total"] == 61.98
 
 
 def test_calculate_costs_rejects_invalid_page_count():
@@ -51,9 +51,9 @@ def test_public_pricing_surfaces_print_price_only():
     tiers = {tier["id"]: tier for tier in payload["tiers"]}
 
     assert payload["print_shipping_price"] == 7.6
-    assert tiers["blessing_5"]["price"] == 26.99
+    assert tiers["blessing_5"]["price"] == 25.99
     assert "download_price" not in tiers["blessing_5"]
-    assert tiers["storybook_10"]["price"] == 26.99
+    assert tiers["storybook_10"]["price"] == 30.99
     assert "One printed copy with standard shipping" in tiers["storybook_10"]["features"]
 
 

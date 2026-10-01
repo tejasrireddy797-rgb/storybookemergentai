@@ -42,13 +42,13 @@ jest.mock("@/lib/options", () => ({
         { title: "Graduation", desc: "Capture pride and encouragement for a new chapter ahead.", url: "https://example.com/graduation.jpg" },
     ],
     PAGE_TIERS: [
-        { pages: 5, name: "Little Blessing", printPrice: 26.99, popular: false },
-        { pages: 10, name: "Heartfelt Story", printPrice: 26.99, popular: true },
+        { pages: 5, name: "Little Blessing", printPrice: 25.99, popular: false },
+        { pages: 10, name: "Heartfelt Story", printPrice: 30.99, popular: true },
     ],
     money: (n) => `$${Number(n).toFixed(2)}`,
-    bookPrice: () => 26.99,
-    tierForPages: () => ({ name: "Heartfelt Story", pages: 10, price: 26.99, printPrice: 26.99 }),
-    printPriceForPages: () => 26.99,
+    bookPrice: () => 30.99,
+    tierForPages: () => ({ name: "Heartfelt Story", pages: 10, price: 30.99, printPrice: 30.99 }),
+    printPriceForPages: () => 30.99,
     CUSTOM_PRAYER_PRICE: 2.99,
     PRINT_SHIPPING_PRICE: 7.60,
 }), { virtual: true });
@@ -72,7 +72,7 @@ describe("public copy regressions", () => {
             document.body.appendChild(container);
             root = createRoot(container);
             api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
-                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 26.99, features: [] }], addons: [] }
+                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 30.99, features: [] }], addons: [] }
                 : path.startsWith("/payments/status/")
                     ? { payment_status: "paid" }
                     : path === "/orders" ? [] : book }));
@@ -97,7 +97,7 @@ describe("public copy regressions", () => {
             ["PrintStorybook", true, "Place prepaid print order"],
         ])("%s (paid: %s) displays print actions without digital sales copy", async (page, paid, action) => {
             api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
-                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 26.99, features: [] }], addons: [] }
+                ? { tiers: [{ id: "storybook_10", name: "Heartfelt Story", pages: 10, price: 30.99, features: [] }], addons: [] }
                 : path.startsWith("/payments/status/")
                     ? { payment_status: "paid" }
                     : path === "/orders" || path === "/print-orders" ? [] : { ...book, is_paid: paid } }));

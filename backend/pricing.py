@@ -2,10 +2,10 @@ PRINT_PROVIDER_BASE_PRICE = 13.00
 PRINT_SHIPPING_PRICE = 7.60
 
 PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
-    5: 26.99,
-    10: 26.99,
-    15: 26.99,
-    20: 26.99,
+    5: 25.99,
+    10: 30.99,
+    15: 35.99,
+    20: 40.99,
 }
 
 TIERS = {
