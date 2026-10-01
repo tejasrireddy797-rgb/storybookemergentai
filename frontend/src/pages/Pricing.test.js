@@ -14,6 +14,6 @@ describe("pricing metadata", () => {
         for (const tier of PAGE_TIERS) {
             expect(tier.printPrice).toBe(PRINT_RETAIL_PRICE_BY_PAGE_COUNT[tier.pages]);
         }
-        expect(tierForPages(10).price).toBe(14.99);
+        expect(tierForPages(10).price).toBe(26.99);
     });
 });

@@ -131,7 +131,7 @@ Render setup notes:
 2. Log out/in, refresh, and confirm session behavior is consistent.
 3. Open browser devtools and confirm API requests target your backend URL (not `localhost` or `undefined`).
 4. Create a storybook with 2+ uploaded photos, give each photo a name and role, and confirm every labeled person appears recognizably in the generated cover and pages.
-5. Create a ready storybook, start checkout, complete Stripe test payment, return to `/payment/success`.
-6. Confirm paid storybook can download PDF and ZIP from `/download/:id`.
-7. Open `/print/:id`, verify unpaid books are blocked, and paid books can submit a shipping address + quantity to create a print order.
+5. Create a ready storybook, choose Pay & Print, confirm Stripe charges the displayed printed-book price (plus any selected add-on/tax), and return to `/payment/success`.
+6. Confirm the public UI offers no digital-file buttons and directs paid customers to `/print/:id`.
+7. On `/print/:id`, verify unpaid books are blocked and paid books can submit a shipping address for one printed copy; a second submission must be blocked.
 8. After print-order creation, confirm the order confirmation card and status list show the returned order id/status (and tracking when available).
