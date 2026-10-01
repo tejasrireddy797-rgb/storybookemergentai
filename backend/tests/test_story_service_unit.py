@@ -134,6 +134,7 @@ def test_non_christian_prompt_excludes_bible_references():
     assert "Do not mention Christianity" in prompt
     assert "Jeremiah 29:11" not in prompt
     assert "For I know the plans" not in prompt
+    assert "Never invent, merge, or add an unlabeled family member" in prompt
 
 
 def test_image_prompt_requires_labeled_people_without_extra_family_members(monkeypatch):

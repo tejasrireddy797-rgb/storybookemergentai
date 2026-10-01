@@ -153,6 +153,7 @@ Occasion: {data.occasion}
 Tone: {data.tone}
 Extra personal details: {data.details or "none"}
 People shown in the customer's reference photos: {_reference_identity_mapping(data.photo_metadata, data.photo_notes, len(data.photo_ids))}
+Family-member rule: preserve every labeled person consistently across every page and the cover. Never invent, merge, or add an unlabeled family member.
 Number of story pages: EXACTLY {data.page_count} — the "pages" array MUST contain exactly {data.page_count} items, no more and no fewer (the cover, dedication, and closing blessing are separate and do not count as pages).
 Bible verse rule: {verse_block}
 Faith-language rule: {faith_block}
