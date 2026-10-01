@@ -7,7 +7,7 @@ const PILLARS = [
     { icon: Church, h: "Broadly Christian", d: "We serve believers across traditions — Catholic, Protestant, Orthodox, and more — with gentle, theologically respectful stories." },
     { icon: ShieldCheck, h: "Wholesome by design", d: "Three layers of safety guard every story: your request is screened, generation follows strict rules, and the finished book is reviewed." },
     { icon: BookOpen, h: "Scripture, honored", d: "We never invent or misrepresent Scripture. When a Bible verse is included, we use verified Scripture text or the exact text you provide." },
-    { icon: Heart, h: "Made to be kept", d: "Print-ready PDFs and every illustration are yours to print, frame, and pass down." },
+    { icon: Heart, h: "Made to be kept", d: "Your professionally printed storybook is made to share, treasure, and pass down." },
 ];
 
 export default function About() {
