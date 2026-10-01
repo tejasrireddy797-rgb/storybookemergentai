@@ -106,14 +106,14 @@ export default function Viewer() {
                     <>
                         <p className="text-sm text-white/80 flex items-center gap-2"><Lock className="w-4 h-4" /> Free preview — unlock to place your printed storybook order.</p>
                         <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-unlock">
-                            <Download className="w-4 h-4" /> Unlock for print · {money(bookPrice(book))}
+                            <Download className="w-4 h-4" /> Pay &amp; Print · {money(bookPrice(book))}
                         </Button>
                     </>
                 ) : (
                     <>
                         <p className="text-sm text-white/80">This storybook is yours. Place printed-copy orders from your library anytime.</p>
                         <Button onClick={() => navigate(`/download/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-download">
-                            <Download className="w-4 h-4" /> Print options
+                            <Download className="w-4 h-4" /> Print
                         </Button>
                     </>
                 )}

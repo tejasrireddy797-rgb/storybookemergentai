@@ -89,7 +89,7 @@ export default function Download() {
             <PageShell eyebrow="Download" title="This storybook is locked" intro="Unlock it to download the PDF, keep the illustrations, and order printed copies." testId="download-locked">
                 <Lock className="w-10 h-10 text-brand-sandLight" />
                 <div className="mt-8 flex gap-3">
-                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white h-11 px-6" data-testid="download-go-checkout">Unlock & print</Button></Link>
+                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white h-11 px-6" data-testid="download-go-checkout">Pay &amp; Print</Button></Link>
                     <Link to={`/preview/${id}`}><Button variant="outline" className="rounded-full h-11 px-6" data-testid="download-go-preview">Back to preview</Button></Link>
                 </div>
             </PageShell>

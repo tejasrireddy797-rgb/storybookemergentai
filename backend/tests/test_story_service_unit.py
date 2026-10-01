@@ -119,6 +119,49 @@ def test_openai_image_rejects_non_http_url(monkeypatch):
     assert result == ""
 
 
+def test_non_christian_prompt_excludes_bible_references():
+    data = _input()
+    data = data.model_copy(
+        update={
+            "tradition": "Non-Christian",
+            "bible_verse": "For I know the plans I have for you",
+            "bible_reference": "Jeremiah 29:11",
+        }
+    )
+
+    prompt = story_service._build_prompt(data)
+
+    assert "Do not mention Christianity" in prompt
+    assert "Jeremiah 29:11" not in prompt
+    assert "For I know the plans" not in prompt
+
+
+def test_image_prompt_requires_labeled_people_without_extra_family_members(monkeypatch):
+    captured = {}
+
+    async def _fake_image(prompt, _refs):
+        captured["prompt"] = prompt
+        return "image"
+
+    monkeypatch.setattr(story_service, "_openai_image", _fake_image)
+    asyncio.run(
+        story_service._generate_image(
+            "A family celebrates together",
+            "Soft Watercolor",
+            refs=["image-one", "image-two"],
+            photo_metadata=[
+                {"person_name": "Grace", "role": "mother"},
+                {"person_name": "Leo", "role": "child"},
+            ],
+        )
+    )
+
+    assert "Grace" in captured["prompt"]
+    assert "Leo" in captured["prompt"]
+    assert "Only include people explicitly named" in captured["prompt"]
+    assert "extra unlabeled people" in captured["prompt"]
+
+
 def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
     captured_prompts = []
 

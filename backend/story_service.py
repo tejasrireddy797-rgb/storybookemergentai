@@ -56,9 +56,9 @@ def _compress(mime: str, b64: str) -> str:
         return f"data:{mime};base64,{b64}"
 
 CONTENT_POLICY = (
-    "You are a Christian faith-based personalized storybook generator. "
-    "You create ONLY wholesome, uplifting, family-friendly stories that celebrate Christian "
-    "values such as love, kindness, forgiveness, hope, gratitude, prayer, family, and faith in God. "
+    "You are a wholesome, uplifting, family-friendly personalized storybook generator. "
+    "For Christian stories, celebrate Christian values such as love, kindness, forgiveness, hope, "
+    "gratitude, prayer, family, and faith in God. "
     "The audience is adults creating personalized gifts for families and believers. "
     "NEVER produce vulgar, sexually explicit, pornographic, hateful, graphically violent, or otherwise "
     "inappropriate content, and never content that exploits or sexualizes children. "
@@ -112,14 +112,29 @@ def _reference_identity_mapping(photo_metadata: list[object] | None, photo_notes
     return notes or "none provided"
 
 
+def _is_non_christian(data: CreateStoryInput) -> bool:
+    return data.tradition.strip().casefold() == "non-christian"
+
+
 def _build_prompt(data: CreateStoryInput) -> str:
-    verse_block = "No Bible verse supplied. Do NOT quote any specific verse."
-    if data.bible_verse.strip():
+    verse_block = (
+        "No religious verse or character references are permitted."
+        if _is_non_christian(data)
+        else "No Bible verse supplied. Do NOT quote any specific verse."
+    )
+    if not _is_non_christian(data) and data.bible_verse.strip():
         verse_block = (
             f'The customer supplied this EXACT verse text to use verbatim (do not alter it): '
             f'"{data.bible_verse.strip()}"'
             + (f' — Reference: {data.bible_reference.strip()}' if data.bible_reference.strip() else "")
         )
+    faith_block = (
+        "This is a non-Christian story. Do not mention Christianity, the Bible, scripture, Jesus, "
+        "God, prayer, saints, churches, or other Bible characters or references. Use only the customer's "
+        "neutral values and details."
+        if _is_non_christian(data)
+        else "This is a Christian story. Keep faith references gentle and inclusive, and use only the supplied Bible verse text."
+    )
     values = ", ".join(data.values) if data.values else "love, faith, and gratitude"
     prayer_block = "No custom prayer requested; leave \"custom_prayer\" as an empty string."
     if data.custom_prayer_request.strip():
@@ -128,18 +143,19 @@ def _build_prompt(data: CreateStoryInput) -> str:
             f'"{data.custom_prayer_request.strip()}". Write a warm 4-7 sentence prayer or message '
             f"addressed to {data.recipient_name} in \"custom_prayer\" (no invented scripture quotes)."
         )
-    return f"""Create a personalized Christian storybook as a JSON object.
+    return f"""    Create a personalized storybook as a JSON object.
 
 Recipient name: {data.recipient_name}
 Relationship to recipient: {data.relationship or "not specified"}
 Occasion: {data.occasion}
-Christian tradition: {data.tradition}
-Christian values / themes to celebrate: {values}
+    Denomination: {data.tradition}
+    Values / themes to celebrate: {values}
 Tone: {data.tone}
 Extra personal details: {data.details or "none"}
 People shown in the customer's reference photos: {_reference_identity_mapping(data.photo_metadata, data.photo_notes, len(data.photo_ids))}
 Number of story pages: EXACTLY {data.page_count} — the "pages" array MUST contain exactly {data.page_count} items, no more and no fewer (the cover, dedication, and closing blessing are separate and do not count as pages).
 Bible verse rule: {verse_block}
+Faith-language rule: {faith_block}
 Custom prayer rule: {prayer_block}
 
 Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
@@ -149,7 +165,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "title": "short evocative storybook title",
   "subtitle": "a gentle one-line subtitle",
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
-  "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
+  "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; use imagery appropriate to the selected denomination",
   "pages": [
     {{"text": "one complete, coherent story paragraph of about 45-70 words with concrete details and emotional progression that fits on one page without overflow or scrolling", "illustration_prompt": "vivid visual scene description based on that final page text, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
@@ -346,8 +362,14 @@ def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_numbe
     cleaned = " ".join(page_text.split()).strip()
     if not cleaned:
         return _default_illustration_prompt(data, page_number)
+    faith_prefix = (
+        "This is a non-Christian story; use neutral imagery and no Bible or Christian religious imagery. "
+        if _is_non_christian(data)
+        else ""
+    )
     return (
         f"Page {page_number} illustration for {data.recipient_name} during {data.occasion}. "
+        f"{faith_prefix}"
         f"Show only this final page scene: {cleaned} "
         "No text, letters, or words in the image. Christian or neutral imagery only. "
         "No bindi, tilak, kumkum, sindoor, forehead marks, or symbols from other religions."
@@ -451,11 +473,22 @@ async def _generate_image(
     photo_notes: str = "",
     photo_metadata: list[object] | None = None,
 ) -> str:
+    non_christian = "non-christian" in prompt.casefold()
+    non_christian = "non-christian story" in prompt.casefold()
+    visual_style = (
+        "Warm, wholesome, family-friendly neutral art, soft natural lighting, gentle earthy palette."
+        if non_christian
+        else "Warm, wholesome, reverent Christian family art, soft natural lighting, gentle earthy palette."
+    )
+    visual_rules = (
+        "Use only neutral imagery; do not include the Bible, Jesus, crosses, churches, prayer gestures, or other Christian religious symbols."
+        if non_christian
+        else CHRISTIAN_VISUAL_RULES
+    )
     full_prompt = (
         f"{art_style} children's storybook illustration. {prompt}. "
-        "Warm, wholesome, reverent Christian family art, soft natural lighting, "
-        "gentle earthy palette. Absolutely no text, letters, or words in the image. "
-        + CHRISTIAN_VISUAL_RULES
+        f"{visual_style} Absolutely no text, letters, or words in the image. "
+        + visual_rules
     )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
@@ -464,8 +497,9 @@ async def _generate_image(
             f" The uploaded reference photos are {refs_by_index}. Use all of them in this same order as identity references."
             f" Identity mapping (in order): {identity_mapping}."
             " Use each Image N only for its mapped person."
-            " Never merge two labeled people into one character, and never invent extra unlabeled people."
-            + " When a scene calls for these people, include every uploaded person and preserve each person's identity as closely as possible"
+            " Every page and the cover must preserve the same identity for every labeled person."
+            " Only include people explicitly named in the identity mapping; never invent, merge, or add extra unlabeled people."
+            + " Include every labeled person whenever people appear, and preserve each person's identity as closely as possible"
             " (face shape, hair, skin tone, age, and distinguishing features) while rendering them in the requested illustration style."
             " Reference-guided generation improves likeness but may not be pixel-perfect. "
             "Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
@@ -492,7 +526,12 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
 
     image_tasks = [
         _generate_image(
-            story.get("cover_illustration_prompt", story.get("title", "")),
+            (
+                "This is a non-Christian story; use neutral imagery and no Bible or Christian religious imagery. "
+                + story.get("cover_illustration_prompt", story.get("title", ""))
+                if _is_non_christian(data)
+                else story.get("cover_illustration_prompt", story.get("title", ""))
+            ),
             art_style,
             refs,
             data.photo_notes,

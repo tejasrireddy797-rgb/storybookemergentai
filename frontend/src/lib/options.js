@@ -13,18 +13,8 @@ export const OCCASIONS = OCCASION_DETAILS.map((o) => o.title);
 
 export const OCCASION_GROUPS = [...new Set(OCCASION_DETAILS.map((o) => o.group))];
 
-export const TRADITIONS = [
-    "Non-denominational / Broadly Christian",
-    "Catholic",
-    "Protestant / Evangelical",
-    "Baptist",
-    "Methodist",
-    "Lutheran",
-    "Presbyterian",
-    "Pentecostal",
-    "Orthodox",
-    "Anglican / Episcopal",
-];
+export const TRADITIONS = ["Christian", "Non-Christian"];
+export const isChristianTradition = (tradition) => tradition === TRADITIONS[0];
 
 export const VALUES = [
     "Love",

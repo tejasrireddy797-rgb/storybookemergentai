@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, tierForPages, money } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, tierForPages, money, isChristianTradition } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -127,8 +127,14 @@ export default function Create() {
                                 </Select>
                             </div>
                             <div className="space-y-2">
-                                <Label>Christian tradition</Label>
-                                <Select value={form.tradition} onValueChange={(v) => set("tradition", v)}>
+                                <Label>Denomination</Label>
+                                <Select value={form.tradition} onValueChange={(v) => {
+                                    setForm((current) => ({
+                                        ...current,
+                                        tradition: v,
+                                        ...(isChristianTradition(v) ? {} : { bible_verse: "", bible_reference: "" }),
+                                    }));
+                                }}>
                                     <SelectTrigger className="h-11 bg-brand-bg" data-testid="select-tradition"><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         {TRADITIONS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
@@ -210,19 +216,21 @@ export default function Create() {
                                 onChange={(e) => set("details", e.target.value)}
                                 className="bg-brand-bg resize-none" data-testid="input-details" />
                         </div>
-                        <div className="rounded-xl bg-brand-bgAlt p-5 border border-black/5">
-                            <Label className="text-base">Bible verse (optional)</Label>
-                            <p className="text-sm text-brand-ink2 mt-1 mb-3">
-                                We never invent scripture. Paste the exact verse text you'd like included.
-                            </p>
-                            <Textarea value={form.bible_verse} rows={2}
-                                placeholder='"For I know the plans I have for you," declares the Lord…'
-                                onChange={(e) => set("bible_verse", e.target.value)}
-                                className="bg-white resize-none" data-testid="input-verse" />
-                            <Input value={form.bible_reference} placeholder="Reference — e.g. Jeremiah 29:11 (NIV)"
-                                onChange={(e) => set("bible_reference", e.target.value)}
-                                className="h-11 bg-white mt-3" data-testid="input-verse-ref" />
-                        </div>
+                        {isChristianTradition(form.tradition) && (
+                            <div className="rounded-xl bg-brand-bgAlt p-5 border border-black/5">
+                                <Label className="text-base">Bible verse (optional)</Label>
+                                <p className="text-sm text-brand-ink2 mt-1 mb-3">
+                                    We never invent scripture. Paste the exact verse text you'd like included.
+                                </p>
+                                <Textarea value={form.bible_verse} rows={2}
+                                    placeholder='"For I know the plans I have for you," declares the Lord…'
+                                    onChange={(e) => set("bible_verse", e.target.value)}
+                                    className="bg-white resize-none" data-testid="input-verse" />
+                                <Input value={form.bible_reference} placeholder="Reference — e.g. Jeremiah 29:11 (NIV)"
+                                    onChange={(e) => set("bible_reference", e.target.value)}
+                                    className="h-11 bg-white mt-3" data-testid="input-verse-ref" />
+                            </div>
+                        )}
                     </div>
 
                     <PhotoUploader

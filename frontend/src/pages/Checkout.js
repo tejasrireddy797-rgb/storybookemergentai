@@ -95,7 +95,7 @@ export default function Checkout() {
                     </div>
                     <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                        Pay {money(total)} with Stripe
+                        Pay &amp; Print · {money(total)}
                     </Button>
                     <p className="mt-4 flex items-center gap-2 text-xs text-white/70"><ShieldCheck className="w-4 h-4" /> Secured by Stripe. We never see your card details.</p>
                     <p className="mt-2 text-xs text-white/60">By purchasing you agree to our <Link to="/terms" className="underline">Terms</Link> and <Link to="/refund-policy" className="underline">Refund Policy</Link>.</p>

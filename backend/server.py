@@ -440,6 +440,8 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     tier = tier_for_pages(body.page_count)
     limited_photo_ids = body.photo_ids[:MAX_PHOTOS]
     normalized_photo_metadata = _normalize_photo_metadata(limited_photo_ids, body.photo_metadata)
+    if body.tradition.strip().casefold() == "non-christian":
+        body = body.model_copy(update={"bible_verse": "", "bible_reference": ""})
     book = Storybook(
         user_id=str(current["_id"]),
         title=f"A story for {body.recipient_name}",

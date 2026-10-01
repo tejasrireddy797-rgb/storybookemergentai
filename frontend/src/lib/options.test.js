@@ -1,4 +1,4 @@
-import { OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, tierForPages, bookPrice } from "./options";
+import { OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, TRADITIONS, isChristianTradition, tierForPages, bookPrice } from "./options";
 
 describe("storybook pricing helpers", () => {
     test("retains digital unlock pricing for checkout calculations", () => {
@@ -22,6 +22,12 @@ describe("storybook pricing helpers", () => {
             "Graduation",
             "Other",
         ]);
+    });
+
+    test("uses Christian and Non-Christian denomination choices", () => {
+        expect(TRADITIONS).toEqual(["Christian", "Non-Christian"]);
+        expect(isChristianTradition("Christian")).toBe(true);
+        expect(isChristianTradition("Non-Christian")).toBe(false);
     });
 
     test("keeps print retail shipping-inclusive with a $5-$7 margin over provider costs", () => {

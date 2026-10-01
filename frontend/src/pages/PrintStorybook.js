@@ -159,7 +159,7 @@ export default function PrintStorybook() {
                 <Lock className="w-10 h-10 text-brand-sand" />
                 <p className="font-serif text-2xl">Please unlock this storybook before ordering a printed copy.</p>
                 <div className="flex gap-3">
-                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white">Unlock</Button></Link>
+                    <Link to={`/checkout/${id}`}><Button className="rounded-full bg-brand-sand text-white">Pay &amp; Print</Button></Link>
                     <Link to={`/preview/${id}`}><Button variant="outline" className="rounded-full">Back to preview</Button></Link>
                 </div>
             </div>
