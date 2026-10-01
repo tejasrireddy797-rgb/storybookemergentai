@@ -1,12 +1,15 @@
+const occasionImage = (id) =>
+    `https://images.unsplash.com/photo-${id}?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200`;
+
 export const OCCASION_DETAILS = [
-    { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake." },
-    { title: "Wedding / Anniversary", group: "Celebrations", desc: "Honor love, commitment, and shared memories." },
-    { title: "Family Milestone", group: "Celebrations", desc: "Mark meaningful family moments with a custom story." },
-    { title: "Celebration", group: "Celebrations", desc: "Create a one-of-a-kind story for any special event." },
-    { title: "Thank You", group: "Appreciation", desc: "Share heartfelt gratitude in a lasting storybook gift." },
-    { title: "New Baby", group: "Family", desc: "Welcome a new little one with a keepsake story." },
-    { title: "Graduation", group: "Milestones", desc: "Capture pride and encouragement for a new chapter ahead." },
-    { title: "Other", group: "Milestones", desc: "Choose this when your occasion doesn’t fit another category." },
+    { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake.", image: occasionImage("1464349095431-e9a21285b5f3") },
+    { title: "Wedding / Anniversary", group: "Celebrations", desc: "Honor love, commitment, and shared memories.", image: occasionImage("1519741497674-611481863552") },
+    { title: "Family Milestone", group: "Celebrations", desc: "Mark meaningful family moments with a custom story.", image: occasionImage("1511895426328-dc8714191300") },
+    { title: "Celebration", group: "Celebrations", desc: "Create a one-of-a-kind story for any special event.", image: occasionImage("1530103862676-de8c9debad1d") },
+    { title: "Thank You", group: "Appreciation", desc: "Share heartfelt gratitude in a lasting storybook gift.", image: occasionImage("1758687126981-417a59c589a9") },
+    { title: "New Baby", group: "Family", desc: "Welcome a new little one with a keepsake story.", image: occasionImage("1555252333-9f8e92e65df9") },
+    { title: "Graduation", group: "Milestones", desc: "Capture pride and encouragement for a new chapter ahead.", image: occasionImage("1523050854058-8df90110c9f1") },
+    { title: "Other", group: "Milestones", desc: "Choose this when your occasion doesn’t fit another category.", image: occasionImage("1751732347211-212f03325203") },
 ];
 
 export const OCCASIONS = OCCASION_DETAILS.map((o) => o.title);
@@ -51,23 +54,12 @@ export const ART_STYLES = [
     "Elegant Family Portrait",
 ];
 
-export const HERO_OCCASIONS = [
-    {
-        title: "Birthdays",
-        desc: "Celebrate another year with a joyful, personalized keepsake.",
-        url: "https://images.unsplash.com/photo-1607882602950-622c80fff04d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwxfHxjaHJpc3RtYXMlMjB0cmVlJTIwY296eXxlbnwwfHx8fDE3ODkxNzcxODh8MA&ixlib=rb-4.1.0&q=85",
-    },
-    {
-        title: "Weddings & Anniversaries",
-        desc: "Honor love and commitment with a custom storybook.",
-        url: "https://images.unsplash.com/photo-1566516171511-1c411a59c8ba?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2OTF8MHwxfHNlYXJjaHwxfHxiYWJ5JTIwYmFwdGlzbSUyMGNlcmVtb255fGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85",
-    },
-    {
-        title: "Graduations",
-        desc: "Capture pride and encouragement for the next chapter.",
-        url: "https://images.unsplash.com/photo-1679594272406-d0dea7db3a17?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxlYXN0ZXIlMjBjcm9zcyUyMHNwcmluZ3xlbnwwfHx8fDE3ODkxNzcxODh8MA&ixlib=rb-4.1.0&q=85",
-    },
-];
+const HERO_OCCASION_TITLES = ["Birthday", "Wedding / Anniversary", "Graduation"];
+
+export const HERO_OCCASIONS = HERO_OCCASION_TITLES.map((title) => {
+    const occasion = OCCASION_DETAILS.find((o) => o.title === title);
+    return { title: occasion.title, desc: occasion.desc, url: occasion.image };
+});
 
 export const PRINT_PROVIDER_BASE_PRICE = 13.00;
 export const PRINT_SHIPPING_PRICE = 7.60;

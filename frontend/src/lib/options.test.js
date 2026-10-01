@@ -1,4 +1,4 @@
-import { OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, tierForPages, bookPrice } from "./options";
+import { HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, tierForPages, bookPrice } from "./options";
 
 describe("storybook pricing helpers", () => {
     test("retains digital unlock pricing for checkout calculations", () => {
@@ -22,6 +22,21 @@ describe("storybook pricing helpers", () => {
             "Graduation",
             "Other",
         ]);
+    });
+
+    test("gives every occasion card a distinct image", () => {
+        const images = OCCASION_DETAILS.map((o) => o.image);
+        expect(images.every((image) => typeof image === "string" && image.length > 0)).toBe(true);
+        expect(new Set(images).size).toBe(images.length);
+    });
+
+    test("landing occasion highlights reuse neutral occasion copy and imagery", () => {
+        expect(HERO_OCCASIONS.map((o) => o.title)).toEqual(["Birthday", "Wedding / Anniversary", "Graduation"]);
+        for (const hero of HERO_OCCASIONS) {
+            const occasion = OCCASION_DETAILS.find((o) => o.title === hero.title);
+            expect(hero.desc).toBe(occasion.desc);
+            expect(hero.url).toBe(occasion.image);
+        }
     });
 
     test("keeps print retail shipping-inclusive with a $5-$7 margin over provider costs", () => {
