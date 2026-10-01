@@ -52,7 +52,7 @@ export default function PhotoUploader({ photos, onChange, photoMetadata, onPhoto
             <div className="flex items-start justify-between gap-4">
                 <div>
                     <Label className="text-base">Family photos <span className="text-brand-ink2 font-normal">(optional)</span></Label>
-                    <p className="text-sm text-brand-ink2 mt-1">Add up to {MAX_PHOTOS} clear photos and our illustrator will keep their likeness in every page. Photos are deleted from our systems once your storybook is completed.</p>
+                    <p className="text-sm text-brand-ink2 mt-1">Add up to {MAX_PHOTOS} clear photos and our illustrator will keep their likeness in every page. You can delete uploaded photos from your account.</p>
                 </div>
                 <span className="text-sm text-brand-ink2 whitespace-nowrap" data-testid="photo-count">{photos.length}/{MAX_PHOTOS}</span>
             </div>

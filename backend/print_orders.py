@@ -12,7 +12,7 @@ from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from pricing import PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE
-from printful_service import printful_service
+from printful_service import PrintfulRejected, printful_service
 from storage import APP_NAME, put_object, scrub_object
 
 logger = logging.getLogger(__name__)
@@ -180,8 +180,6 @@ def _map_shipping_level(level: str) -> str:
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
     _require_printful_configured()
-    if body.quantity != 1:
-        raise HTTPException(status_code=422, detail="This purchase includes exactly one printed storybook")
     try:
         validate_shipping_address(body.shipping_address)
         costs = calculate_costs(body.page_count, body.quantity)
@@ -199,53 +197,19 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
     if storybook.get("page_count") != body.page_count:
         raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
-    existing_order = await db.print_orders.find_one({
-        "$and": [
-            _storybook_query(body.storybook_id),
-            _orders_by_owner_query(str(current["_id"])),
-            {"status": {"$nin": ["canceled", "cancelled", "failed", "CANCELED", "CANCELLED", "FAILED"]}},
-        ]
-    })
-    if existing_order:
-        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
-    retryable_order = await db.print_orders.find_one({
-        "$and": [
-            _storybook_query(body.storybook_id),
-            _orders_by_owner_query(str(current["_id"])),
-            {"status": {"$in": ["canceled", "cancelled", "failed", "CANCELED", "CANCELLED", "FAILED"]}},
-        ]
-    })
-    if retryable_order:
-        await db.storybooks.update_one(
-            {"_id": ObjectId(body.storybook_id)},
-            {"$set": {"print_order_claimed": False}},
-        )
-    claim = await db.storybooks.update_one(
-        {
-            "_id": ObjectId(body.storybook_id),
-            "user_id": str(current["_id"]),
-            "is_paid": True,
-            "print_order_claimed": {"$ne": True},
-        },
-        {"$set": {"print_order_claimed": True}},
-    )
-    if claim.modified_count != 1:
-        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
+    if body.quantity != 1:
+        raise HTTPException(status_code=422, detail="Payment covers one printed copy")
 
     order_id = f"print-{uuid.uuid4().hex[:14]}"
     cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
+    interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
+    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
     try:
-        interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
-        cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
         interior_url, interior_md5 = await _upload_pdf(interior_path, interior_pdf)
         cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf)
     except Exception:  # noqa: BLE001
-        await db.storybooks.update_one(
-            {"_id": ObjectId(body.storybook_id)},
-            {"$set": {"print_order_claimed": False}},
-        )
         logger.exception("failed to upload print PDFs")
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
@@ -266,10 +230,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     try:
         variant_id_int = int(variant_id)
     except ValueError:
-        await db.storybooks.update_one(
-            {"_id": ObjectId(body.storybook_id)},
-            {"$set": {"print_order_claimed": False}},
-        )
         raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
     shipping = _map_shipping_level(body.shipping_level)
     merchandise_total = round(line_item.unit_price * line_item.quantity, 2)
@@ -305,30 +265,37 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         },
     }
     if not printful_payload["recipient"]["email"]:
-        await db.storybooks.update_one(
-            {"_id": ObjectId(body.storybook_id)},
-            {"$set": {"print_order_claimed": False}},
-        )
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
-    try:
-        printful_resp = await asyncio.to_thread(printful_service.create_order, printful_payload)
-    except Exception:  # noqa: BLE001
+    reserved = await db.storybooks.update_one(
+        {"_id": storybook["_id"], "is_paid": True, "print_order_placed": {"$ne": True}},
+        {"$set": {"print_order_placed": True}},
+    )
+    if not reserved.modified_count:
         await asyncio.to_thread(scrub_object, interior_path)
         await asyncio.to_thread(scrub_object, cover_path)
+        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
+    try:
+        printful_resp = await asyncio.to_thread(printful_service.create_order, printful_payload)
+    except PrintfulRejected as exc:
+        if exc.status_code == 409:
+            raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
         await db.storybooks.update_one(
-            {"_id": ObjectId(body.storybook_id)},
-            {"$set": {"print_order_claimed": False}},
+            {"_id": storybook["_id"], "print_order_placed": True},
+            {"$unset": {"print_order_placed": ""}},
         )
+        await asyncio.to_thread(scrub_object, interior_path)
+        await asyncio.to_thread(scrub_object, cover_path)
+        logger.warning("printful rejected print order: %s", exc)
+        raise HTTPException(status_code=502, detail="The print service rejected this order. Check your delivery details or contact support, then try again.")
+    except Exception:  # noqa: BLE001
         logger.exception("failed to create printful order")
-        raise HTTPException(status_code=502, detail="Printful print service is unavailable")
+        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
 
     job_id = _extract_printful_order_id(printful_resp)
     if not job_id:
-        await asyncio.to_thread(scrub_object, interior_path)
-        await asyncio.to_thread(scrub_object, cover_path)
         logger.error("printful response missing order id: %s", printful_resp)
-        raise HTTPException(status_code=502, detail="Printful response did not include an order ID")
+        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
     status = str(printful_resp.get("status") or "pending")
     order = PrintOrder(
         order_id=order_id,

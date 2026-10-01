@@ -80,10 +80,10 @@ export const PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
 };
 
 export const PAGE_TIERS = [
-    { pages: 5, name: "Little Blessing", price: 7.99, printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5] },
-    { pages: 10, name: "Heartfelt Story", price: 14.99, printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10], popular: true },
-    { pages: 15, name: "Beautiful Keepsake", price: 24.99, printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15] },
-    { pages: 20, name: "Treasured Story", price: 34.99, printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20] },
+    { pages: 5, name: "Little Blessing", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5] },
+    { pages: 10, name: "Heartfelt Story", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10], popular: true },
+    { pages: 15, name: "Beautiful Keepsake", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15] },
+    { pages: 20, name: "Treasured Story", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20] },
 ];
 
 export const CUSTOM_PRAYER_PRICE = 2.99;

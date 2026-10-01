@@ -206,7 +206,7 @@ def test_other_user_cannot_access(other_user_token):
 
 # ---------- Payments ----------
 def test_checkout_and_orders(auth):
-    """Uses existing pre-seeded ready book (5-page printed storybook => $26.99)."""
+    """Uses existing pre-seeded ready book (5-page, no addon => $26.99)."""
     bid = EXISTING_READY_BOOK
     r = requests.post(f"{API}/payments/checkout", headers=auth, json={
         "storybook_id": bid, "origin_url": BASE_URL,

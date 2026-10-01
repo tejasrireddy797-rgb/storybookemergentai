@@ -236,7 +236,7 @@ export default function Landing() {
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(startingPrintPrice)}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Choose your page count, preview the storybook you love, then pay for and order your printed copy.
+                            Choose your page count, preview the storybook you love, then pay for your printed copy.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">

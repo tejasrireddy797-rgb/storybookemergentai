@@ -15,7 +15,7 @@ export default function Pricing() {
 
     return (
         <PageShell wide eyebrow="Simple, honest pricing" title="Preview free. Printed books start here."
-            intro="Every storybook can be read in full on screen before you buy. When you love it, pay for and order your printed storybook."
+            intro="Every storybook can be read in full on screen before you buy. When you love it, pay for one printed copy with standard shipping included."
             testId="pricing-page">
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-5" data-testid="pricing-tiers">
                 {(pricing?.tiers || []).map((t, i) => (
@@ -47,7 +47,7 @@ export default function Pricing() {
                         <Link to={`/create?pages=${t.pages}`} className="mt-8">
                             <Button className={`w-full h-11 rounded-full ${t.popular ? "bg-brand-gold text-brand-ink hover:bg-brand-gold/90" : "bg-brand-sand hover:bg-brand-sandDark text-white"}`}
                                 data-testid={`choose-${t.id}`}>
-                                Create & preview free
+                                Create & preview free, then Pay & Print
                             </Button>
                         </Link>
                     </motion.div>
@@ -82,8 +82,8 @@ export default function Pricing() {
             <section className="mt-16 rounded-3xl bg-brand-bgAlt border border-black/5 p-8 md:p-12 grid md:grid-cols-3 gap-8">
                 {[
                     ["Free full preview", "Read every page and see every illustration before you decide."],
-                    ["Printed storybook ordering", "Place your print order after checkout from your account."],
-                    ["Fast reorders", "Order additional printed copies from your library whenever you need them."],
+                    ["Pay & Print", "One payment covers one printed copy with standard shipping. Enter your delivery address after checkout."],
+                    ["Track your order", "Check the progress of your printed storybook from your library."],
                 ].map(([h, d]) => (
                     <div key={h}>
                         <h3 className="font-serif text-2xl font-medium">{h}</h3>

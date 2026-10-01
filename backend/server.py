@@ -508,7 +508,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
     if doc.get("status", "ready") != "ready":
         raise HTTPException(status_code=409, detail="Storybook is not ready yet")
     if not doc.get("is_paid"):
-        raise HTTPException(status_code=402, detail="Please complete your purchase to download this storybook")
+        raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook")
     pdf = await asyncio.to_thread(build_pdf, doc)
     slug = re.sub(r"[^a-z0-9]+", "-", doc.get("title", "storybook").lower()).strip("-") or "storybook"
     task = asyncio.create_task(_delete_book_photos(doc))
@@ -535,7 +535,7 @@ def _public_book(doc: dict, owner: dict | None) -> dict:
 async def share_storybook(book_id: str, body: ShareInput, current=Depends(get_current_user)):
     doc = await _owned_book(book_id, current)
     if not doc.get("is_paid"):
-        raise HTTPException(status_code=402, detail="Unlock the storybook to share it as a gift")
+        raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook before sharing it")
     token = doc.get("share_token") or secrets.token_urlsafe(18)
     await db.storybooks.update_one(
         {"_id": doc["_id"]},

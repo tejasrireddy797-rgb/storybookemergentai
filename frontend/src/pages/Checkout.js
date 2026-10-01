@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { tierForPages, CUSTOM_PRAYER_PRICE, bookPrice, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, ShieldCheck, Images, Printer } from "lucide-react";
+import { Loader2, ShieldCheck, Printer } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Checkout() {
@@ -42,8 +42,8 @@ export default function Checkout() {
 
     if (book.is_paid) {
         return (
-            <PageShell eyebrow="Checkout" title="Payment complete" intro="This printed storybook has been purchased. Add your shipping details to place the order." testId="checkout-page">
-                <Link to={`/print/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="checkout-go-print">Place print order</Button></Link>
+            <PageShell eyebrow="Checkout" title="Payment complete" intro="Your storybook is ready for its print order." testId="checkout-page">
+                <Link to={`/print/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6">Complete print order</Button></Link>
             </PageShell>
         );
     }
@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Pay & Print"
-            intro="Pay for one printed storybook with standard shipping included. You'll add shipping details after Stripe's secure checkout."
+            intro="Pay for one printed storybook, including standard shipping. After checkout, enter your delivery address to place your print order."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
@@ -71,15 +71,14 @@ export default function Checkout() {
                         </div>
                     </div>
                     <div className="border-t border-black/5 p-6 grid sm:grid-cols-2 gap-4 text-sm text-brand-ink2">
-                        <div className="flex gap-3"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> One printed storybook delivered to your address.</div>
-                        <div className="flex gap-3"><Images className="w-5 h-5 text-brand-sand shrink-0" /> Your chosen story and illustrations, professionally printed.</div>
+                        <div className="flex gap-3 sm:col-span-2"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> One printed copy with standard shipping. Enter your delivery address after payment.</div>
                     </div>
                 </div>
 
                 <div className="bg-brand-sageDark text-white rounded-2xl p-7 soft-shadow" data-testid="order-summary">
                     <h2 className="font-serif text-2xl font-medium">Order summary</h2>
                     <dl className="mt-5 space-y-3 text-sm">
-                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages}-page printed storybook</dt><dd data-testid="summary-tier-price">{money(tier.printPrice)}</dd></div>
+                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages · one printed copy</dt><dd data-testid="summary-tier-price">{money(tier.price)}</dd></div>
                         {book.custom_prayer && (
                             <div className="flex justify-between"><dt>Custom prayer page</dt><dd data-testid="summary-addon-price">+{money(CUSTOM_PRAYER_PRICE)}</dd></div>
                         )}
@@ -88,9 +87,10 @@ export default function Checkout() {
                         </div>
                     </dl>
                     <p className="text-xs text-white/60 mt-2">Taxes, if applicable, are calculated at checkout.</p>
+                    <p className="mt-4 text-xs text-white/80">Standard shipping is included. Provide your shipping address after checkout to place your order.</p>
                     <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
-                        Pay &amp; Print · {money(total)}
+                        Pay & Print
                     </Button>
                     <p className="mt-4 flex items-center gap-2 text-xs text-white/70"><ShieldCheck className="w-4 h-4" /> Secured by Stripe. We never see your card details.</p>
                     <p className="mt-2 text-xs text-white/60">By purchasing you agree to our <Link to="/terms" className="underline">Terms</Link> and <Link to="/refund-policy" className="underline">Refund Policy</Link>.</p>

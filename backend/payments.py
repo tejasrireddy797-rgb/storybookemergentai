@@ -120,7 +120,14 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
 
     tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
     addons: List[str] = ["custom_prayer"] if book.get("custom_prayer") else []
-    line_items = [_line_item(f"{tier['lookup_key']}_print", f"Stories We Wrote — {tier['name']} printed storybook", tier["print_amount"])]
+    line_items = [{
+        "price_data": {
+            "currency": "usd",
+            "unit_amount": tier["print_amount"],
+            "product_data": {"name": f"Stories We Wrote — {tier['name']} printed storybook (standard shipping included)"},
+        },
+        "quantity": 1,
+    }]
     amount = tier["print_amount"]
     for a in addons:
         line_items.append(_line_item(ADDONS[a]["lookup_key"], ADDONS[a]["name"], ADDONS[a]["amount"]))
