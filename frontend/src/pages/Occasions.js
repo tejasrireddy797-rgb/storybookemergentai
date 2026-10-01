@@ -24,12 +24,18 @@ export default function Occasions() {
                                     viewport={{ once: true }} transition={{ duration: 0.4, delay: i * 0.05 }}>
                                     <Link to={`/create?occasion=${encodeURIComponent(o.title)}`}
                                         data-testid={`occasion-card-${slug(o.title)}`}
-                                        className="group block h-full bg-white rounded-2xl border border-black/5 soft-shadow p-6 transition-transform duration-200 hover:-translate-y-1">
-                                        <h3 className="font-serif text-2xl font-medium leading-snug">{o.title}</h3>
-                                        <p className="mt-2 text-sm text-brand-ink2 leading-relaxed">{o.desc}</p>
-                                        <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-sage">
-                                            Create this story <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-                                        </span>
+                                        className="group block h-full bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden transition-transform duration-200 hover:-translate-y-1">
+                                        <div className="h-44 overflow-hidden bg-brand-sandLight">
+                                            <img src={o.image} alt={o.title} loading="lazy"
+                                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                                        </div>
+                                        <div className="p-6">
+                                            <h3 className="font-serif text-2xl font-medium leading-snug">{o.title}</h3>
+                                            <p className="mt-2 text-sm text-brand-ink2 leading-relaxed">{o.desc}</p>
+                                            <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand-sage">
+                                                Create this story <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                                            </span>
+                                        </div>
                                     </Link>
                                 </motion.div>
                             ))}

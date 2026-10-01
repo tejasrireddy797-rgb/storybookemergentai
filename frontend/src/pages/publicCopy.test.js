@@ -27,11 +27,19 @@ jest.mock("@/components/ui/label", () => ({ Label: (props) => <label {...props} 
 jest.mock("@/components/ui/textarea", () => ({ Textarea: (props) => <textarea {...props} /> }), { virtual: true });
 jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: jest.fn() }, formatApiErrorDetail: () => "Error" }), { virtual: true });
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { email: "reader@example.com" } }) }), { virtual: true });
+
+const mockOccasionDetails = [
+    { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake.", image: "https://example.com/birthday.jpg" },
+    { title: "Graduation", group: "Milestones", desc: "Capture pride and encouragement for a new chapter ahead.", image: "https://example.com/graduation.jpg" },
+];
+
 jest.mock("@/lib/options", () => ({
+    OCCASION_DETAILS: mockOccasionDetails,
+    OCCASION_GROUPS: ["Celebrations", "Milestones"],
     HERO_OCCASIONS: [
-        { title: "Birthdays", desc: "Celebrate another year with a joyful, personalized keepsake.", url: "https://example.com/1.jpg" },
-        { title: "Weddings & Anniversaries", desc: "Honor love and commitment with a custom storybook.", url: "https://example.com/2.jpg" },
-        { title: "Graduations", desc: "Capture pride and encouragement for the next chapter.", url: "https://example.com/3.jpg" },
+        { title: "Birthday", desc: "Celebrate another year with a joyful, personalized keepsake.", url: "https://example.com/birthday.jpg" },
+        { title: "Wedding / Anniversary", desc: "Honor love, commitment, and shared memories.", url: "https://example.com/wedding.jpg" },
+        { title: "Graduation", desc: "Capture pride and encouragement for a new chapter ahead.", url: "https://example.com/graduation.jpg" },
     ],
     PAGE_TIERS: [
         { pages: 5, name: "Little Blessing", printPrice: 26.99, popular: false },
@@ -111,5 +119,15 @@ describe("public copy regressions", () => {
         expect(markup).toContain("Preview &amp; order");
         expect(markup).toContain("Preview your creation, then pay for and order your printed storybook.");
         expect(markup).not.toMatch(/unlock|download/i);
+    });
+
+    test("occasion cards show an image that matches each card title", () => {
+        const Occasions = require("./Occasions").default;
+        const markup = renderToStaticMarkup(<Occasions />);
+
+        for (const occasion of mockOccasionDetails) {
+            expect(markup).toContain(`src="${occasion.image}" alt="${occasion.title}"`);
+        }
+        expect(markup.toLowerCase()).not.toContain("christian");
     });
 });
