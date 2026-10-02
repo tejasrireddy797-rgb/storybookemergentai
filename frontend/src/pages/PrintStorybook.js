@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { blankPrintOrderForm, buildPrintOrderPayload, matchesStorybookPrintOrder } from "@/pages/printOrder";
-import { money, printPriceForPages } from "@/lib/options";
+import { money, STORYBOOK_PAGE_COUNT, STORYBOOK_PRICE, isCurrentStorybookFormat } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +12,12 @@ import { toast } from "sonner";
 
 const ORDER_STATUS_STYLE = {
     created: "bg-brand-gold/20 text-brand-sandDark",
+    submitting: "bg-brand-gold/20 text-brand-sandDark",
     submitted: "bg-brand-sky/25 text-brand-ink",
+    received: "bg-brand-sky/25 text-brand-ink",
+    validating: "bg-brand-sky/25 text-brand-ink",
+    printing: "bg-brand-sky/25 text-brand-ink",
+    needs_review: "bg-destructive/10 text-destructive",
     in_production: "bg-brand-sky/25 text-brand-ink",
     shipped: "bg-brand-sage/15 text-brand-sageDark",
     complete: "bg-brand-sage/15 text-brand-sageDark",
@@ -53,9 +58,9 @@ export default function PrintStorybook() {
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
     );
-    const quantity = Math.max(1, Number(form.quantity) || 1);
-    const unitPrice = printPriceForPages(book?.page_count || 0);
-    const merchandiseTotal = unitPrice * quantity;
+    const unitPrice = STORYBOOK_PRICE;
+    const merchandiseTotal = unitPrice;
+    const legacyFormat = Boolean(book) && !isCurrentStorybookFormat(book);
 
     useEffect(() => {
         defaultsApplied.current = false;
@@ -182,8 +187,13 @@ export default function PrintStorybook() {
                         </p>
                         {book && (
                             <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
-                                Your {book.page_count}-page printed storybook includes standard shipping. No second payment is needed.
+                                Your {STORYBOOK_PAGE_COUNT}-page printed Storybook includes standard shipping. No second payment is needed.
                             </p>
+                        )}
+                        {legacyFormat && (
+                            <div className="mt-5 rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive" data-testid="print-legacy-format">
+                                This storybook was made in an earlier {book.page_count}-page format that we no longer print. You can still read it online, or create a new 20-page Storybook to order a printed copy.
+                            </div>
                         )}
 
                         {confirmation && (
@@ -191,9 +201,10 @@ export default function PrintStorybook() {
                                 <div className="flex items-start gap-3">
                                     <CheckCircle2 className="w-5 h-5 text-brand-sage mt-0.5 shrink-0" />
                                     <div>
-                                        <p className="font-medium">Print order placed</p>
+                                        <p className="font-medium">Print order submitted</p>
                                         <p className="text-sm text-brand-ink2">
-                                            Order <span className="font-medium text-brand-ink">{confirmation.orderId}</span> is currently {String(confirmation.status || "created").toLowerCase()}.
+                                            Order <span className="font-medium text-brand-ink">{confirmation.orderId}</span> is currently {String(confirmation.status || "submitted").toLowerCase().replace(/_/g, " ")}.
+                                            Our print partner validates every order before printing; check back here for updates.
                                         </p>
                                     </div>
                                 </div>
@@ -206,7 +217,7 @@ export default function PrintStorybook() {
                             </div>
                         )}
 
-                        {storybookOrders.length === 0 && <form className="mt-6 grid sm:grid-cols-2 gap-4" onSubmit={submit} data-testid="print-order-form">
+                        {storybookOrders.length === 0 && !legacyFormat && <form className="mt-6 grid sm:grid-cols-2 gap-4" onSubmit={submit} data-testid="print-order-form">
                             <div className="sm:col-span-2 space-y-2">
                                 <Label htmlFor="print-contact-email">Contact email</Label>
                                 <Input id="print-contact-email" type="email" required value={form.contact_email} onChange={(e) => setField("contact_email", e.target.value)} data-testid="print-contact-email" />
@@ -260,7 +271,7 @@ export default function PrintStorybook() {
                         <div className="mt-6 rounded-2xl bg-brand-bgAlt border border-black/5 p-4 text-sm text-brand-ink2" data-testid="print-pricing-summary">
                             <div className="flex items-center justify-between gap-4">
                                 <span>Printed copy paid at checkout</span>
-                                <span className="font-medium text-brand-ink">{money(unitPrice)} each</span>
+                                <span className="font-medium text-brand-ink">{money(unitPrice)}</span>
                             </div>
                             <div className="flex items-center justify-between gap-4 mt-2">
                                 <span>Order total (already paid)</span>
@@ -280,7 +291,7 @@ export default function PrintStorybook() {
                                     <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{book.occasion}</p>
                                     <h2 className="font-serif text-3xl font-medium mt-1 leading-tight">{book.title}</h2>
                                     <p className="text-sm text-brand-ink2 mt-2">
-                                        For {book.recipient_name} · {book.page_count} pages · {book.art_style}
+                                        Storybook · For {book.recipient_name} · {book.page_count} pages · {book.art_style}
                                     </p>
                                     <p className="text-sm text-brand-ink2 mt-4">
                                         Your payment is confirmed for one printed copy. Add your delivery address to place your order.
@@ -299,7 +310,7 @@ export default function PrintStorybook() {
                                 <div className="mt-4 space-y-3">
                                     {storybookOrders.map((order) => {
                                         const orderId = fieldValue(order, "orderId", "order_id");
-                                        const providerOrderId = fieldValue(order, "printfulOrderId", "printful_order_id", "prodigiJobId", "prodigi_job_id", "printifyOrderId", "printify_order_id");
+                                        const providerOrderId = fieldValue(order, "rpiOrderId", "rpi_order_id", "printfulOrderId", "printful_order_id", "prodigiJobId", "prodigi_job_id", "printifyOrderId", "printify_order_id");
                                         const orderItems = Array.isArray(order.lineItems || order.line_items) ? (order.lineItems || order.line_items) : [];
                                         const firstItem = orderItems[0] || {};
                                         const totalPrice = firstItem.totalPrice || firstItem.total_price;
@@ -313,9 +324,14 @@ export default function PrintStorybook() {
                                                         <p className="text-sm text-brand-ink2">{providerOrderId ? `Provider order ${providerOrderId}` : "Awaiting provider sync"}</p>
                                                     </div>
                                                     <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium capitalize ${statusClass(order.status)}`}>
-                                                        {String(order.status || "created").toLowerCase()}
+                                                        {String(order.status || "created").toLowerCase().replace(/_/g, " ")}
                                                     </span>
                                                 </div>
+                                                {(order.statusMessage || order.status_message) && (
+                                                    <p className="mt-3 text-sm text-brand-ink2" data-testid="print-order-status-message">
+                                                        {order.statusMessage || order.status_message}
+                                                    </p>
+                                                )}
                                                 {(quantityOrdered || totalPrice) && (
                                                     <p className="mt-3 text-sm text-brand-ink2">
                                                         {quantityOrdered ? `${quantityOrdered} ${quantityOrdered === 1 ? "copy" : "copies"}` : "Printed copies"}

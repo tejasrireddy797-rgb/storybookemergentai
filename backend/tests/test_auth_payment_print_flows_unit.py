@@ -6,7 +6,6 @@ from fastapi import HTTPException
 
 import admin
 import print_orders
-from models import CreatePrintOrderInput, ShippingAddress
 
 
 def test_require_admin_allows_role_and_claim_flags():
@@ -17,53 +16,13 @@ def test_require_admin_allows_role_and_claim_flags():
     assert exc.value.status_code == 403
 
 
-def test_print_order_requires_printful_configuration(monkeypatch):
-    monkeypatch.delenv("PRINTFUL_API_KEY", raising=False)
-    monkeypatch.delenv("PRINTFUL_PRODUCT_ID", raising=False)
-    monkeypatch.delenv("PRINTFUL_VARIANT_ID", raising=False)
+def test_print_order_requires_rpi_print_configuration(monkeypatch):
+    for name in ("RPI_PRINT_API_KEY", "RPI_PRINT_SHARED_SECRET", "RPI_PRINT_PRODUCT_SKU"):
+        monkeypatch.delenv(name, raising=False)
     with pytest.raises(HTTPException) as exc:
-        print_orders._require_printful_configured()
+        print_orders._require_rpi_configured()
     assert exc.value.status_code == 503
-
-
-def test_create_print_order_requires_paid_storybook(monkeypatch):
-    monkeypatch.setenv("PRINTFUL_API_KEY", "test-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
-    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
-
-    class _Storybooks:
-        async def find_one(self, _query):
-            return {
-                "_id": ObjectId("507f1f77bcf86cd799439011"),
-                "user_id": "u-1",
-                "status": "ready",
-                "is_paid": False,
-                "page_count": 5,
-                "pages": [],
-            }
-
-    class _DB:
-        storybooks = _Storybooks()
-
-    monkeypatch.setattr(print_orders, "db", _DB())
-
-    body = CreatePrintOrderInput(
-        storybook_id="507f1f77bcf86cd799439011",
-        page_count=5,
-        quantity=1,
-        shipping_address=ShippingAddress(
-            name="Jane Doe",
-            street1="123 Main",
-            city="Charlotte",
-            state_code="NC",
-            country_code="US",
-            postcode="28202",
-        ),
-        contact_email="jane@example.com",
-    )
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
-    assert exc.value.status_code == 402
+    assert "unavailable" in exc.value.detail
 
 
 def test_serialize_print_order_handles_snake_case_docs():

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { tierForPages, CUSTOM_PRAYER_PRICE, bookPrice, money } from "@/lib/options";
+import { STORYBOOK, bookPrice, isCurrentStorybookFormat, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Loader2, ShieldCheck, Printer } from "lucide-react";
 import { toast } from "sonner";
@@ -48,8 +48,8 @@ export default function Checkout() {
         );
     }
 
-    const tier = tierForPages(book.page_count);
     const total = bookPrice(book);
+    const legacyFormat = !isCurrentStorybookFormat(book);
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Pay & Print"
@@ -78,17 +78,19 @@ export default function Checkout() {
                 <div className="bg-brand-sageDark text-white rounded-2xl p-7 soft-shadow" data-testid="order-summary">
                     <h2 className="font-serif text-2xl font-medium">Order summary</h2>
                     <dl className="mt-5 space-y-3 text-sm">
-                        <div className="flex justify-between"><dt>{tier.name} · {tier.pages} pages · one printed copy</dt><dd data-testid="summary-tier-price">{money(tier.price)}</dd></div>
-                        {book.custom_prayer && (
-                            <div className="flex justify-between"><dt>Custom prayer page</dt><dd data-testid="summary-addon-price">+{money(CUSTOM_PRAYER_PRICE)}</dd></div>
-                        )}
+                        <div className="flex justify-between"><dt>{STORYBOOK.name} · {STORYBOOK.pages} pages · one printed copy</dt><dd data-testid="summary-tier-price">{money(STORYBOOK.price)}</dd></div>
                         <div className="flex justify-between border-t border-white/15 pt-3 text-base font-semibold">
                             <dt>Pay now</dt><dd data-testid="summary-total">{money(total)}</dd>
                         </div>
                     </dl>
                     <p className="text-xs text-white/60 mt-2">Taxes, if applicable, are calculated at checkout.</p>
                     <p className="mt-4 text-xs text-white/80">Standard shipping is included. Provide your shipping address after checkout to place your order.</p>
-                    <Button onClick={pay} disabled={paying} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
+                    {legacyFormat && (
+                        <p className="mt-4 rounded-xl bg-white/10 p-3 text-xs text-white" data-testid="checkout-legacy-format">
+                            This storybook uses an earlier {book.page_count}-page format we no longer print. Create a new {STORYBOOK.pages}-page {STORYBOOK.name} to order a printed copy.
+                        </p>
+                    )}
+                    <Button onClick={pay} disabled={paying || legacyFormat} className="mt-6 w-full h-12 rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 text-base gap-2" data-testid="pay-button">
                         {paying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
                         Pay & Print
                     </Button>

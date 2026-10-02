@@ -1,7 +1,7 @@
 import { buildPrintOrderPayload, matchesStorybookPrintOrder } from "./printOrder";
 
 describe("print order helpers", () => {
-    test("buildPrintOrderPayload normalizes quantity, trims fields, and uppercases country", () => {
+    test("buildPrintOrderPayload always requests one 20-page Storybook, trims fields, and uppercases country", () => {
         const payload = buildPrintOrderPayload(
             {
                 contact_email: " parent@example.com ",
@@ -15,13 +15,13 @@ describe("print order helpers", () => {
                 postcode: " 28202 ",
                 phone_number: " 555-1212 ",
             },
-            { id: "book-1", page_count: 10 },
+            { id: "book-1", page_count: 20 },
         );
 
         expect(payload).toEqual({
             storybook_id: "book-1",
-            page_count: 10,
-            quantity: 2,
+            page_count: 20,
+            quantity: 1,
             contact_email: "parent@example.com",
             shipping_level: "MAIL",
             shipping_address: {
@@ -35,6 +35,12 @@ describe("print order helpers", () => {
                 phone_number: "555-1212",
             },
         });
+    });
+
+    test("buildPrintOrderPayload never sends a legacy page count", () => {
+        const payload = buildPrintOrderPayload({ quantity: "1", country_code: "us" }, { id: "book-1", page_count: 10 });
+        expect(payload.page_count).toBe(20);
+        expect(payload.quantity).toBe(1);
     });
 
     test("matchesStorybookPrintOrder accepts camelCase and snake_case ids", () => {
