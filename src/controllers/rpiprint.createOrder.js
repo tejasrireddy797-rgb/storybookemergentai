@@ -2,7 +2,7 @@ const axios = require('axios');
 
 const RPI_PRINT_API_KEY = process.env.RPI_PRINT_API_KEY;
 const RPI_PRINT_PRODUCT_SKU = process.env.RPI_PRINT_PRODUCT_SKU;
-const RPI_PRINT_BASE_URL = 'https://api.rpiprint.com';
+const RPI_PRINT_BASE_URL = process.env.RPI_PRINT_BASE_URL || 'https://api.rpiprint.com';
 
 const client = axios.create({
   baseURL: RPI_PRINT_BASE_URL,
@@ -20,7 +20,7 @@ const client = axios.create({
  */
 async function createBookOrder(req, res) {
   try {
-    const { imageUrls, shippingAddress, quantity = 1 } = req.body;
+    const { imageUrls, shippingAddress, quantity = 1 } = req.body || {};
 
     // Validate required fields
     if (!imageUrls || !Array.isArray(imageUrls) || imageUrls.length === 0) {

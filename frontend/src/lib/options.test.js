@@ -1,14 +1,27 @@
-import { HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, PAGE_TIERS, PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE, TRADITIONS, tierForPages, bookPrice } from "./options";
+import * as options from "./options";
+import { BACK_COVER_MESSAGE_MAX, HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, STORYBOOK, STORYBOOK_PAGE_COUNT, STORYBOOK_PRICE, TRADITIONS, bookPrice, isCurrentStorybookFormat } from "./options";
 
 describe("storybook pricing helpers", () => {
-    test("charges the printed copy price at checkout", () => {
-        expect(bookPrice({ page_count: 10, custom_prayer: false })).toBe(30.99);
+    test("offers a single 20-page Storybook at one price", () => {
+        expect(STORYBOOK_PAGE_COUNT).toBe(20);
+        expect(STORYBOOK).toMatchObject({ id: "storybook", name: "Storybook", pages: 20, price: 40.99 });
+        expect(STORYBOOK_PRICE).toBe(40.99);
+        expect(bookPrice({ page_count: 20 })).toBe(40.99);
+        expect(BACK_COVER_MESSAGE_MAX).toBe(300);
     });
 
-    test("exposes print pricing metadata for marketing pages", () => {
-        const tier = tierForPages(10);
-        expect(tier).toMatchObject({ pages: 10, price: 30.99, printPrice: 30.99 });
-        expect(PAGE_TIERS.every((entry) => typeof entry.printPrice === "number")).toBe(true);
+    test("no longer exposes selectable page tiers or add-ons", () => {
+        expect(options.PAGE_TIERS).toBeUndefined();
+        expect(options.tierForPages).toBeUndefined();
+        expect(options.CUSTOM_PRAYER_PRICE).toBeUndefined();
+        expect(STORYBOOK.features.join(" ")).toMatch(/front cover/i);
+        expect(STORYBOOK.features.join(" ")).toMatch(/back cover/i);
+    });
+
+    test("recognises legacy page counts as earlier formats", () => {
+        expect(isCurrentStorybookFormat({ page_count: 20 })).toBe(true);
+        expect(isCurrentStorybookFormat({ page_count: 10 })).toBe(false);
+        expect(isCurrentStorybookFormat({})).toBe(false);
     });
 
     test("exposes the two supported faith traditions", () => {
@@ -40,14 +53,6 @@ describe("storybook pricing helpers", () => {
             const occasion = OCCASION_DETAILS.find((o) => o.title === hero.title);
             expect(hero.desc).toBe(occasion.desc);
             expect(hero.url).toBe(occasion.image);
-        }
-    });
-
-    test("keeps print retail shipping-inclusive above provider costs", () => {
-        const providerTotal = PRINT_PROVIDER_BASE_PRICE + PRINT_SHIPPING_PRICE;
-        for (const retail of Object.values(PRINT_RETAIL_PRICE_BY_PAGE_COUNT)) {
-            const margin = Number((retail - providerTotal).toFixed(2));
-            expect(margin).toBeGreaterThan(0);
         }
     });
 });

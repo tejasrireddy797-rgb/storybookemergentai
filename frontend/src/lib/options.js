@@ -53,29 +53,27 @@ export const HERO_OCCASIONS = OCCASION_DETAILS
     .sort((a, b) => HERO_OCCASION_TITLES.indexOf(a.title) - HERO_OCCASION_TITLES.indexOf(b.title))
     .map((o) => ({ title: o.title, desc: o.desc, url: o.image }));
 
-export const PRINT_PROVIDER_BASE_PRICE = 13.00;
-export const PRINT_SHIPPING_PRICE = 7.60;
+// Stories We Wrote offers exactly one product: the 20-page printed Storybook.
+// Keep in sync with backend/pricing.py (STORYBOOK_PAGE_COUNT / STORYBOOK_RETAIL_PRICE).
+export const STORYBOOK_PAGE_COUNT = 20;
+export const STORYBOOK_PRICE = 40.99;
+export const BACK_COVER_MESSAGE_MAX = 300;
 
-export const PRINT_RETAIL_PRICE_BY_PAGE_COUNT = {
-    5: 25.99,
-    10: 30.99,
-    15: 35.99,
-    20: 40.99,
+export const STORYBOOK = {
+    id: "storybook",
+    name: "Storybook",
+    pages: STORYBOOK_PAGE_COUNT,
+    price: STORYBOOK_PRICE,
+    features: [
+        "20 illustrated story pages, printed",
+        "Front cover with your photo and their name",
+        "Back cover with a photo and your occasion message",
+        "Standard shipping included",
+    ],
 };
 
-export const PAGE_TIERS = [
-    { pages: 5, name: "Little Blessing", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[5] },
-    { pages: 10, name: "Heartfelt Story", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[10], popular: true },
-    { pages: 15, name: "Beautiful Keepsake", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[15] },
-    { pages: 20, name: "Treasured Story", price: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20], printPrice: PRINT_RETAIL_PRICE_BY_PAGE_COUNT[20] },
-];
+export const isCurrentStorybookFormat = (book) => Number(book?.page_count) === STORYBOOK_PAGE_COUNT;
 
-export const CUSTOM_PRAYER_PRICE = 2.99;
-
-export const tierForPages = (n) => PAGE_TIERS.find((t) => t.pages === n) || PAGE_TIERS[0];
-export const printPriceForPages = (n) => tierForPages(n).printPrice || tierForPages(n).price;
-
-export const bookPrice = (book) =>
-    tierForPages(book?.page_count || (book?.pages || []).length).printPrice + (book?.custom_prayer ? CUSTOM_PRAYER_PRICE : 0);
+export const bookPrice = () => STORYBOOK_PRICE;
 
 export const money = (n) => `$${Number(n).toFixed(2)}`;

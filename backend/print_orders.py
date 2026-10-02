@@ -11,15 +11,20 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from pricing import PRINT_PROVIDER_BASE_PRICE, PRINT_RETAIL_PRICE_BY_PAGE_COUNT, PRINT_SHIPPING_PRICE
-from printful_service import PrintfulRejected, printful_service
-from storage import APP_NAME, put_object, scrub_object
+from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE
+from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
+from storage import APP_NAME, get_object, put_object, scrub_object
 
 logger = logging.getLogger(__name__)
 
 print_orders_router = APIRouter(prefix="/api", tags=["print-orders"])
 
-ALLOWED_PAGE_COUNTS = {5, 10, 15, 20}
+ALLOWED_PAGE_COUNTS = {STORYBOOK_PAGE_COUNT}
+PROVIDER = "rpiprint"
+UNCONFIRMED_DETAIL = "We couldn't confirm your print order. Please contact support before trying again."
+UNAVAILABLE_DETAIL = "Print ordering is currently unavailable. Please try again later."
+
+
 def validate_shipping_address(address: ShippingAddress) -> None:
     if not address.street1.strip():
         raise ValueError("street1 is required")
@@ -35,18 +40,12 @@ def validate_shipping_address(address: ShippingAddress) -> None:
 
 def calculate_costs(page_count: int, quantity: int) -> dict:
     if page_count not in ALLOWED_PAGE_COUNTS:
-        raise ValueError(f"page_count must be one of {sorted(ALLOWED_PAGE_COUNTS)}")
+        raise ValueError(f"page_count must be {STORYBOOK_PAGE_COUNT}")
     if quantity < 1:
         raise ValueError("quantity must be at least 1")
-    retail_unit = PRINT_RETAIL_PRICE_BY_PAGE_COUNT[page_count]
-    provider_total = round(PRINT_PROVIDER_BASE_PRICE + PRINT_SHIPPING_PRICE, 2)
     return {
-        "base_price": PRINT_PROVIDER_BASE_PRICE,
-        "shipping_price": PRINT_SHIPPING_PRICE,
-        "provider_total": provider_total,
-        "retail_margin": round(retail_unit - provider_total, 2),
-        "retail_unit_price": retail_unit,
-        "retail_total": round(retail_unit * quantity, 2),
+        "retail_unit_price": STORYBOOK_RETAIL_PRICE,
+        "retail_total": round(STORYBOOK_RETAIL_PRICE * quantity, 2),
     }
 
 
@@ -67,16 +66,12 @@ async def _upload_pdf(path: str, data: bytes) -> tuple[str, str]:
 
 
 def _require_webhook_secret(request: Request) -> None:
-    configured = (os.environ.get("PRINTFUL_WEBHOOK_SECRET") or "").strip()
+    configured = (os.environ.get("RPI_PRINT_WEBHOOK_SECRET") or "").strip()
     if not configured:
-        raise HTTPException(status_code=503, detail="Printful webhook secret is not configured")
-    sent = (
-        request.headers.get("x-printful-webhook-secret")
-        or request.headers.get("x-printify-webhook-secret")
-        or ""
-    ).strip()
+        raise HTTPException(status_code=503, detail="RPI Print webhook secret is not configured")
+    sent = (request.query_params.get("token") or request.headers.get("x-rpi-webhook-secret") or "").strip()
     if not sent or not secrets.compare_digest(sent, configured):
-        raise HTTPException(status_code=401, detail="Invalid Printful webhook secret")
+        raise HTTPException(status_code=401, detail="Invalid RPI Print webhook secret")
 
 
 def _serialize(doc: dict) -> dict:
@@ -114,72 +109,61 @@ def _storybook_query(storybook_id: str) -> dict:
     return {"$or": [{"storybookId": storybook_id}, {"storybook_id": storybook_id}]}
 
 
-def _job_or_order_query(job_id: str, order_id: str) -> dict:
-    if job_id:
-        return {
-            "$or": [
-                {"printfulOrderId": job_id},
-                {"printful_order_id": job_id},
-                {"printifyOrderId": job_id},
-                {"printify_order_id": job_id},
-                {"prodigiJobId": job_id},
-                {"prodigi_job_id": job_id},
-            ]
-        }
-    return {"$or": [{"orderId": order_id}, {"order_id": order_id}]}
+def _provider_order_query(order_id: str) -> dict:
+    return {"$or": [{"orderId": order_id}, {"order_id": order_id}, {"rpiOrderId": order_id}, {"rpi_order_id": order_id}]}
 
 
-def _extract_printful_order_id(payload: dict) -> str:
-    if not isinstance(payload, dict):
-        return ""
-    direct = payload.get("id") or payload.get("order_id")
-    if direct:
-        return str(direct)
-    data = payload.get("data")
-    if isinstance(data, dict):
-        nested = data.get("id") or data.get("order_id")
-        if nested:
-            return str(nested)
-    resource = payload.get("resource")
-    if isinstance(resource, dict) and resource.get("id"):
-        return str(resource["id"])
-    return ""
+def _require_rpi_configured():
+    try:
+        spec = load_product_spec()
+        rpiprint_service.authorization_header()
+        return spec
+    except (RpiConfigError, RuntimeError) as exc:
+        logger.error("print ordering disabled: %s", exc)
+        raise HTTPException(status_code=503, detail=UNAVAILABLE_DETAIL)
 
 
-def _split_name(full_name: str) -> tuple[str, str]:
-    parts = [part for part in full_name.strip().split(" ") if part]
-    if not parts:
-        return "", ""
-    if len(parts) == 1:
-        return parts[0], ""
-    return parts[0], " ".join(parts[1:])
+def _shipping_classification() -> str:
+    # Checkout charges standard shipping only, so faster classes are never requested by customers.
+    return (os.environ.get("RPI_PRINT_SHIPPING_CLASSIFICATION") or "standard").strip()
 
 
-def _require_printful_configured() -> None:
-    required = ("PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID")
-    if all((os.environ.get(name) or "").strip() for name in required):
-        return
-    raise HTTPException(
-        status_code=503,
-        detail="Print ordering is currently unavailable. Please try again later.",
+def _cover_photo_ids(storybook: dict) -> tuple[str, str]:
+    photo_ids = [p for p in (storybook.get("photo_ids") or []) if isinstance(p, str)]
+    front = (storybook.get("front_cover_photo_id") or "").strip() or (photo_ids[0] if photo_ids else "")
+    back = (storybook.get("back_cover_photo_id") or "").strip()
+    if not back:
+        others = [p for p in photo_ids if p != front]
+        back = others[0] if others else front
+    return front, back
+
+
+async def _load_cover_photo(photo_id: str, owner_id: str) -> bytes:
+    if not photo_id or not ObjectId.is_valid(photo_id):
+        return b""
+    doc = await db.photos.find_one({"_id": ObjectId(photo_id), "user_id": owner_id, "is_deleted": False})
+    if not doc:
+        return b""
+    try:
+        data, _ = await asyncio.to_thread(get_object, doc["storage_path"])
+        return data or b""
+    except Exception:  # noqa: BLE001
+        logger.warning("could not load cover photo %s", photo_id)
+        return b""
+
+
+async def _release_claim(storybook_id, *paths: str) -> None:
+    await db.storybooks.update_one(
+        {"_id": storybook_id, "print_order_placed": True},
+        {"$unset": {"print_order_placed": ""}},
     )
-
-
-def _map_shipping_level(level: str) -> str:
-    normalized = (level or "").strip().upper()
-    return {
-        "MAIL": "STANDARD",
-        "STANDARD": "STANDARD",
-        "BUDGET": "STANDARD",
-        "EXPRESS": "EXPRESS",
-        "PRIORITY": "EXPRESS",
-        "OVERNIGHT": "EXPRESS",
-    }.get(normalized, "STANDARD")
+    for path in paths:
+        await asyncio.to_thread(scrub_object, path)
 
 
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
-    _require_printful_configured()
+    spec = _require_rpi_configured()
     try:
         validate_shipping_address(body.shipping_address)
         costs = calculate_costs(body.page_count, body.quantity)
@@ -195,15 +179,28 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=409, detail="Storybook is still being created")
     if not storybook.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
-    if storybook.get("page_count") != body.page_count:
-        raise HTTPException(status_code=422, detail="Selected page count does not match storybook")
+    if storybook.get("page_count") != STORYBOOK_PAGE_COUNT or len(storybook.get("pages") or []) < STORYBOOK_PAGE_COUNT:
+        raise HTTPException(
+            status_code=409,
+            detail="This storybook was made in an earlier format that we no longer print. Please contact support.",
+        )
     if body.quantity != 1:
         raise HTTPException(status_code=422, detail="Payment covers one printed copy")
+    email = body.contact_email or current.get("email") or ""
+    if not email:
+        raise HTTPException(status_code=422, detail="A contact email is required for print orders")
 
+    owner_id = str(current["_id"])
     order_id = f"print-{uuid.uuid4().hex[:14]}"
-    cover_width, cover_height = (43 * 28.3464567), (21 * 28.3464567)
-    interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, body.page_count)
-    cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, cover_width, cover_height)
+    front_id, back_id = _cover_photo_ids(storybook)
+    front_photo = await _load_cover_photo(front_id, owner_id)
+    back_photo = front_photo if back_id == front_id else await _load_cover_photo(back_id, owner_id)
+    try:
+        interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, spec)
+        cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, spec, front_photo, back_photo)
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to build print PDFs")
+        raise HTTPException(status_code=502, detail="Could not prepare print files")
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
     try:
@@ -213,13 +210,12 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         logger.exception("failed to upload print PDFs")
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
-    product_id = (os.environ.get("PRINTFUL_PRODUCT_ID") or "").strip()
-    variant_id = (os.environ.get("PRINTFUL_VARIANT_ID") or "").strip()
     line_item = PrintOrderLineItem(
         external_id=f"{order_id}-item-1",
-        pod_package_id=product_id,
+        pod_package_id=spec.sku,
+        sku=spec.sku,
         quantity=body.quantity,
-        page_count=body.page_count,
+        page_count=STORYBOOK_PAGE_COUNT,
         unit_price=costs["retail_unit_price"],
         total_price=costs["retail_total"],
         interior_source_url=interior_url,
@@ -227,45 +223,36 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         cover_source_url=cover_url,
         cover_source_md5sum=cover_md5,
     )
-    try:
-        variant_id_int = int(variant_id)
-    except ValueError:
-        raise HTTPException(status_code=503, detail="Print ordering is currently unavailable. Please try again later.")
-    shipping = _map_shipping_level(body.shipping_level)
-    merchandise_total = round(line_item.unit_price * line_item.quantity, 2)
-
-    printful_payload = {
-        "external_id": order_id,
-        "recipient": {
-            "name": body.shipping_address.name,
-            "email": body.contact_email or current.get("email") or "",
-            "phone": body.shipping_address.phone_number,
-            "country_code": body.shipping_address.country_code.upper(),
-            "state_code": body.shipping_address.state_code,
-            "address1": body.shipping_address.street1,
-            "address2": body.shipping_address.street2,
-            "city": body.shipping_address.city,
-            "zip": body.shipping_address.postcode,
+    address = body.shipping_address
+    rpi_payload = {
+        "currency": "USD",
+        "shippingClassification": _shipping_classification(),
+        "customerOrderId": order_id,
+        "destination": {
+            "name": address.name,
+            "address1": address.street1,
+            "address2": address.street2,
+            "city": address.city,
+            "state": address.state_code,
+            "postal": address.postcode,
+            "country": address.country_code.upper(),
+            "phone": address.phone_number,
+            "email": email,
         },
-        "items": [{
-            "external_id": line_item.external_id,
-            "sync_variant_id": variant_id_int,
+        "orderItems": [{
+            "sku": spec.sku,
             "quantity": line_item.quantity,
-            "files": [
-                {"type": "cover", "url": line_item.cover_source_url},
-                {"type": "interior", "url": line_item.interior_source_url},
-            ],
+            "retailPrice": f"{line_item.unit_price:.2f}",
+            "itemDescription": f"{STORYBOOK_NAME} for {storybook.get('recipient_name', '')}".strip()[:120],
+            "product": {
+                "coverUrl": cover_url,
+                "gutsUrl": interior_url,
+            },
         }],
-        "shipping": shipping,
-        "retail_costs": {
-            "currency": "USD",
-            "subtotal": f"{merchandise_total:.2f}",
-            "shipping": "0.00",
-            "tax": "0.00",
-        },
     }
-    if not printful_payload["recipient"]["email"]:
-        raise HTTPException(status_code=422, detail="A contact email is required for print orders")
+    callback = webhook_url()
+    if callback:
+        rpi_payload["webhookUrl"] = callback
 
     reserved = await db.storybooks.update_one(
         {"_id": storybook["_id"], "is_paid": True, "print_order_placed": {"$ne": True}},
@@ -275,46 +262,64 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         await asyncio.to_thread(scrub_object, interior_path)
         await asyncio.to_thread(scrub_object, cover_path)
         raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
-    try:
-        printful_resp = await asyncio.to_thread(printful_service.create_order, printful_payload)
-    except PrintfulRejected as exc:
-        if exc.status_code == 409:
-            raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
-        await db.storybooks.update_one(
-            {"_id": storybook["_id"], "print_order_placed": True},
-            {"$unset": {"print_order_placed": ""}},
-        )
-        await asyncio.to_thread(scrub_object, interior_path)
-        await asyncio.to_thread(scrub_object, cover_path)
-        logger.warning("printful rejected print order: %s", exc)
-        raise HTTPException(status_code=502, detail="The print service rejected this order. Check your delivery details or contact support, then try again.")
-    except Exception:  # noqa: BLE001
-        logger.exception("failed to create printful order")
-        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
 
-    job_id = _extract_printful_order_id(printful_resp)
-    if not job_id:
-        logger.error("printful response missing order id: %s", printful_resp)
-        raise HTTPException(status_code=502, detail="We couldn't confirm your print order. Please contact support before trying again.")
-    status = str(printful_resp.get("status") or "pending")
     order = PrintOrder(
         order_id=order_id,
         storybook_id=body.storybook_id,
-        customer_id=str(current["_id"]),
-        email=body.contact_email or current.get("email", ""),
-        shipping_address=body.shipping_address,
+        customer_id=owner_id,
+        email=email,
+        shipping_address=address,
         line_items=[line_item],
-        printful_order_id=job_id,
-        status=status,
+        provider=PROVIDER,
+        status="SUBMITTING",
         tracking_info={},
-        updated_at=utcnow_iso(),
     )
-    inserted = await db.print_orders.insert_one(order.to_mongo())
+    try:
+        inserted = await db.print_orders.insert_one(order.to_mongo())
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to persist print order %s before submission", order_id)
+        await _release_claim(storybook["_id"], interior_path, cover_path)
+        raise HTTPException(status_code=502, detail="Could not start your print order. Please try again.")
+
+    try:
+        rpi_resp = await asyncio.to_thread(rpiprint_service.create_order, rpi_payload)
+    except RpiPrintRejected as exc:
+        if exc.definitive:
+            await db.print_orders.delete_one({"_id": inserted.inserted_id})
+            await _release_claim(storybook["_id"], interior_path, cover_path)
+            logger.warning("rpi print rejected print order %s: %s", order_id, exc)
+            if exc.auth_failure:
+                raise HTTPException(status_code=503, detail=UNAVAILABLE_DETAIL)
+            raise HTTPException(status_code=502, detail="The print service rejected this order. Check your delivery details or contact support, then try again.")
+        logger.error("ambiguous rpi print response for order %s: %s", order_id, exc)
+        await db.print_orders.update_one(
+            {"_id": inserted.inserted_id},
+            {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "Print service response was ambiguous", "updatedAt": utcnow_iso()}},
+        )
+        raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to create rpi print order %s", order_id)
+        await db.print_orders.update_one(
+            {"_id": inserted.inserted_id},
+            {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "No confirmation received from print service", "updatedAt": utcnow_iso()}},
+        )
+        raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
+
+    # A 2xx only means RPI received the order; it is validated asynchronously and may still
+    # fail (reported through the webhook / status lookup), so never report it as confirmed here.
+    snapshot = rpiprint_service.parse_order_state(rpi_resp) or {}
+    rpi_order_id = snapshot.get("order_id") or order_id
+    status = snapshot.get("status") or "SUBMITTED"
+    await db.print_orders.update_one(
+        {"_id": inserted.inserted_id},
+        {"$set": {"rpiOrderId": rpi_order_id, "status": status, "statusMessage": snapshot.get("message", ""), "updatedAt": utcnow_iso()}},
+    )
     return {
         "id": str(inserted.inserted_id),
-        "orderId": order.order_id,
-        "printfulOrderId": order.printful_order_id,
-        "status": order.status,
+        "orderId": order_id,
+        "rpiOrderId": rpi_order_id,
+        "provider": PROVIDER,
+        "status": status,
         "costs": costs,
     }
 
@@ -325,22 +330,22 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
     if not doc:
         raise HTTPException(status_code=404, detail="Print order not found")
 
-    job_id = _field(doc, "printfulOrderId", "printful_order_id", "printifyOrderId", "printify_order_id", "prodigiJobId", "prodigi_job_id")
-    if job_id:
+    rpi_order_id = _field(doc, "rpiOrderId", "rpi_order_id")
+    if rpi_order_id:
         try:
-            latest = await asyncio.to_thread(printful_service.get_order, job_id)
-            snapshot = printful_service.parse_order_state(latest) or {}
+            latest = await asyncio.to_thread(rpiprint_service.get_order, _field(doc, "orderId", "order_id") or rpi_order_id)
+            snapshot = rpiprint_service.parse_order_state(latest) or {}
             status = snapshot.get("status")
-            latest_tracking = snapshot.get("tracking_info") or (_field(doc, "trackingInfo", "tracking_info") or {})
-            if (status and status != doc.get("status")) or latest_tracking != (_field(doc, "trackingInfo", "tracking_info") or {}):
-                await db.print_orders.update_one(
-                    {"_id": doc["_id"]},
-                    {"$set": {"status": status or doc.get("status"), "trackingInfo": latest_tracking, "updatedAt": utcnow_iso()}},
-                )
-                doc["status"] = status or doc.get("status")
-                doc["trackingInfo"] = latest_tracking
+            current_tracking = _field(doc, "trackingInfo", "tracking_info") or {}
+            latest_tracking = snapshot.get("tracking_info") or current_tracking
+            if (status and status != doc.get("status")) or latest_tracking != current_tracking:
+                update = {"status": status or doc.get("status"), "trackingInfo": latest_tracking, "updatedAt": utcnow_iso()}
+                if snapshot.get("message"):
+                    update["statusMessage"] = snapshot["message"]
+                await db.print_orders.update_one({"_id": doc["_id"]}, {"$set": update})
+                doc.update(update)
         except Exception:  # noqa: BLE001
-            logger.warning("could not refresh printful status for order %s", order_id)
+            logger.warning("could not refresh rpi print status for order %s", order_id)
     return _serialize(doc)
 
 
@@ -356,41 +361,48 @@ async def list_print_orders(storybook_id: str | None = None, current=Depends(get
     return items
 
 
-@print_orders_router.post("/webhooks/printful")
-async def printful_webhook(request: Request):
+@print_orders_router.post("/webhooks/rpiprint")
+async def rpiprint_webhook(request: Request):
     _require_webhook_secret(request)
     payload = await request.json()
-    event = printful_service.parse_status_event(payload)
+    event = rpiprint_service.parse_webhook(payload)
     if not event:
         return {"ok": True, "ignored": True}
-    if not event.get("order_id") and not event.get("external_id"):
+    if not event.get("order_id"):
         raise HTTPException(status_code=400, detail="Webhook event missing order identifier")
 
-    query = _job_or_order_query(event["order_id"], event["external_id"])
-    result = await db.print_orders.update_one(
-        query,
-        {
-            "$set": {
-                "status": event["status"] or "UPDATED",
-                "trackingInfo": event["tracking_info"],
-                "tracking": event["tracking_info"],
-                "updatedAt": utcnow_iso(),
-            }
-        },
-    )
+    update = {"updatedAt": utcnow_iso()}
+    if event.get("status"):
+        update["status"] = event["status"]
+    if event.get("message"):
+        update["statusMessage"] = event["message"]
+    if event.get("tracking_info"):
+        update["trackingInfo"] = event["tracking_info"]
+    result = await db.print_orders.update_one(_provider_order_query(event["order_id"]), {"$set": update})
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Print order not found for webhook event")
     return {"ok": True}
+
+
+@print_orders_router.post("/webhooks/printful")
+async def printful_webhook_alias(request: Request):
+    raise HTTPException(
+        status_code=410,
+        detail="Printful webhooks are no longer supported. RPI Print sends events to /api/webhooks/rpiprint.",
+    )
 
 
 @print_orders_router.post("/webhooks/printify")
 async def printify_webhook_alias(request: Request):
     raise HTTPException(
         status_code=410,
-        detail="Printify webhooks are no longer supported. Configure Printful to send events to /api/webhooks/printful.",
+        detail="Printify webhooks are no longer supported. RPI Print sends events to /api/webhooks/rpiprint.",
     )
 
 
 @print_orders_router.post("/webhooks/prodigi")
 async def prodigi_webhook_alias(request: Request):
-    return await printful_webhook(request)
+    raise HTTPException(
+        status_code=410,
+        detail="Prodigi webhooks are no longer supported. RPI Print sends events to /api/webhooks/rpiprint.",
+    )

@@ -9,6 +9,7 @@ export const buildSlides = (book) => {
     pages.forEach((p, i) => arr.push({ type: "page", label: `Page ${i + 1} of ${pages.length}`, ...p, page_number: i + 1 }));
     if (book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
     arr.push({ type: "closing", label: "Closing blessing" });
+    if (book.back_cover_message) arr.push({ type: "back", label: "Back cover" });
     return arr;
 };
 
@@ -52,6 +53,13 @@ function Slide({ book, slide }) {
             <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text" data-testid="slide-prayer">
                 <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">A prayer for {book.recipient_name}</p>
                 <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.custom_prayer}</p>
+            </div>
+        );
+    if (slide.type === "back")
+        return (
+            <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text" data-testid="slide-back-cover">
+                <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">For {book.recipient_name}</p>
+                <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.back_cover_message}</p>
             </div>
         );
     return (

@@ -63,13 +63,16 @@ class CreateStoryInput(BaseModel):
     details: str = ""
     bible_verse: str = ""
     bible_reference: str = ""
-    page_count: int = Field(default=5, ge=5, le=20)
+    page_count: int = 20
     art_style: str = "Soft Watercolor"
     custom_prayer_request: str = Field(default="", max_length=1000)
     photo_ids: conlist(str, max_length=5) = Field(default_factory=list)
     photo_notes: str = Field(default="", max_length=300)
     photo_metadata: conlist(PhotoMetadata, max_length=5) = Field(default_factory=list)
     photo_consent: bool = False
+    front_cover_photo_id: str = Field(default="", max_length=80)
+    back_cover_photo_id: str = Field(default="", max_length=80)
+    back_cover_message: str = Field(default="", max_length=300)
 
 
 class Storybook(BaseDocument):
@@ -92,6 +95,9 @@ class Storybook(BaseDocument):
     photo_ids: List[str] = Field(default_factory=list)
     photo_notes: str = ""
     photo_metadata: List[PhotoMetadata] = Field(default_factory=list)
+    front_cover_photo_id: str = ""
+    back_cover_photo_id: str = ""
+    back_cover_message: str = ""
     photos_deleted_at: Optional[str] = None
     share_token: Optional[str] = None
     share_message: str = ""
@@ -156,11 +162,12 @@ class PrintOrderLineItem(BaseModel):
     interior_source_md5sum: str = Field(alias="interiorSourceMd5sum")
     cover_source_url: str = Field(alias="coverSourceUrl")
     cover_source_md5sum: str = Field(alias="coverSourceMd5sum")
+    sku: str = ""
 
 
 class CreatePrintOrderInput(BaseModel):
     storybook_id: str
-    page_count: int = Field(ge=5, le=20)
+    page_count: int = 20
     quantity: int = Field(default=1, ge=1, le=20)
     shipping_address: ShippingAddress
     contact_email: EmailStr | None = None
@@ -177,7 +184,10 @@ class PrintOrder(BaseDocument):
     printful_order_id: str = Field(default="", alias="printfulOrderId")
     printify_order_id: str = Field(default="", alias="printifyOrderId")
     prodigi_job_id: str = Field(default="", alias="prodigiJobId")
+    rpi_order_id: str = Field(default="", alias="rpiOrderId")
+    provider: str = ""
     status: str = "CREATED"
+    status_message: str = Field(default="", alias="statusMessage")
     tracking_info: dict = Field(default_factory=dict, alias="trackingInfo")
     created_at: str = Field(default_factory=utcnow_iso, alias="createdAt")
     updated_at: str = Field(default_factory=utcnow_iso, alias="updatedAt")

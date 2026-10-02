@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
-from PIL import Image
+from PIL import Image, ImageOps
 from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
 
@@ -27,7 +27,8 @@ from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, ShareIn
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from print_orders import print_orders_router  # noqa: E402
-from pricing import PAGE_COUNTS, public_pricing, tier_for_pages  # noqa: E402
+from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
+from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
 from story_service import RefusalError, generate_storybook  # noqa: E402
 
@@ -73,11 +74,8 @@ def _health_payload() -> dict:
     mongodb_configured = _env_is_configured("MONGO_URL", "MONGODB_URI")
     stripe_configured = _env_is_configured("STRIPE_SECRET_KEY")
     stripe_webhook_configured = _env_is_configured("STRIPE_WEBHOOK_SECRET")
-    printful_configured = all(
-        _env_is_configured(name)
-        for name in ("PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID")
-    )
-    printful_webhook_configured = _env_is_configured("PRINTFUL_WEBHOOK_SECRET")
+    rpi_problems = rpi_config_problems()
+    rpi_webhook_missing_vars = rpi_webhook_missing()
 
     return {
         "status": "ok" if app.state.database_available else "degraded",
@@ -98,16 +96,12 @@ def _health_payload() -> dict:
                 "ready": stripe_configured and stripe_webhook_configured,
                 "missing": _missing_env_vars("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"),
             },
-            "printful": {
-                "configured": printful_configured,
-                "webhook_configured": printful_webhook_configured,
-                "ready": printful_configured and printful_webhook_configured,
-                "missing": _missing_env_vars(
-                    "PRINTFUL_API_KEY",
-                    "PRINTFUL_PRODUCT_ID",
-                    "PRINTFUL_VARIANT_ID",
-                ),
-                "webhook_missing": _missing_env_vars("PRINTFUL_WEBHOOK_SECRET"),
+            "rpiprint": {
+                "configured": not rpi_problems,
+                "webhook_configured": not rpi_webhook_missing_vars,
+                "ready": not rpi_problems and not rpi_webhook_missing_vars,
+                "problems": rpi_problems,
+                "webhook_missing": rpi_webhook_missing_vars,
             },
         },
     }
@@ -129,6 +123,7 @@ async def _initialize_database():
     await db.print_orders.create_index("printify_order_id")
     await db.print_orders.create_index("prodigiJobId")
     await db.print_orders.create_index("prodigi_job_id")
+    await db.print_orders.create_index("rpiOrderId")
     await db.print_orders.create_index([("orderId", 1), ("customerId", 1)])
     await db.print_orders.create_index([("order_id", 1), ("customer_id", 1)])
     await seed_admin()
@@ -173,8 +168,9 @@ async def contact(body: ContactInput, request: Request):
 
 # ---------- Photos ----------
 def _shrink_photo(data: bytes) -> bytes:
-    img = Image.open(io.BytesIO(data)).convert("RGB")
-    img.thumbnail((768, 768))
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    # Photos are also printed on the Storybook covers, so keep enough resolution for print.
+    img.thumbnail((2048, 2048))
     out = io.BytesIO()
     img.save(out, format="JPEG", quality=85, optimize=True)
     return out.getvalue()
@@ -425,10 +421,13 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
 
 @api_router.post("/storybooks", status_code=202)
 async def create_storybook(body: CreateStoryInput, current=Depends(get_current_user)):
-    if body.page_count not in PAGE_COUNTS:
-        raise HTTPException(status_code=422, detail=f"Page count must be one of {PAGE_COUNTS}")
+    if body.page_count != STORYBOOK_PAGE_COUNT:
+        raise HTTPException(status_code=422, detail=f"Storybooks have exactly {STORYBOOK_PAGE_COUNT} pages")
     if body.photo_ids and not body.photo_consent:
         raise HTTPException(status_code=422, detail="Please confirm you have permission to use the photos")
+    for cover_photo_id in (body.front_cover_photo_id, body.back_cover_photo_id):
+        if cover_photo_id and cover_photo_id not in body.photo_ids[:MAX_PHOTOS]:
+            raise HTTPException(status_code=422, detail="Cover photos must be chosen from your uploaded photos")
     uid = str(current["_id"])
     generating = await db.storybooks.count_documents({"user_id": uid, "status": "generating"})
     if generating >= MAX_CONCURRENT_GENERATIONS:
@@ -453,10 +452,12 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         bible_reference=body.bible_reference,
         page_count=body.page_count,
         tier_id=tier["id"],
-        custom_prayer_request=body.custom_prayer_request,
         photo_ids=limited_photo_ids,
         photo_notes=body.photo_notes,
         photo_metadata=normalized_photo_metadata,
+        front_cover_photo_id=body.front_cover_photo_id,
+        back_cover_photo_id=body.back_cover_photo_id,
+        back_cover_message=" ".join(body.back_cover_message.split()),
         status="generating",
     )
     result = await db.storybooks.insert_one(book.to_mongo())
@@ -464,7 +465,12 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     if limited_photo_ids:
         ids = [ObjectId(p) for p in limited_photo_ids if ObjectId.is_valid(p)]
         await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
-    generation_input = body.model_copy(update={"photo_ids": limited_photo_ids, "photo_metadata": normalized_photo_metadata})
+    # The Storybook is a single fixed product; the paid custom prayer add-on is no longer offered.
+    generation_input = body.model_copy(update={
+        "photo_ids": limited_photo_ids,
+        "photo_metadata": normalized_photo_metadata,
+        "custom_prayer_request": "",
+    })
     task = asyncio.create_task(_run_generation(result.inserted_id, generation_input, str(current["_id"])))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
@@ -525,7 +531,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
 # ---------- Gift sharing ----------
 def _public_book(doc: dict, owner: dict | None) -> dict:
     book = Storybook.from_mongo(doc).model_dump(by_alias=False)
-    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error", "review_flags", "needs_review", "cover_prompt"):
+    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
     return book

@@ -3,11 +3,15 @@ import hashlib
 import io
 import zipfile
 
+from PIL import Image as PILImage, ImageOps
 from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import cm, inch
+from reportlab.lib.units import inch
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
@@ -23,7 +27,6 @@ BODY = ParagraphStyle("b", fontName="Times-Roman", fontSize=15, leading=24, text
 BODY_C = ParagraphStyle("bc", parent=BODY, alignment=TA_CENTER)
 QUOTE = ParagraphStyle("q", fontName="Times-Italic", fontSize=16, leading=25, alignment=TA_CENTER, textColor=INK)
 FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, alignment=TA_CENTER)
-PRINT_PAGE_SIZE = (21 * cm, 21 * cm)
 
 
 def _decode(data_url: str) -> bytes:
@@ -136,66 +139,204 @@ def pdf_md5sum(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()  # noqa: S324
 
 
-def build_print_interior_pdf(book: dict, page_count: int) -> bytes:
+_PRINT_FONTS_REGISTERED = False
+PRINT_FONT = "SWW-Sans"
+PRINT_FONT_BOLD = "SWW-Sans-Bold"
+PRINT_FONT_ITALIC = "SWW-Sans-Italic"
+PAPER = HexColor("#FBF8F3")
+COVER_BG = HexColor("#F3EDE3")
+
+
+def _register_print_fonts() -> None:
+    """Embed TrueType fonts (bundled with reportlab) so print PDFs are press-ready."""
+    global _PRINT_FONTS_REGISTERED
+    if _PRINT_FONTS_REGISTERED:
+        return
+    for name, filename in ((PRINT_FONT, "Vera.ttf"), (PRINT_FONT_BOLD, "VeraBd.ttf"), (PRINT_FONT_ITALIC, "VeraIt.ttf")):
+        pdfmetrics.registerFont(TTFont(name, filename))
+    _PRINT_FONTS_REGISTERED = True
+
+
+def _pil_image(raw: bytes):
+    if not raw:
+        return None
+    try:
+        img = PILImage.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img)
+        return img.convert("RGB")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _crop_to_fill(img, box_w: float, box_h: float):
+    """Center-crop an image to the box aspect ratio so it fills the box without distortion."""
+    target = box_w / box_h
+    w, h = img.size
+    if w / h > target:
+        new_w = max(1, int(round(h * target)))
+        left = (w - new_w) // 2
+        return img.crop((left, 0, left + new_w, h))
+    new_h = max(1, int(round(w / target)))
+    top = (h - new_h) // 2
+    return img.crop((0, top, w, top + new_h))
+
+
+def _draw_fill(c, img, x: float, y: float, w: float, h: float) -> None:
+    c.drawImage(ImageReader(_crop_to_fill(img, w, h)), x, y, w, h)
+
+
+def _draw_contain(c, img, x: float, y: float, w: float, h: float) -> None:
+    iw, ih = img.size
+    ratio = min(w / iw, h / ih)
+    dw, dh = iw * ratio, ih * ratio
+    c.drawImage(ImageReader(img), x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+
+
+def _fit_paragraph(text: str, style: ParagraphStyle, max_w: float, max_h: float, min_size: float = 9):
+    """Shrink the font until the paragraph fits inside the box; never overflows onto another page."""
+    size = style.fontSize
+    while True:
+        st = ParagraphStyle(f"{style.name}-{size}", parent=style, fontSize=size, leading=size * 1.4)
+        para = Paragraph(_esc(text), st)
+        _, h = para.wrap(max_w, max_h)
+        if h <= max_h:
+            return para, h
+        if size <= min_size:
+            break
+        size -= 0.5
+    words = text.split()
+    while len(words) > 1:
+        words = words[:-1]
+        para = Paragraph(_esc(" ".join(words).rstrip(",;:") + "…"), st)
+        _, h = para.wrap(max_w, max_h)
+        if h <= max_h:
+            return para, h
+    return para, h
+
+
+def _fit_font_size(text: str, font: str, max_w: float, start: float, min_size: float) -> float:
+    size = start
+    while size > min_size and pdfmetrics.stringWidth(text, font, size) > max_w:
+        size -= 1
+    return size
+
+
+def build_print_interior_pdf(book: dict, spec) -> bytes:
+    """Guts PDF: exactly spec.page_count story pages at the SKU template page size."""
+    _register_print_fonts()
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=PRINT_PAGE_SIZE,
-        leftMargin=0.35 * inch,
-        rightMargin=0.35 * inch,
-        topMargin=0.35 * inch,
-        bottomMargin=0.35 * inch,
-        title=book.get("title", "Storybook Interior"),
-        author="Stories We Wrote",
-    )
-    w = PRINT_PAGE_SIZE[0] - 0.7 * inch
-    h = PRINT_PAGE_SIZE[1] - 1.2 * inch
-    story = []
-    pages = list(book.get("pages", []))[:page_count]
+    width, height = spec.interior_size
+    c = canvas.Canvas(buf, pagesize=(width, height))
+    c.setTitle(book.get("title", "Storybook Interior"))
+    c.setAuthor("Stories We Wrote")
+    inset = spec.interior_bleed + spec.safe_margin
+    safe_w = width - 2 * inset
+    safe_h = height - 2 * inset
+    body = ParagraphStyle("print-body", fontName=PRINT_FONT, fontSize=15, leading=21, textColor=INK)
+    pages = list(book.get("pages") or [])[: spec.page_count]
 
-    for idx in range(page_count):
-        page = pages[idx] if idx < len(pages) else {"text": "", "image_base64": ""}
-        img = _img(page.get("image_base64", ""), w, h * 0.62)
+    for idx in range(spec.page_count):
+        page = pages[idx] if idx < len(pages) else {}
+        c.setFillColor(PAPER)
+        c.rect(0, 0, width, height, stroke=0, fill=1)
+        folio_h = 18
+        image_h = safe_h * 0.58
+        img = _pil_image(_decode(page.get("image_base64", "")))
         if img:
-            story.append(img)
-            story.append(Spacer(1, 14))
-        story.append(Paragraph(_esc(page.get("text", "")), BODY))
-        if idx < page_count - 1:
-            story.append(PageBreak())
+            _draw_contain(c, img, inset, height - inset - image_h, safe_w, image_h)
+        text = (page.get("text") or "").strip()
+        if text:
+            text_top = height - inset - (image_h + 14 if img else 0)
+            avail_h = text_top - inset - folio_h
+            para, para_h = _fit_paragraph(text, body, safe_w, avail_h)
+            para.drawOn(c, inset, text_top - para_h)
+        c.setFillColor(INK2)
+        c.setFont(PRINT_FONT, 9)
+        c.drawCentredString(width / 2, inset, str(idx + 1))
+        c.showPage()
 
-    doc.build(story)
+    if c.getPageNumber() - 1 != spec.page_count:
+        raise ValueError("interior PDF page count does not match the configured SKU")
+    c.save()
     return buf.getvalue()
 
 
-def build_print_cover_pdf(book: dict, width_pt: float = 43 * cm, height_pt: float = 21 * cm) -> bytes:
+def back_cover_message(book: dict) -> str:
+    message = " ".join((book.get("back_cover_message") or "").split())
+    if message:
+        return message
+    blessing = " ".join((book.get("closing_blessing") or "").split())
+    if blessing:
+        return blessing
+    occasion = (book.get("occasion") or "").strip()
+    name = (book.get("recipient_name") or "").strip()
+    if occasion and occasion.lower() != "other":
+        return f"Happy {occasion}, {name}! With love, today and always." if name else f"Happy {occasion}! With love, today and always."
+    return f"For {name}, with love, today and always." if name else "With love, today and always."
+
+
+def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo: bytes = b"") -> bytes:
+    """Single-page wraparound cover: back panel | spine | front panel (+ bleed on outer edges).
+
+    Front: the customer's photo filling the panel with the recipient's name typeset on a
+    legible band inside the safe area. Back: a photo plus the occasion message/wishes.
+    Falls back to the generated cover illustration when a photo is unavailable.
+    """
+    _register_print_fonts()
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=(width_pt, height_pt))
+    width, height = spec.cover_size
+    c = canvas.Canvas(buf, pagesize=(width, height))
     c.setTitle(book.get("title", "Storybook Cover"))
     c.setAuthor("Stories We Wrote")
+    c.setFillColor(COVER_BG)
+    c.rect(0, 0, width, height, stroke=0, fill=1)
 
-    margin = 18
-    front_x = width_pt * 0.55
-    back_x = margin
-    content_w = (width_pt * 0.45) - (margin * 2)
+    bleed, safe = spec.cover_bleed, spec.safe_margin
+    panel_w, panel_h = spec.panel_width, spec.panel_height
+    generated = _pil_image(_decode(book.get("cover_image", "")))
+    front_img = _pil_image(front_photo) or generated
+    back_img = _pil_image(back_photo) or _pil_image(front_photo) or generated
 
-    c.setFillColor(INK)
-    c.setFont("Times-Bold", 24)
-    c.drawString(front_x, height_pt - 64, (book.get("title") or "")[:70])
-    c.setFont("Times-Italic", 14)
-    c.drawString(front_x, height_pt - 88, (book.get("subtitle") or "")[:90])
+    # Front panel: photo extends into the right/top/bottom bleed.
+    front_x = spec.front_panel_x
+    if front_img:
+        _draw_fill(c, front_img, front_x, 0, width - front_x, height)
+    name = " ".join((book.get("recipient_name") or "").split())
+    if name:
+        safe_x = front_x + safe
+        safe_w = panel_w - 2 * safe
+        size = _fit_font_size(name, PRINT_FONT_BOLD, safe_w - 24, 54, 20)
+        band_h = size * 1.2 + 28
+        band_y = bleed + safe
+        c.saveState()
+        c.setFillColor(PAPER)
+        c.setFillAlpha(0.9)
+        c.roundRect(safe_x, band_y, safe_w, band_h, 10, stroke=0, fill=1)
+        c.restoreState()
+        style = ParagraphStyle("cover-name", fontName=PRINT_FONT_BOLD, fontSize=size, leading=size * 1.2,
+                               alignment=TA_CENTER, textColor=INK)
+        para, para_h = _fit_paragraph(name, style, safe_w - 24, band_h - 16, min_size=14)
+        para.drawOn(c, safe_x + 12, band_y + (band_h - para_h) / 2)
 
-    c.setFont("Helvetica", 11)
-    c.drawString(back_x, height_pt - 48, "Back Cover")
-    text = c.beginText(back_x, height_pt - 72)
-    text.setFont("Times-Roman", 12)
-    text.setLeading(15)
-    body = (book.get("closing_blessing") or book.get("occasion") or "").strip()
-    for line in body.splitlines()[:18]:
-        text.textLine(line[:110])
-    c.drawText(text)
+    # Back panel: photo in the upper safe area, message below it.
+    back_x = spec.back_panel_x + safe
+    back_w = panel_w - 2 * safe
+    top = bleed + panel_h - safe
+    bottom = bleed + safe
+    message_style = ParagraphStyle("cover-message", fontName=PRINT_FONT_ITALIC, fontSize=16, leading=23,
+                                   alignment=TA_CENTER, textColor=INK)
+    if back_img:
+        photo_h = (top - bottom) * 0.58
+        _draw_fill(c, back_img, back_x, top - photo_h, back_w, photo_h)
+        text_top = top - photo_h - 18
+    else:
+        text_top = top
+    avail_h = text_top - bottom
+    para, para_h = _fit_paragraph(back_cover_message(book), message_style, back_w, avail_h, min_size=10)
+    # Below the photo the message hangs from the top; without a photo it is vertically centered.
+    para_y = text_top - para_h if back_img else bottom + (avail_h - para_h) / 2
+    para.drawOn(c, back_x, para_y)
 
-    c.setStrokeColor(SAND)
-    c.line(width_pt / 2, margin, width_pt / 2, height_pt - margin)
     c.showPage()
     c.save()
     return buf.getvalue()

@@ -4,7 +4,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CookieBanner from "@/components/CookieBanner";
 import { Button } from "@/components/ui/button";
-import { HERO_OCCASIONS, PAGE_TIERS, money } from "@/lib/options";
+import { HERO_OCCASIONS, STORYBOOK, money } from "@/lib/options";
 import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, ArrowRight, HandHeart, Lock, Trash2 } from "lucide-react";
 
 const fadeUp = {
@@ -13,7 +13,6 @@ const fadeUp = {
 };
 
 export default function Landing() {
-    const startingPrintPrice = Math.min(...PAGE_TIERS.map((tier) => tier.printPrice));
     return (
         <div className="min-h-screen bg-brand-bg text-brand-ink">
             <Navbar />
@@ -234,26 +233,23 @@ export default function Landing() {
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
-                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. Printed books from {money(startingPrintPrice)}.</h2>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. One printed {STORYBOOK.name}, {money(STORYBOOK.price)}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Choose your page count, preview the storybook you love, then pay for your printed copy.
+                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview it free, then pay for your printed copy.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">
                         See full pricing <ArrowRight className="w-4 h-4" />
                     </Link>
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="landing-pricing">
-                    {PAGE_TIERS.map((t) => (
-                        <Link key={t.pages} to={`/create?pages=${t.pages}`}
-                            className={`rounded-2xl p-6 border transition-transform hover:-translate-y-1 ${t.popular ? "bg-brand-sageDark text-white border-brand-sageDark" : "bg-white border-black/5 soft-shadow"}`}>
-                            <p className={`text-xs tracking-[0.2em] uppercase font-medium ${t.popular ? "text-brand-sageLight" : "text-brand-sage"}`}>{t.pages} pages</p>
-                            <p className="font-serif text-2xl font-medium mt-1">{t.name}</p>
-                            <p className="text-xs uppercase tracking-[0.2em] mt-4 opacity-80">Printed copy from</p>
-                            <p className="font-serif text-4xl mt-4">{money(t.printPrice)}</p>
-                            <p className={`text-sm mt-2 ${t.popular ? "text-white/75" : "text-brand-ink2"}`}>Includes standard shipping</p>
-                        </Link>
-                    ))}
+                <div className="max-w-xl" data-testid="landing-pricing">
+                    <Link to="/create"
+                        className="block rounded-2xl p-6 border transition-transform hover:-translate-y-1 bg-brand-sageDark text-white border-brand-sageDark">
+                        <p className="text-xs tracking-[0.2em] uppercase font-medium text-brand-sageLight">{STORYBOOK.pages} pages + photo covers</p>
+                        <p className="font-serif text-2xl font-medium mt-1">{STORYBOOK.name}</p>
+                        <p className="font-serif text-4xl mt-4">{money(STORYBOOK.price)}</p>
+                        <p className="text-sm mt-2 text-white/75">Includes standard shipping</p>
+                    </Link>
                 </div>
             </section>
 
