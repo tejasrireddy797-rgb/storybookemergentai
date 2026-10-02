@@ -148,10 +148,10 @@ The old `/api/webhooks/printful`, `/printify` and `/prodigi` endpoints now retur
 
 ### RPi Print (Node.js/Express)
 
-A standalone Express server at the repository root creates hardcover photo book orders through RPi Print.
+A standalone Express server at the repository root (`server.js`, `src/`) creates hardcover photo book orders through RPi Print.
 
 ```bash
-cp .env.example .env   # set RPI_PRINT_API_KEY (and optionally RPI_PRINT_BASE_URL, PORT)
+cp .env.example .env   # set RPI_PRINT_API_KEY and RPI_PRINT_PRODUCT_SKU (optionally RPI_PRINT_BASE_URL, PORT)
 npm install
 npm start              # listens on PORT (default 4000)
 ```

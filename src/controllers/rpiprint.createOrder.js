@@ -1,6 +1,7 @@
 const axios = require('axios');
 
 const RPI_PRINT_API_KEY = process.env.RPI_PRINT_API_KEY;
+const RPI_PRINT_PRODUCT_SKU = process.env.RPI_PRINT_PRODUCT_SKU;
 const RPI_PRINT_BASE_URL = process.env.RPI_PRINT_BASE_URL || 'https://api.rpiprint.com';
 
 const client = axios.create({
@@ -36,6 +37,20 @@ async function createBookOrder(req, res) {
       });
     }
 
+    if (!RPI_PRINT_API_KEY) {
+      return res.status(500).json({
+        success: false,
+        message: 'RPi Print API key not configured',
+      });
+    }
+
+    if (!RPI_PRINT_PRODUCT_SKU) {
+      return res.status(500).json({
+        success: false,
+        message: 'RPi Print product SKU not configured',
+      });
+    }
+
     // Build pages array from image URLs
     const pages = imageUrls.map((url) => ({
       layout: 'single',
@@ -44,8 +59,7 @@ async function createBookOrder(req, res) {
 
     // Build request body for RPi Print API
     const orderBody = {
-      product_type: 'photo_book',
-      product_id: 'hardcover_photo_book',
+      product_sku: RPI_PRINT_PRODUCT_SKU,
       quantity,
       pages,
       shipping_address: {

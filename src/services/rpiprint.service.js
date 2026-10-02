@@ -13,7 +13,7 @@ const client = axios.create({
 
 /**
  * Create an order with RPi Print API
- * @param {Object} orderData - Order details (product_type, pages, shipping_address, etc.)
+ * @param {Object} orderData - Order details (product_sku, pages, shipping_address, etc.)
  * @returns {Promise<Object>} Order response from RPi Print
  */
 async function createOrder(orderData) {

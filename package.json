@@ -1,15 +1,15 @@
 {
-  "name": "storieswewrote-rpiprint",
+  "name": "storybookemergentai-rpiprint",
   "version": "1.0.0",
   "private": true,
-  "description": "Express server for RPi Print hardcover photo book orders",
+  "description": "Express integration for RPi Print hardcover photo book orders",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
     "axios": "^1.20.0",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.5",
     "express": "^5.2.1"
   }
 }

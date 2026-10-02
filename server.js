@@ -13,8 +13,10 @@ app.use('/api/rpiprint', rpiPrintRoutes);
 
 const PORT = process.env.PORT || 4000;
 
-app.listen(PORT, () => {
-  console.log(`Server listening on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`RPi Print server listening on port ${PORT}`);
+  });
+}
 
 module.exports = app;
