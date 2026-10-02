@@ -1,3 +1,5 @@
+import { STORYBOOK_PAGE_COUNT } from "../lib/options";
+
 export const blankPrintOrderForm = {
     contact_email: "",
     quantity: "1",
@@ -18,8 +20,10 @@ export function matchesStorybookPrintOrder(order, storybookId) {
 export function buildPrintOrderPayload(form, book) {
     return {
         storybook_id: String(book?.id || book?._id || ""),
-        page_count: Number(book?.page_count || 0),
-        quantity: Math.max(1, Number(form.quantity) || 1),
+        // Every Storybook is printed as exactly 20 interior pages; the backend rejects anything else.
+        page_count: STORYBOOK_PAGE_COUNT,
+        // Each paid Storybook covers exactly one printed copy.
+        quantity: 1,
         contact_email: String(form.contact_email || "").trim(),
         shipping_level: "MAIL",
         shipping_address: {

@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, PAGE_TIERS, CUSTOM_PRAYER_PRICE, tierForPages, money } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,8 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import PhotoUploader from "@/components/PhotoUploader";
-import { buildLabeledPhotoNotes, orderedPhotoMetadata, prunePhotoMetadataByIds } from "@/lib/photoMetadata";
+import { prunePhotoMetadataByIds } from "@/lib/photoMetadata";
+import { buildCreateStorybookPayload, resolveCoverPhotoIds } from "@/lib/storybookPayload";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
@@ -22,7 +23,6 @@ export default function Create() {
     const [params] = useSearchParams();
     const [loading, setLoading] = useState(false);
     const initialOccasion = OCCASIONS.includes(params.get("occasion")) ? params.get("occasion") : OCCASIONS[0];
-    const initialPages = PAGE_TIERS.some((t) => t.pages === Number(params.get("pages"))) ? Number(params.get("pages")) : 10;
     const [form, setForm] = useState({
         recipient_name: "",
         relationship: "",
@@ -30,28 +30,35 @@ export default function Create() {
         tradition: TRADITIONS[0],
         tone: TONES[0],
         art_style: ART_STYLES[0],
-        page_count: initialPages,
         details: "",
         bible_verse: "",
         bible_reference: "",
-        custom_prayer_request: "",
     });
     const [values, setValues] = useState(["Love", "Faith in God", "Gratitude"]);
-    const [wantPrayer, setWantPrayer] = useState(false);
     const [photos, setPhotos] = useState([]);
     const [photoMetadataById, setPhotoMetadataById] = useState({});
     const [photoNotes, setPhotoNotes] = useState("");
     const [photoConsent, setPhotoConsent] = useState(false);
+    const [frontCoverPhotoId, setFrontCoverPhotoId] = useState("");
+    const [backCoverPhotoId, setBackCoverPhotoId] = useState("");
+    const [backCoverMessage, setBackCoverMessage] = useState("");
 
     useEffect(() => {
         setPhotoMetadataById((current) => prunePhotoMetadataByIds(current, photos));
-    }, [photos]);
+        const covers = resolveCoverPhotoIds(photos, frontCoverPhotoId, backCoverPhotoId);
+        if (covers.front !== frontCoverPhotoId) setFrontCoverPhotoId(covers.front);
+        if (covers.back !== backCoverPhotoId) setBackCoverPhotoId(covers.back);
+    }, [photos, frontCoverPhotoId, backCoverPhotoId]);
 
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
     const toggleValue = (v) =>
         setValues((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
 
-    const total = tierForPages(form.page_count).price + (wantPrayer && form.custom_prayer_request.trim() ? CUSTOM_PRAYER_PRICE : 0);
+    const total = STORYBOOK.price;
+    const photoLabel = (photo, idx) => {
+        const personName = String(photoMetadataById?.[photo.id]?.person_name || "").trim();
+        return `Photo ${idx + 1}${personName ? ` — ${personName}` : photo.name ? ` — ${photo.name}` : ""}`;
+    };
 
     const submit = async (e) => {
         e.preventDefault();
@@ -65,16 +72,10 @@ export default function Create() {
         }
         setLoading(true);
         try {
-            const metadata = orderedPhotoMetadata(photos, photoMetadataById);
-            const hasStructuredPhotoMetadata = metadata.some((entry) => entry.person_name || entry.role || entry.description);
-            const payload = {
-                ...form, values,
-                custom_prayer_request: wantPrayer ? form.custom_prayer_request : "",
-                photo_ids: photos.map((p) => p.id),
-                photo_notes: buildLabeledPhotoNotes(metadata, photoNotes),
-                photo_consent: photoConsent,
-                ...(hasStructuredPhotoMetadata ? { photo_metadata: metadata } : {}),
-            };
+            const payload = buildCreateStorybookPayload({
+                form, values, photos, photoMetadataById, photoNotes, photoConsent,
+                frontCoverPhotoId, backCoverPhotoId, backCoverMessage,
+            });
             const { data } = await api.post("/storybooks", payload);
             navigate(`/preview/${data.id}`);
         } catch (err) {
@@ -178,27 +179,13 @@ export default function Create() {
                         </div>
                     </div>
 
-                    {/* Book size */}
-                    <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8">
-                        <Label className="text-base">Book size</Label>
-                        <p className="text-sm text-brand-ink2 mt-1 mb-4">Page count = illustrated story pages. Every book also includes a cover, dedication, and closing blessing at no extra cost. Preview is always free — printed storybook prices below include standard shipping.</p>
-                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="tier-group">
-                            {PAGE_TIERS.map((t) => {
-                                const active = form.page_count === t.pages;
-                                return (
-                                    <button key={t.pages} type="button" onClick={() => set("page_count", t.pages)}
-                                        data-testid={`tier-${t.pages}`}
-                                        className={`relative text-left rounded-xl border p-4 transition-colors ${
-                                            active ? "border-brand-sage bg-brand-sage/10" : "border-black/10 bg-brand-bg hover:border-brand-sage/60"
-                                        }`}>
-                                        {t.popular && <span className="absolute -top-2 right-3 text-[10px] font-semibold tracking-wider uppercase bg-brand-gold text-brand-ink px-2 py-0.5 rounded-full">Popular</span>}
-                                        <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{t.pages} pages</p>
-                                        <p className="font-serif text-xl font-medium mt-1 leading-tight">{t.name}</p>
-                                        <p className="text-sm text-brand-ink2 mt-1">Printed storybook {money(t.printPrice)} (includes standard shipping)</p>
-                                    </button>
-                                );
-                            })}
-                        </div>
+                    {/* The one Storybook */}
+                    <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8" data-testid="storybook-format">
+                        <Label className="text-base">Your {STORYBOOK.name}</Label>
+                        <p className="text-sm text-brand-ink2 mt-1">
+                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated story pages, a front cover with your photo and their name,
+                            and a back cover with a photo and your occasion message. Preview is always free — the printed {STORYBOOK.name} is {money(STORYBOOK.price)} including standard shipping.
+                        </p>
                     </div>
 
                     {/* Details + verse */}
@@ -238,29 +225,47 @@ export default function Create() {
                         onConsent={setPhotoConsent}
                     />
 
-                    {/* Custom prayer add-on */}
-                    <div className={`rounded-2xl border p-6 sm:p-8 transition-colors ${wantPrayer ? "bg-white border-brand-gold/60 soft-shadow" : "bg-white border-black/5 soft-shadow"}`}>
-                        <label className="flex items-start gap-4 cursor-pointer">
-                            <input type="checkbox" checked={wantPrayer} onChange={(e) => setWantPrayer(e.target.checked)}
-                                className="mt-1.5 w-4 h-4 accent-[#7C8B72]" data-testid="addon-prayer-toggle" />
-                            <div className="flex-1">
-                                <div className="flex items-center justify-between gap-4">
-                                    <span className="text-base font-medium">Add a custom prayer or message page</span>
-                                    <span className="font-serif text-xl">+{money(CUSTOM_PRAYER_PRICE)}</span>
+                    {/* Covers */}
+                    <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8 space-y-5" data-testid="cover-options">
+                        <div>
+                            <Label className="text-base">Front & back covers</Label>
+                            <p className="text-sm text-brand-ink2 mt-1">
+                                The front cover shows a photo with {form.recipient_name.trim() || "their name"} printed on it. The back cover shows a photo with your message or wishes.
+                                {!photos.length && " Upload a photo above to use it on the covers; otherwise we'll use the story's cover illustration."}
+                            </p>
+                        </div>
+                        {photos.length > 0 && (
+                            <div className="grid sm:grid-cols-2 gap-5">
+                                <div className="space-y-2">
+                                    <Label htmlFor="front-cover-photo">Front cover photo</Label>
+                                    <select id="front-cover-photo" value={frontCoverPhotoId} onChange={(e) => setFrontCoverPhotoId(e.target.value)}
+                                        className="w-full h-11 rounded-md border border-input bg-brand-bg px-3 text-sm" data-testid="select-front-cover-photo">
+                                        {photos.map((p, idx) => <option key={p.id} value={p.id}>{photoLabel(p, idx)}</option>)}
+                                    </select>
                                 </div>
-                                <p className="text-sm text-brand-ink2 mt-1">Share what's on your heart and we'll compose a personal prayer or message page in your storybook.</p>
+                                <div className="space-y-2">
+                                    <Label htmlFor="back-cover-photo">Back cover photo</Label>
+                                    <select id="back-cover-photo" value={backCoverPhotoId} onChange={(e) => setBackCoverPhotoId(e.target.value)}
+                                        className="w-full h-11 rounded-md border border-input bg-brand-bg px-3 text-sm" data-testid="select-back-cover-photo">
+                                        {photos.map((p, idx) => <option key={p.id} value={p.id}>{photoLabel(p, idx)}</option>)}
+                                    </select>
+                                </div>
                             </div>
-                        </label>
-                        {wantPrayer && (
-                            <Textarea value={form.custom_prayer_request} rows={3}
-                                placeholder="e.g. Pray for Sarah's courage as she starts a new school, and thank God for her joyful heart…"
-                                onChange={(e) => set("custom_prayer_request", e.target.value)}
-                                className="bg-brand-bg resize-none mt-4" data-testid="input-prayer-request" />
                         )}
+                        <div className="space-y-2">
+                            <Label htmlFor="back-cover-message">Back cover message (optional)</Label>
+                            <Textarea id="back-cover-message" value={backCoverMessage} rows={3} maxLength={BACK_COVER_MESSAGE_MAX}
+                                placeholder={`e.g. Happy ${form.occasion === "Other" ? "day" : form.occasion.toLowerCase()}, ${form.recipient_name.trim() || "Sarah"}! We love you more than words can say.`}
+                                onChange={(e) => setBackCoverMessage(e.target.value)}
+                                className="bg-brand-bg resize-none" data-testid="input-back-cover-message" />
+                            <p className="text-xs text-brand-ink2">
+                                {backCoverMessage.length}/{BACK_COVER_MESSAGE_MAX} characters. Leave blank and we'll use the story's closing wishes.
+                            </p>
+                        </div>
                     </div>
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
-                        <span>One printed storybook (pay after your free preview)</span>
+                        <span>One printed {STORYBOOK.name} · {STORYBOOK.pages} pages (pay after your free preview)</span>
                         <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
                     </div>
                     <p className="px-2 -mt-4 text-sm text-brand-ink2">
