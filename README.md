@@ -83,6 +83,18 @@ Render setup notes:
   - wraparound cover PDF generated at **43 cm × 21 cm**
 - The backend uploads those PDFs to storage and sends their public URLs to Printful as separate `interior` and `cover` files. If your chosen Printful product requires different dimensions, placements, or file types, update the product mapping before enabling production orders.
 
+### RPi Print (Node.js/Express)
+
+A standalone Express server at the repository root creates hardcover photo book orders through RPi Print.
+
+```bash
+cp .env.example .env   # set RPI_PRINT_API_KEY (and optionally RPI_PRINT_BASE_URL, PORT)
+npm install
+npm start              # listens on PORT (default 4000)
+```
+
+`POST /api/rpiprint/create-order` accepts `{ imageUrls, quantity, shippingAddress: { name, address1, address2, city, state, postalCode, country } }`. `imageUrls` must be a non-empty array, and `name`, `address1`, `city`, `postalCode`, and `country` are required.
+
 ### Health diagnostics
 
 `GET /api/health` returns overall API status plus safe integration readiness details without exposing any secrets. Example:
