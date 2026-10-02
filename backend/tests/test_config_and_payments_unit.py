@@ -12,6 +12,25 @@ from config import configured_frontend_origins
 from payments import _require_stripe_configured, _safe_origin_url, stripe
 import server
 
+RPI_ENV = {
+    "RPI_PRINT_API_KEY": "test-key",
+    "RPI_PRINT_SHARED_SECRET": "test-secret",
+    "RPI_PRINT_PRODUCT_SKU": "TEST_SKU_20PG",
+    "RPI_PRINT_SKU_PAGE_COUNT": "20",
+    "RPI_PRINT_INTERIOR_WIDTH_IN": "8.75",
+    "RPI_PRINT_INTERIOR_HEIGHT_IN": "8.75",
+    "RPI_PRINT_INTERIOR_BLEED_IN": "0.125",
+    "RPI_PRINT_COVER_WIDTH_IN": "18.75",
+    "RPI_PRINT_COVER_HEIGHT_IN": "10",
+    "RPI_PRINT_COVER_BLEED_IN": "0.75",
+    "RPI_PRINT_SPINE_WIDTH_IN": "0.25",
+}
+
+
+def _set_rpi_env(monkeypatch):
+    for name, value in RPI_ENV.items():
+        monkeypatch.setenv(name, value)
+
 
 def test_configured_frontend_origins_default(monkeypatch):
     monkeypatch.delenv("FRONTEND_URL", raising=False)
@@ -92,9 +111,9 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
                 "user_id": "u-1",
                 "status": "ready",
                 "is_paid": False,
-                "page_count": 5,
+                "page_count": 20,
                 "pages": [],
-                "custom_prayer": False,
+                "custom_prayer": "A legacy prayer page",
                 "title": "A Story",
                 "recipient_name": "Grace",
             }
@@ -135,8 +154,14 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
 
     assert response["session_id"] == "cs_test_123"
     assert captured["checkout_kwargs"]["line_items"][0]["price_data"]["product_data"]["name"].startswith("Stories We Wrote")
-    assert captured["checkout_kwargs"]["line_items"][0]["price_data"]["unit_amount"] == 2599
-    assert captured["order_doc"]["amount"] == 25.99
+    line_items = captured["checkout_kwargs"]["line_items"]
+    assert len(line_items) == 1
+    assert "Storybook (20 pages" in line_items[0]["price_data"]["product_data"]["name"]
+    assert line_items[0]["price_data"]["unit_amount"] == 4099
+    assert captured["order_doc"]["amount"] == 40.99
+    assert captured["order_doc"]["tier_id"] == "storybook"
+    assert captured["order_doc"]["page_count"] == 20
+    assert captured["order_doc"]["addons"] == []
 
 
 def test_on_startup_marks_database_available(monkeypatch):
@@ -173,10 +198,9 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.setenv("STRIPE_SECRET_KEY", "test-stripe-key")
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "test-stripe-webhook")
-    monkeypatch.setenv("PRINTFUL_API_KEY", "test-printful-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
-    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
-    monkeypatch.setenv("PRINTFUL_WEBHOOK_SECRET", "test-printful-webhook")
+    _set_rpi_env(monkeypatch)
+    monkeypatch.setenv("RPI_PRINT_WEBHOOK_URL", "https://api.example.com/api/webhooks/rpiprint")
+    monkeypatch.setenv("RPI_PRINT_WEBHOOK_SECRET", "test-rpi-webhook")
     server.app.state.database_available = True
 
     payload = server._health_payload()
@@ -198,30 +222,30 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
         "ready": True,
         "missing": [],
     }
-    assert payload["integrations"]["printful"] == {
+    assert payload["integrations"]["rpiprint"] == {
         "configured": True,
         "webhook_configured": True,
         "ready": True,
-        "missing": [],
+        "problems": [],
         "webhook_missing": [],
     }
+    assert "test-key" not in str(payload) and "test-secret" not in str(payload)
 
 
-def test_health_payload_reports_printful_not_ready_without_webhook_secret(monkeypatch):
-    monkeypatch.setenv("PRINTFUL_API_KEY", "test-printful-token")
-    monkeypatch.setenv("PRINTFUL_PRODUCT_ID", "product-1")
-    monkeypatch.setenv("PRINTFUL_VARIANT_ID", "100")
-    monkeypatch.delenv("PRINTFUL_WEBHOOK_SECRET", raising=False)
+def test_health_payload_reports_rpi_print_not_ready_without_webhook_secret(monkeypatch):
+    _set_rpi_env(monkeypatch)
+    monkeypatch.delenv("RPI_PRINT_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("RPI_PRINT_WEBHOOK_SECRET", raising=False)
     server.app.state.database_available = True
 
     payload = server._health_payload()
 
-    assert payload["integrations"]["printful"] == {
+    assert payload["integrations"]["rpiprint"] == {
         "configured": True,
         "webhook_configured": False,
         "ready": False,
-        "missing": [],
-        "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"],
+        "problems": [],
+        "webhook_missing": ["RPI_PRINT_WEBHOOK_URL", "RPI_PRINT_WEBHOOK_SECRET"],
     }
 
 
@@ -232,10 +256,9 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "OPENAI_API_KEY",
         "STRIPE_SECRET_KEY",
         "STRIPE_WEBHOOK_SECRET",
-        "PRINTFUL_API_KEY",
-        "PRINTFUL_PRODUCT_ID",
-        "PRINTFUL_VARIANT_ID",
-        "PRINTFUL_WEBHOOK_SECRET",
+        *RPI_ENV,
+        "RPI_PRINT_WEBHOOK_URL",
+        "RPI_PRINT_WEBHOOK_SECRET",
     ):
         monkeypatch.delenv(name, raising=False)
     server.app.state.database_available = False
@@ -259,13 +282,14 @@ def test_health_payload_reports_missing_integrations(monkeypatch):
         "ready": False,
         "missing": ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     }
-    assert payload["integrations"]["printful"] == {
-        "configured": False,
-        "webhook_configured": False,
-        "ready": False,
-        "missing": ["PRINTFUL_API_KEY", "PRINTFUL_PRODUCT_ID", "PRINTFUL_VARIANT_ID"],
-        "webhook_missing": ["PRINTFUL_WEBHOOK_SECRET"],
-    }
+    rpi = payload["integrations"]["rpiprint"]
+    assert rpi["configured"] is False
+    assert rpi["ready"] is False
+    assert "RPI_PRINT_API_KEY is required" in rpi["problems"]
+    assert "RPI_PRINT_SHARED_SECRET is required" in rpi["problems"]
+    assert "RPI_PRINT_PRODUCT_SKU is required" in rpi["problems"]
+    assert "RPI_PRINT_COVER_WIDTH_IN is required" in rpi["problems"]
+    assert rpi["webhook_missing"] == ["RPI_PRINT_WEBHOOK_URL", "RPI_PRINT_WEBHOOK_SECRET"]
 
 
 def test_initialize_database_creates_user_email_index(monkeypatch):
@@ -587,3 +611,114 @@ def test_normalize_photo_metadata_aligns_to_photo_id_when_reordered():
         {"photo_id": "p2", "person_name": "Akshadha", "role": "child", "description": ""},
         {"photo_id": "p1", "person_name": "Priya", "role": "mother", "description": ""},
     ]
+
+
+def _create_story_db(captured):
+    class _Storybooks:
+        async def count_documents(self, _query):
+            return 0
+
+        async def insert_one(self, doc):
+            captured["book"] = doc
+            return type("Res", (), {"inserted_id": server.ObjectId("507f1f77bcf86cd799439011")})()
+
+    class _Photos:
+        async def update_many(self, query, update):
+            captured["photos"] = (query, update)
+
+    class _DB:
+        storybooks = _Storybooks()
+        photos = _Photos()
+
+    return _DB()
+
+
+def _story_input(**overrides):
+    data = dict(
+        recipient_name="Grace",
+        occasion="Birthday",
+        tradition="Christian",
+        photo_ids=["507f1f77bcf86cd7994390aa", "507f1f77bcf86cd7994390bb"],
+        photo_consent=True,
+        front_cover_photo_id="507f1f77bcf86cd7994390aa",
+        back_cover_photo_id="507f1f77bcf86cd7994390bb",
+        back_cover_message="  Happy   birthday, Grace!  ",
+        custom_prayer_request="please add a prayer",
+    )
+    data.update(overrides)
+    return server.CreateStoryInput(**data)
+
+
+@pytest.mark.parametrize("page_count", [5, 10, 15, 19, 21])
+def test_create_storybook_rejects_non_20_page_counts(monkeypatch, page_count):
+    captured = {}
+    monkeypatch.setattr(server, "db", _create_story_db(captured))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server.create_storybook(_story_input(page_count=page_count), current={"_id": "u-1"}))
+    assert exc.value.status_code == 422
+    assert "exactly 20 pages" in exc.value.detail
+    assert "book" not in captured
+
+
+def test_create_storybook_rejects_cover_photo_outside_uploaded_photos(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(server, "db", _create_story_db(captured))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server.create_storybook(
+            _story_input(front_cover_photo_id="507f1f77bcf86cd7994390cc"), current={"_id": "u-1"},
+        ))
+    assert exc.value.status_code == 422
+    assert "book" not in captured
+
+
+def test_create_storybook_defaults_to_20_pages_and_stores_cover_choices(monkeypatch):
+    captured = {}
+    generation = {}
+
+    async def _fake_generation(_book_id, body, _user_id):
+        generation["body"] = body
+
+    monkeypatch.setattr(server, "db", _create_story_db(captured))
+    monkeypatch.setattr(server, "_run_generation", _fake_generation)
+
+    async def _run():
+        out = await server.create_storybook(_story_input(), current={"_id": "u-1"})
+        await asyncio.sleep(0)
+        return out
+
+    out = asyncio.run(_run())
+    book = captured["book"]
+    assert book["page_count"] == 20
+    assert book["tier_id"] == "storybook"
+    assert book["front_cover_photo_id"] == "507f1f77bcf86cd7994390aa"
+    assert book["back_cover_photo_id"] == "507f1f77bcf86cd7994390bb"
+    assert book["back_cover_message"] == "Happy birthday, Grace!"
+    assert book["custom_prayer_request"] == ""
+    assert generation["body"].page_count == 20
+    assert generation["body"].custom_prayer_request == ""
+    assert out["page_count"] == 20
+
+
+def test_create_checkout_rejects_legacy_page_count_books(monkeypatch):
+    class _Storybooks:
+        async def find_one(self, _query):
+            return {"_id": payments.ObjectId("507f1f77bcf86cd799439011"), "user_id": "u-1", "status": "ready",
+                    "is_paid": False, "page_count": 10, "pages": []}
+
+    class _Orders:
+        async def insert_one(self, _doc):
+            raise AssertionError("no order should be created for legacy formats")
+
+    class _DB:
+        storybooks = _Storybooks()
+        orders = _Orders()
+
+    monkeypatch.setattr(payments, "db", _DB())
+    monkeypatch.setattr(stripe, "api_key", "sk_test_123")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(payments.create_checkout(
+            payments.CheckoutRequest(storybook_id="507f1f77bcf86cd799439011", origin_url="https://storieswewrote.com"),
+            current={"_id": "u-1"},
+        ))
+    assert exc.value.status_code == 409
+    assert "20-page Storybook" in exc.value.detail

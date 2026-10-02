@@ -1,7 +1,7 @@
 import logging
 import os
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Optional
 
 import stripe
 from bson import ObjectId
@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from config import configured_frontend_origins
 from database import db
-from pricing import ADDONS, tier_for_pages
+from pricing import STORYBOOK_PAGE_COUNT, tier_for_pages
 
 logger = logging.getLogger(__name__)
 
@@ -29,19 +29,6 @@ class CheckoutRequest(BaseModel):
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def _line_item(lookup_key: str, name: str, amount: int) -> dict:
-    try:
-        prices = stripe.Price.list(lookup_keys=[lookup_key], active=True, limit=1).data
-        if prices:
-            return {"price": prices[0].id, "quantity": 1}
-    except stripe.error.StripeError as exc:
-        logger.warning("price lookup failed for %s: %s", lookup_key, exc)
-    return {
-        "price_data": {"currency": "usd", "unit_amount": amount, "product_data": {"name": name}},
-        "quantity": 1,
-    }
 
 
 def _configured_frontend_origins() -> set[str]:
@@ -118,20 +105,23 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
     if book.get("is_paid"):
         raise HTTPException(status_code=409, detail="This storybook has already been purchased")
 
-    tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
-    addons: List[str] = ["custom_prayer"] if book.get("custom_prayer") else []
+    try:
+        tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
+    except ValueError:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This storybook was made in an earlier format. Please create a new {STORYBOOK_PAGE_COUNT}-page Storybook to order a printed copy.",
+        )
+    addons: list[str] = []
     line_items = [{
         "price_data": {
             "currency": "usd",
             "unit_amount": tier["print_amount"],
-            "product_data": {"name": f"Stories We Wrote — {tier['name']} printed storybook (standard shipping included)"},
+            "product_data": {"name": f"Stories We Wrote — {tier['name']} ({tier['pages']} pages, printed, standard shipping included)"},
         },
         "quantity": 1,
     }]
     amount = tier["print_amount"]
-    for a in addons:
-        line_items.append(_line_item(ADDONS[a]["lookup_key"], ADDONS[a]["name"], ADDONS[a]["amount"]))
-        amount += ADDONS[a]["amount"]
 
     order_doc = {
         "user_id": str(current["_id"]),
