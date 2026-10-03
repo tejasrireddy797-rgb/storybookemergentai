@@ -341,6 +341,27 @@ def test_missing_images_check_every_preview_page_but_not_uploaded_photo_covers(m
     assert server._missing_image_slots({"photo_ids": ["uploaded"], "pages": [{"image_base64": SAMPLE}]}) == []
 
 
+def test_stale_paid_partial_read_cannot_fail_another_completion_claim(monkeypatch):
+    book = preview(is_paid=True)
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+
+    async def claimed_elsewhere(book_id):
+        await db.storybooks.update_one({"_id": book_id}, {"$set": {
+            "status": "generating", "completion_token": "other-worker",
+            "completion_lease_until": (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat(),
+        }})
+        return None
+
+    monkeypatch.setattr(server, "schedule_paid_completion", claimed_elsewhere)
+    asyncio.run(server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}))
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "generating"
+    assert stored["pages"] == book["pages"]
+    assert matches(stored, server._completion_write_query(BOOK_ID, "other-worker"))
+    assert len(db.storybooks.updates) == 1
+
+
 @pytest.mark.parametrize("image, review_flags, expected_error", [
     ("", [], "page 20"),
     (SAMPLE, [{"page": 20, "resolved": False, "issues": ["unsafe symbol"]}], "review is still pending"),
