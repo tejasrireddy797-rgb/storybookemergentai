@@ -88,6 +88,22 @@ describe("api configuration", () => {
         expect(message).toBe("Authentication is not configured. Set JWT_SECRET.");
     });
 
+    test("formats FastAPI 422 validation arrays as readable edit errors", async () => {
+        const mod = await loadApiModule();
+        const message = mod.formatApiErrorDetail({
+            response: { status: 422, data: { detail: [
+                { loc: ["body", "recipient_name"], msg: "Recipient name cannot be blank", type: "value_error" },
+                { loc: ["body", "dedication"], msg: "String should have at most 300 characters", type: "string_too_long" },
+            ] } },
+        });
+        expect(message).toBe("Recipient name cannot be blank String should have at most 300 characters");
+    });
+
+    test("uses a generic fallback when a 422 response has no validation detail", async () => {
+        const mod = await loadApiModule();
+        expect(mod.formatApiErrorDetail({ response: { status: 422, data: {} } })).toBe("Something went wrong. Please try again.");
+    });
+
     test("formats 404 backend route errors with deployment guidance", async () => {
         const mod = await loadApiModule();
         const message = mod.formatApiErrorDetail({

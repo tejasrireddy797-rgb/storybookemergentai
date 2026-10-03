@@ -10,7 +10,7 @@ export const buildSlides = (book, locked = false) => {
     (preview ? pages.slice(0, 1) : pages).forEach((p, i) => arr.push({ ...p, type: "page", label: `${preview ? "Sample · " : ""}Page ${i + 1} of ${book.page_count || pages.length}`, page_number: i + 1 }));
     if (!preview && book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
     arr.push({ type: "closing", label: "Closing blessing" });
-    if (preview || book.back_cover_message || book.back_cover_image) arr.push({ type: "back", label: "Back cover" });
+    if (preview || book.back_cover_message || book.back_cover_image || (book.is_paid && Number(book.page_count) === 20)) arr.push({ type: "back", label: "Back cover" });
     return arr;
 };
 
@@ -57,7 +57,10 @@ function Slide({ book, slide }) {
                 <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.custom_prayer}</p>
             </div>
         );
-    if (slide.type === "back")
+    if (slide.type === "back") {
+        const message = (book.back_cover_message || book.closing_blessing || `For ${book.recipient_name}, with love on your ${book.occasion}.`).trim();
+        const blessing = (book.closing_blessing || "").trim();
+        const distinctBlessing = blessing && blessing.replace(/\s+/g, " ") !== message.replace(/\s+/g, " ");
         return (
             <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2" data-testid="slide-back-cover">
                 <div className="relative bg-brand-bgAlt overflow-hidden">
@@ -66,10 +69,12 @@ function Slide({ book, slide }) {
                 <div className="flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">For {book.recipient_name}</p>
                     <p className="mt-4 text-sm tracking-wide text-brand-sage">{book.occasion}</p>
-                    <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.back_cover_message || book.closing_blessing || `For ${book.recipient_name}, with love on your ${book.occasion}.`}</p>
+                    <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink" data-testid="back-cover-message">{message}</p>
+                    {distinctBlessing && <p className="mt-6 font-serif text-xl sm:text-2xl italic leading-relaxed max-w-xl text-brand-ink" data-testid="back-cover-blessing">{blessing}</p>}
                 </div>
             </div>
         );
+    }
     return (
         <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text">
             <BookHeart className="w-8 h-8 text-brand-gold mb-6" strokeWidth={1.5} />

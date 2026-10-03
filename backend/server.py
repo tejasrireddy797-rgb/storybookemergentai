@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
-from pydantic import ValidationError
+from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
 
@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _count_words, complete_storybook, generate_storybook  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -43,6 +43,9 @@ _bg_tasks = set()
 MAX_PHOTOS = 5
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONCURRENT_GENERATIONS = 2
+COMPLETION_LEASE_SECONDS = 90
+COMPLETION_HEARTBEAT_SECONDS = 20
+_completion_recovery_task = None
 MAX_STORYBOOKS_PER_DAY = max(1, int(os.environ.get("MAX_STORYBOOKS_PER_DAY", "1")))
 MAX_CONTACT_PER_HOUR = 5
 DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
@@ -114,6 +117,9 @@ async def _ping_database():
 
 async def _initialize_database():
     await db.users.create_index("email", unique=True)
+    await db.storybooks.create_index([
+        ("is_paid", 1), ("is_preview", 1), ("status", 1), ("completion_lease_until", 1),
+    ])
     await db.print_orders.create_index("orderId", unique=True)
     await db.print_orders.create_index("order_id", unique=True, sparse=True)
     await db.print_orders.create_index("customerId")
@@ -403,11 +409,69 @@ async def _coerce_ready_without_images(doc: dict) -> dict:
     return doc
 
 
-async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: str, paid_book: dict | None = None):
+class _CompletionStopped(Exception):
+    pass
+
+
+def _completion_write_query(book_id: ObjectId, token: str) -> dict:
+    return {
+        "_id": book_id, "completion_token": token, "is_paid": True, "status": "generating",
+        "completion_lease_until": {"$gt": utcnow_iso()},
+    }
+
+
+async def _save_generation(book_id: ObjectId, data: dict, token: str | None = None):
+    query = _completion_write_query(book_id, token) if token else {"_id": book_id}
+    update = {"$set": data}
+    if token:
+        update["$unset"] = {"completion_token": "", "completion_lease_until": ""}
+    try:
+        result = await db.storybooks.update_one(query, update)
+    except PyMongoError as exc:
+        if token:
+            raise _CompletionStopped from exc
+        raise
+    if token and not result.matched_count:
+        raise _CompletionStopped
+
+
+async def _checkpoint_paid_page(book_id: ObjectId, token: str, number: int, page: dict, flags: list[dict]):
+    valid = bool(page.get("image_base64")) and not any(not flag.get("resolved", True) for flag in flags)
+    data = {
+        f"pages.{number - 1}.image_base64": page.get("image_base64") or FALLBACK_IMAGE_DATA_URL,
+        f"pages.{number - 1}.image_reviewed": valid,
+    }
+    update = {"$set": data}
+    if flags:
+        update["$push"] = {"review_flags": {"$each": flags}}
+    if not valid:
+        data.update({
+            "status": "failed", "needs_review": True,
+            "error": _image_failure_error([number], paid=True) if not page.get("image_base64") else
+                     "Illustration review is still pending for your paid storybook. Please contact support; no new purchase is needed.",
+        })
+        update["$unset"] = {"completion_token": "", "completion_lease_until": ""}
+    try:
+        result = await db.storybooks.update_one(_completion_write_query(book_id, token), update)
+    except PyMongoError as exc:
+        raise _CompletionStopped from exc
+    if not result.matched_count or not valid:
+        raise _CompletionStopped
+
+
+async def _run_generation(
+    book_id: ObjectId, body: CreateStoryInput, user_id: str,
+    paid_book: dict | None = None, completion_token: str | None = None,
+):
+    if paid_book and not completion_token:
+        return
     try:
         refs = await _load_refs(body.photo_ids, user_id) if body.photo_ids else []
         if paid_book:
-            generated = await complete_storybook(paid_book, body, refs)
+            async def checkpoint(number, page, flags):
+                await _checkpoint_paid_page(book_id, completion_token, number, page, flags)
+
+            generated = await complete_storybook(paid_book, body, refs, on_page_ready=checkpoint)
         else:
             generated = await generate_storybook(body, refs, preview_only=True)
         generated.update(await _load_cover_images(body, user_id, refs))
@@ -415,73 +479,133 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
             review_flags = _merge_missing_image_flags(generated.get("review_flags", []), missing_slots)
-            await db.storybooks.update_one(
-                {"_id": book_id},
-                {
-                    "$set": {
-                        **patched,
-                        "review_flags": review_flags,
-                        "needs_review": True,
-                        "status": "failed",
-                        "error": _image_failure_error(missing_slots, paid=bool(paid_book)),
-                    }
-                },
+            await _save_generation(
+                book_id, {
+                    **patched,
+                    "review_flags": review_flags,
+                    "needs_review": True,
+                    "status": "failed",
+                    "error": _image_failure_error(missing_slots, paid=bool(paid_book)),
+                }, completion_token,
             )
             return
         if _has_unresolved_review_flags(generated):
-            await db.storybooks.update_one(
-                {"_id": book_id},
-                {
-                    "$set": {
-                        **generated,
-                        "status": "failed",
-                        "error": (
-                            "Illustration review is still pending for your paid storybook. Please contact support; no new purchase is needed."
-                            if paid_book else
-                            "Illustration review is still pending for one or more images. Please retry creating this storybook."
-                        ),
-                    }
-                },
+            await _save_generation(
+                book_id, {
+                    **generated,
+                    "status": "failed",
+                    "error": (
+                        "Illustration review is still pending for your paid storybook. Please contact support; no new purchase is needed."
+                        if paid_book else
+                        "Illustration review is still pending for one or more images. Please retry creating this storybook."
+                    ),
+                }, completion_token,
             )
             return
-        await db.storybooks.update_one({"_id": book_id}, {"$set": {**generated, "status": "ready", "error": ""}})
+        await _save_generation(book_id, {**generated, "status": "ready", "error": ""}, completion_token)
+    except _CompletionStopped:
+        return
     except RefusalError as exc:
         error = "Your paid storybook could not be completed safely. Please contact support; no new purchase is needed." if paid_book else exc.message
-        await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed" if paid_book else "refused", "error": error}})
+        await _save_generation(book_id, {"status": "failed" if paid_book else "refused", "error": error}, completion_token)
     except Exception as exc:  # noqa: BLE001
         logger.exception("story generation failed")
         msg = (
             "We could not complete your paid storybook. Please contact support; no new purchase is needed."
             if paid_book else "Our story engine is temporarily unavailable. Please try again a little later."
         )
-        await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed", "error": msg}})
+        await _save_generation(book_id, {"status": "failed", "error": msg}, completion_token)
 
 
-async def _run_paid_generation(book_id: ObjectId):
+async def _completion_heartbeat(book_id: ObjectId, token: str, worker):
+    while True:
+        await asyncio.sleep(COMPLETION_HEARTBEAT_SECONDS)
+        try:
+            result = await db.storybooks.update_one(
+                _completion_write_query(book_id, token),
+                {"$set": {"completion_lease_until": (
+                    datetime.now(timezone.utc) + timedelta(seconds=COMPLETION_LEASE_SECONDS)
+                ).isoformat()}},
+            )
+            if result.matched_count:
+                continue
+        except PyMongoError:
+            logger.warning("paid generation lease heartbeat failed for %s", book_id)
+        worker.cancel()
+        return
+
+
+async def _run_paid_generation(book_id: ObjectId, token: str):
+    heartbeat = asyncio.create_task(_completion_heartbeat(book_id, token, asyncio.current_task()))
     try:
-        book = await db.storybooks.find_one({"_id": book_id, "is_paid": True, "completion_started": True})
+        book = await db.storybooks.find_one(_completion_write_query(book_id, token))
         if not book:
             return
         body = CreateStoryInput.model_validate(book["generation_input"])
-        await _run_generation(book_id, body, book["user_id"], paid_book=book)
+        await _run_generation(book_id, body, book["user_id"], paid_book=book, completion_token=token)
+    except _CompletionStopped:
+        return
     except Exception:
         logger.exception("paid completion could not start")
-        await db.storybooks.update_one(
-            {"_id": book_id},
-            {"$set": {"status": "failed", "error": "Could not complete your paid storybook. Please contact support."}},
-        )
+        try:
+            await _save_generation(book_id, {"status": "failed", "error": "Could not complete your paid storybook. Please contact support."}, token)
+        except _CompletionStopped:
+            pass
+    finally:
+        heartbeat.cancel()
+        await asyncio.gather(heartbeat, return_exceptions=True)
+
+
+def _recoverable_completion_query() -> dict:
+    return {
+        "is_paid": True, "is_preview": True, "status": {"$in": ["ready", "generating"]},
+        "$or": [
+            {"completion_lease_until": None},
+            {"completion_lease_until": {"$lte": utcnow_iso()}},
+        ],
+    }
 
 
 async def schedule_paid_completion(book_id: ObjectId):
-    claimed = await db.storybooks.update_one(
-        {"_id": book_id, "is_paid": True, "is_preview": True, "status": "ready",
-         "completion_started": {"$ne": True}},
-        {"$set": {"completion_started": True, "status": "generating", "error": ""}},
+    token = uuid.uuid4().hex
+    claimed = await db.storybooks.find_one_and_update(
+        {"_id": book_id, **_recoverable_completion_query()},
+        {"$set": {
+            "completion_started": True, "completion_token": token,
+            "completion_lease_until": (
+                datetime.now(timezone.utc) + timedelta(seconds=COMPLETION_LEASE_SECONDS)
+            ).isoformat(),
+            "status": "generating", "error": "",
+        }},
+        return_document=ReturnDocument.AFTER,
     )
-    if claimed.modified_count:
-        task = asyncio.create_task(_run_paid_generation(book_id))
+    if claimed:
+        task = asyncio.create_task(_run_paid_generation(book_id, token))
         _bg_tasks.add(task)
         task.add_done_callback(_bg_tasks.discard)
+    return claimed
+
+
+async def recover_paid_completions():
+    async for book in db.storybooks.find(_recoverable_completion_query()).limit(20):
+        await schedule_paid_completion(book["_id"])
+
+
+async def _completion_recovery_loop():
+    while True:
+        await asyncio.sleep(COMPLETION_HEARTBEAT_SECONDS)
+        try:
+            await recover_paid_completions()
+        except Exception:
+            logger.exception("paid completion recovery will retry")
+
+
+def _start_completion_recovery():
+    global _completion_recovery_task
+    if _completion_recovery_task is None or _completion_recovery_task.done():
+        _completion_recovery_task = asyncio.create_task(_completion_recovery_loop())
+        _bg_tasks.add(_completion_recovery_task)
+        _completion_recovery_task.add_done_callback(_bg_tasks.discard)
 
 
 async def _claim_preview_quota(user_id: ObjectId):
@@ -587,26 +711,21 @@ async def _owned_book(book_id: str, current) -> dict:
 
 
 @api_router.put("/storybooks/{book_id}/preview-edit")
-async def edit_preview(book_id: str, request: Request, current=Depends(get_current_user)):
+async def edit_preview(book_id: str, body: PreviewEditInput, current=Depends(get_current_user)):
     book = await _owned_book(book_id, current)
-    try:
-        body = PreviewEditInput.model_validate(await request.json())
-    except (ValidationError, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid preview edits")
     edits = body.model_dump(exclude_unset=True)
-    for field in ("recipient_name", "occasion"):
-        if field in edits:
-            edits[field] = edits[field].strip()
-            if not edits[field]:
-                raise HTTPException(status_code=400, detail=f"{field} cannot be blank")
-    if book.get("status") != "ready" or book.get("print_order_placed") or book.get("print_order_id"):
-        raise HTTPException(status_code=409, detail="Only a ready storybook can be edited before print approval")
+    if book.get("status") not in ("ready", "paid") or book.get("print_order_placed") or book.get("print_order_id"):
+        raise HTTPException(status_code=409, detail="Only a ready or paid storybook can be edited before print approval")
     updates = dict(edits)
+    if "occasion" in edits and edits["occasion"] != book.get("occasion") and "back_cover_message" not in edits:
+        updates["back_cover_message"] = edits["occasion"]
     old_name, new_name = book.get("recipient_name", ""), edits.get("recipient_name", "")
     if new_name and old_name and new_name != old_name:
-        for field in ("title", "subtitle", "dedication", "closing_blessing", "custom_prayer", "back_cover_message"):
-            if field not in edits and isinstance(book.get(field), str):
+        for field in ("title", "subtitle", "dedication", "closing_blessing", "custom_prayer"):
+            if field not in updates and isinstance(book.get(field), str):
                 updates[field] = book[field].replace(old_name, new_name)
+                if field in ("dedication", "closing_blessing"):
+                    updates[field] = _bounded_edit_text(updates[field])
         renamed_pages = [
             {**page, "text": page.get("text", "").replace(old_name, new_name),
              "illustration_prompt": page.get("illustration_prompt", "").replace(old_name, new_name)}
@@ -622,7 +741,7 @@ async def edit_preview(book_id: str, request: Request, current=Depends(get_curre
                 generation_input[field] = updates[field]
         updates["generation_input"] = CreateStoryInput.model_validate(generation_input).model_dump()
     revision = book.get("metadata_revision", 0)
-    query = {"_id": book["_id"], "user_id": str(current["_id"]), "status": "ready", "print_order_placed": {"$ne": True},
+    query = {"_id": book["_id"], "user_id": str(current["_id"]), "status": book["status"], "print_order_placed": {"$ne": True},
              "print_order_id": {"$in": [None, ""]}}
     if revision:
         query["metadata_revision"] = revision
@@ -640,6 +759,10 @@ async def edit_preview(book_id: str, request: Request, current=Depends(get_curre
 @api_router.get("/storybooks/{book_id}")
 async def get_storybook(book_id: str, current=Depends(get_current_user)):
     doc = await _owned_book(book_id, current)
+    if doc.get("is_paid") and doc.get("is_preview") and doc.get("status") in ("ready", "generating"):
+        claimed = await schedule_paid_completion(doc["_id"])
+        if claimed:
+            doc = claimed
     doc = await _coerce_ready_without_images(doc)
     book = Storybook.from_mongo(doc)
     return book.model_dump(by_alias=False)
@@ -648,7 +771,7 @@ async def get_storybook(book_id: str, current=Depends(get_current_user)):
 @api_router.get("/storybooks/{book_id}/download")
 async def download_storybook(book_id: str, format: str = "pdf", current=Depends(get_current_user)):
     doc = await _owned_book(book_id, current)
-    if doc.get("status", "ready") != "ready":
+    if doc.get("status", "ready") != "ready" or doc.get("is_preview"):
         raise HTTPException(status_code=409, detail="Storybook is not ready yet")
     if not doc.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook")
@@ -665,7 +788,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
 # ---------- Gift sharing ----------
 def _public_book(doc: dict, owner: dict | None) -> dict:
     book = Storybook.from_mongo(doc).model_dump(by_alias=False)
-    for k in ("user_id", "photo_ids", "photo_notes", "photo_metadata", "photos_deleted_at", "custom_prayer_request", "generation_input", "metadata_revision", "paid_at", "share_token", "share_enabled", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
+    for k in ("user_id", "photo_ids", "photo_notes", "photo_metadata", "photos_deleted_at", "custom_prayer_request", "generation_input", "completion_started", "completion_token", "completion_lease_until", "metadata_revision", "approved_for_print", "approved_at", "approved_by", "print_order_placed", "print_order_id", "paid_at", "share_token", "share_enabled", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
     return book
@@ -676,11 +799,16 @@ async def share_storybook(book_id: str, body: ShareInput, current=Depends(get_cu
     doc = await _owned_book(book_id, current)
     if not doc.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook before sharing it")
+    if doc.get("status", "ready") != "ready" or doc.get("is_preview"):
+        raise HTTPException(status_code=409, detail="Please wait for your completed storybook before sharing it")
     token = doc.get("share_token") or secrets.token_urlsafe(18)
-    await db.storybooks.update_one(
-        {"_id": doc["_id"]},
+    updated = await db.storybooks.update_one(
+        {"_id": doc["_id"], "user_id": str(current["_id"]), "is_paid": True,
+         "status": "ready", "is_preview": {"$ne": True}},
         {"$set": {"share_token": token, "share_message": body.message.strip(), "share_enabled": True, "shared_at": utcnow_iso()}},
     )
+    if not updated.matched_count:
+        raise HTTPException(status_code=409, detail="This storybook changed. Please refresh before sharing it")
     return {"share_token": token, "share_path": f"/gift/{token}", "share_message": body.message.strip(), "share_enabled": True}
 
 
@@ -693,7 +821,8 @@ async def unshare_storybook(book_id: str, current=Depends(get_current_user)):
 
 @api_router.get("/shared/{token}")
 async def get_shared(token: str):
-    doc = await db.storybooks.find_one({"share_token": token, "share_enabled": True, "is_paid": True, "status": "ready"})
+    doc = await db.storybooks.find_one({"share_token": token, "share_enabled": True, "is_paid": True,
+                                      "status": "ready", "is_preview": {"$ne": True}})
     if not doc:
         raise HTTPException(status_code=404, detail="This gift link is no longer available")
     owner = await db.users.find_one({"_id": ObjectId(doc["user_id"])}) if ObjectId.is_valid(doc.get("user_id", "")) else None
@@ -729,6 +858,7 @@ async def on_startup():
         await _ping_database()
         await _initialize_database()
         app.state.database_available = True
+        _start_completion_recovery()
     except PyMongoError as exc:
         app.state.database_available = False
         logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
@@ -736,4 +866,8 @@ async def on_startup():
 
 @app.on_event("shutdown")
 async def on_shutdown():
+    tasks = list(_bg_tasks)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     client.close()

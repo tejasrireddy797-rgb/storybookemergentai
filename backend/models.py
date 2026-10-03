@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, conlist
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, conlist, field_validator
 
 PyObjectId = Annotated[str, BeforeValidator(str)]
 
@@ -44,6 +44,7 @@ class StoryPage(BaseModel):
     text: str
     illustration_prompt: str = ""
     image_base64: str = ""
+    image_reviewed: bool = False
 
 
 class PhotoMetadata(BaseModel):
@@ -137,11 +138,19 @@ class ShareInput(BaseModel):
 
 class PreviewEditInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    recipient_name: str = Field(default="", max_length=60)
-    occasion: str = Field(default="", max_length=100)
+    recipient_name: str = Field(default="", min_length=1, max_length=60)
+    occasion: str = Field(default="", min_length=1, max_length=100)
     dedication: str = Field(default="", max_length=300)
     closing_blessing: str = Field(default="", max_length=300)
     back_cover_message: str = Field(default="", max_length=300)
+
+    @field_validator("recipient_name", "occasion")
+    @classmethod
+    def strip_nonblank_fields(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value cannot be blank")
+        return value
 
 
 class ContactInput(BaseModel):

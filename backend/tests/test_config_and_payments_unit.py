@@ -302,6 +302,7 @@ def test_initialize_database_creates_user_email_index(monkeypatch):
 
     class FakeDB:
         users = FakeCollection()
+        storybooks = FakeCollection()
         print_orders = FakeCollection()
 
     async def fake_seed_admin():

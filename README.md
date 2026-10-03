@@ -63,8 +63,8 @@ Webhook endpoint:
 Stories We Wrote offers exactly one product, the **Storybook**:
 
 - **20 printed interior pages** of story and illustration. New books are always created with `page_count: 20`, and the API rejects any other page count with `422`.
-- A **front cover** with the customer's chosen photo and the recipient's name. The name is typeset, not generated into the image.
-- A **back cover** with a photo and the customer's occasion message or wishes (up to 300 characters). If no message is given, the story's closing blessing is used, or failing that a short occasion wish.
+- A **front cover** with the customer's chosen photo, recipient's name, and dedication. The text is typeset, not generated into the image.
+- A **back cover** with a photo, the customer's occasion message or wishes (up to 300 characters), and closing blessing. If no message is given, the blessing is used, or failing that a short occasion wish.
 - One price, **$35.99, including standard shipping** (`backend/pricing.py` and `frontend/src/lib/options.js`). There are no page-count tiers and no add-ons.
 - Story text is normalized to **40–50 words per page**, with readable sans-serif PDF typography.
 

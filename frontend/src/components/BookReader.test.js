@@ -82,4 +82,42 @@ describe("buildSlides", () => {
             container.remove();
         }
     });
+
+    test.each([
+        ["distinct wishes and blessing", "Congratulations on your graduation!", "May hope and joy follow you.", true],
+        ["matching wishes and blessing", "May hope and joy follow you.", "May hope and joy follow you.", false],
+        ["blessing without separate wishes", "", "May hope and joy follow you.", false],
+        ["distinct wishes and blessing without photos", "Congratulations on your graduation!", "May hope and joy follow you.", true, false],
+    ])("paid cover review shows %s without duplicating the blessing", async (_, message, blessing, distinct, withPhotos = true) => {
+        global.IS_REACT_ACT_ENVIRONMENT = true;
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        const root = createRoot(container);
+        const book = {
+            recipient_name: "Hope", occasion: "Graduation", dedication: "We are proud of you.",
+            back_cover_message: message, closing_blessing: blessing,
+            cover_image: withPhotos ? "data:image/jpeg;base64,front" : "", back_cover_image: withPhotos ? "data:image/jpeg;base64,back" : "",
+            page_count: 20, pages, is_paid: true, is_preview: false,
+        };
+        try {
+            expect(buildSlides(book).filter((slide) => slide.type === "page")).toHaveLength(20);
+            await act(async () => root.render(<BookReader book={book} />));
+            expect(container.textContent).toContain("We are proud of you.");
+            while (container.querySelector('[data-testid="viewer-next"]')) {
+                await act(async () => container.querySelector('[data-testid="viewer-next"]').click());
+            }
+            const back = container.querySelector('[data-testid="slide-back-cover"]');
+            const backPhoto = back.querySelector('img[alt="Back cover photo"]');
+            if (withPhotos) expect(backPhoto.getAttribute("src")).toBe(book.back_cover_image);
+            else expect(backPhoto).toBeNull();
+            expect(back.querySelector('[data-testid="back-cover-message"]').textContent).toBe(message || blessing);
+            const extraBlessing = back.querySelector('[data-testid="back-cover-blessing"]');
+            if (distinct) expect(extraBlessing.textContent).toBe(blessing);
+            else expect(extraBlessing).toBeNull();
+            expect(back.textContent.split(blessing)).toHaveLength(2);
+        } finally {
+            await act(async () => root.unmount());
+            container.remove();
+        }
+    });
 });

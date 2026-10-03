@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+import httpx
 from bson import ObjectId
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -12,7 +13,7 @@ import payments
 import print_orders
 import server
 import story_service
-from models import CreatePrintOrderInput, CreateStoryInput, ShippingAddress, Storybook
+from models import CreatePrintOrderInput, CreateStoryInput, PreviewEditInput, ShareInput, ShippingAddress, Storybook
 
 
 BOOK_ID = ObjectId("507f1f77bcf86cd799439011")
@@ -61,6 +62,10 @@ def matches(doc, query):
                     return False
                 if op == "$lt" and (actual is None or actual >= value):
                     return False
+                if op == "$lte" and (actual is None or actual > value):
+                    return False
+                if op == "$gt" and (actual is None or actual <= value):
+                    return False
         elif actual != expected:
             return False
     return True
@@ -79,34 +84,71 @@ class Collection:
         for doc in self.docs:
             if matches(doc, query):
                 old = deepcopy(doc)
-                doc.update(update.get("$set", {}))
-                for key, increment in update.get("$inc", {}).items():
-                    doc[key] = doc.get(key, 0) + increment
-                for key in update.get("$unset", {}):
-                    doc.pop(key, None)
+                self.apply_update(doc, update)
                 return SimpleNamespace(matched_count=1, modified_count=int(doc != old))
         return SimpleNamespace(matched_count=0, modified_count=0)
 
-    async def find_one_and_update(self, query, pipeline):
+    @staticmethod
+    def apply_update(doc, update):
+        for key, value in update.get("$set", {}).items():
+            parts = key.split(".")
+            parent = doc
+            for part in parts[:-1]:
+                parent = parent[int(part)] if isinstance(parent, list) else parent[part]
+            parent[parts[-1]] = deepcopy(value)
+        for key, increment in update.get("$inc", {}).items():
+            doc[key] = doc.get(key, 0) + increment
+        for key in update.get("$unset", {}):
+            doc.pop(key, None)
+        for key, values in update.get("$push", {}).items():
+            doc.setdefault(key, []).extend(deepcopy(values["$each"]))
+
+    async def find_one_and_update(self, query, pipeline, return_document=False):
         for doc in self.docs:
             if matches(doc, query):
                 old = deepcopy(doc)
-                recent, new_claim = pipeline[0]["$set"]["preview_quota_claims"]["$concatArrays"]
-                cutoff = recent["$filter"]["cond"]["$gt"][1]
-                doc["preview_quota_claims"] = [
-                    claim for claim in doc.get("preview_quota_claims", []) if claim > cutoff
-                ] + new_claim
-                return old
+                if isinstance(pipeline, list):
+                    recent, new_claim = pipeline[0]["$set"]["preview_quota_claims"]["$concatArrays"]
+                    cutoff = recent["$filter"]["cond"]["$gt"][1]
+                    doc["preview_quota_claims"] = [
+                        claim for claim in doc.get("preview_quota_claims", []) if claim > cutoff
+                    ] + new_claim
+                else:
+                    self.apply_update(doc, pipeline)
+                return deepcopy(doc) if return_document else old
         return None
 
     async def count_documents(self, query):
         return sum(matches(doc, query) for doc in self.docs)
+
+    def find(self, query):
+        docs = [deepcopy(doc) for doc in self.docs if matches(doc, query)]
+
+        class Cursor:
+            def limit(self, count):
+                del docs[count:]
+                return self
+
+            def __aiter__(self):
+                async def iterate():
+                    for doc in docs:
+                        yield doc
+                return iterate()
+
+        return Cursor()
 
     async def insert_one(self, doc):
         doc = deepcopy(doc)
         doc.setdefault("_id", ObjectId())
         self.docs.append(doc)
         return SimpleNamespace(inserted_id=doc["_id"])
+
+    async def delete_one(self, query):
+        for index, doc in enumerate(self.docs):
+            if matches(doc, query):
+                self.docs.pop(index)
+                return SimpleNamespace(deleted_count=1)
+        return SimpleNamespace(deleted_count=0)
 
 
 def fake_db(book=None):
@@ -116,12 +158,8 @@ def fake_db(book=None):
     )
 
 
-class EditRequest:
-    def __init__(self, body):
-        self.body = body
-
-    async def json(self):
-        return self.body
+def EditRequest(body):
+    return PreviewEditInput.model_validate(body)
 
 
 def test_free_preview_generates_text_once_and_only_sample_with_safety_retry(monkeypatch):
@@ -178,6 +216,51 @@ def test_legacy_full_generation_default_remains_compatible(monkeypatch):
     assert result["is_preview"] is False
     assert result["cover_image"] == SAMPLE
     assert all(page["image_base64"] == SAMPLE for page in result["pages"])
+
+
+@pytest.mark.parametrize("preview_only", [False, True])
+def test_generated_editable_text_is_bounded_and_unchanged_all_field_save_succeeds(monkeypatch, preview_only):
+    async def text(_body):
+        return {"allowed": True, "dedication": "For Grace. " + "love " * 100,
+                "closing_blessing": "May Grace have peace. " + "blessings " * 100,
+                "pages": [{"text": "Grace smiled."}]}
+
+    async def image(*_args):
+        return SAMPLE
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    monkeypatch.setattr(story_service, "_generate_story_json", text)
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    generated = asyncio.run(story_service.generate_storybook(story_input(), preview_only=preview_only))
+    assert 0 < len(generated["dedication"]) <= 300
+    assert 0 < len(generated["closing_blessing"]) <= 300
+    book = {**preview(), **generated}
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    fields = ("recipient_name", "occasion", "dedication", "closing_blessing", "back_cover_message")
+    edits = {field: book[field] for field in fields}
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(edits), current={"_id": USER_ID}))
+    assert all(result[field] == book[field] for field in fields)
+
+
+def test_generation_prompt_requests_editable_text_character_limits():
+    prompt = story_service._build_prompt(story_input())
+    assert '"dedication": "1-2 sentence dedication addressed to Grace, at most 300 characters"' in prompt
+    assert '"closing_blessing": "a short closing blessing or prayer, at most 300 characters' in prompt
+
+
+def test_name_replacement_keeps_automatically_changed_cover_metadata_within_edit_limits(monkeypatch):
+    book = preview(dedication="Grace " * 50, closing_blessing="Grace " * 50, back_cover_message="Grace " * 50)
+    monkeypatch.setattr(server, "db", fake_db(book))
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(
+        {"recipient_name": "Grace Marie"}), current={"_id": USER_ID}))
+    for field in ("dedication", "closing_blessing"):
+        assert len(result[field]) <= 300
+        assert result[field].startswith("Grace Marie")
+    assert result["back_cover_message"] == book["back_cover_message"]
 
 
 def test_paid_completion_reuses_story_and_sample_and_reviews_remaining_19(monkeypatch):
@@ -259,7 +342,7 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
     monkeypatch.setattr(server, "db", db)
     calls = []
 
-    async def complete(book_id):
+    async def complete(book_id, _token):
         calls.append(book_id)
 
     monkeypatch.setattr(server, "_run_paid_generation", complete)
@@ -286,7 +369,7 @@ def test_repeated_paid_polling_never_restarts_a_completed_book(monkeypatch):
     monkeypatch.setattr(payments, "db", db)
     monkeypatch.setattr(server, "db", db)
 
-    async def forbidden(_book_id):
+    async def forbidden(_book_id, _token):
         raise AssertionError("A completed book must never restart generation")
 
     monkeypatch.setattr(server, "_run_paid_generation", forbidden)
@@ -341,7 +424,8 @@ def test_signed_completed_webhook_still_requires_verified_paid_state(monkeypatch
 
 
 def test_paid_completion_failures_keep_review_flags_and_page_numbers(monkeypatch):
-    book = preview(is_paid=True, completion_started=True, status="generating")
+    book = preview(is_paid=True, completion_started=True, status="generating",
+                   completion_token="lease", completion_lease_until=(datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat())
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
 
@@ -353,7 +437,7 @@ def test_paid_completion_failures_keep_review_flags_and_page_numbers(monkeypatch
 
     monkeypatch.setattr(story_service, "_generate_image", image)
     monkeypatch.setattr(story_service, "review_image", review)
-    asyncio.run(server._run_paid_generation(BOOK_ID))
+    asyncio.run(server._run_paid_generation(BOOK_ID, "lease"))
     stored = db.storybooks.docs[0]
     assert stored["status"] == "failed"
     assert stored["needs_review"] is True
@@ -366,11 +450,12 @@ def test_paid_completion_failures_keep_review_flags_and_page_numbers(monkeypatch
 
 @pytest.mark.parametrize("fails_review", [True, False])
 def test_paid_review_and_provider_errors_direct_customer_to_support(monkeypatch, fails_review):
-    book = preview(is_paid=True)
+    book = preview(is_paid=True, status="generating", completion_token="lease",
+                   completion_lease_until=(datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat())
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
 
-    async def complete(*_args):
+    async def complete(*_args, **_kwargs):
         if not fails_review:
             raise RuntimeError("Provider unavailable")
         return {"is_preview": False, "pages": [{**p, "image_base64": SAMPLE} for p in book["pages"]],
@@ -378,7 +463,7 @@ def test_paid_review_and_provider_errors_direct_customer_to_support(monkeypatch,
                 "needs_review": True}
 
     monkeypatch.setattr(server, "complete_storybook", complete)
-    asyncio.run(server._run_generation(BOOK_ID, story_input(), str(USER_ID), paid_book=book))
+    asyncio.run(server._run_generation(BOOK_ID, story_input(), str(USER_ID), paid_book=book, completion_token="lease"))
     stored = db.storybooks.docs[0]
     assert stored["status"] == "failed"
     assert "support" in stored["error"]
@@ -434,13 +519,15 @@ def test_preview_edit_atomic_claim_rejects_changes_after_ownership_lookup(monkey
     assert db.storybooks.docs[0]["recipient_name"] == "Grace"
 
 
-@pytest.mark.parametrize("is_paid", [False, True])
-def test_unchanged_ready_edits_succeed_before_print_claim(monkeypatch, is_paid):
-    db = fake_db(preview(is_paid=is_paid, is_preview=not is_paid))
+@pytest.mark.parametrize("status, is_paid", [("ready", False), ("ready", True), ("paid", True)])
+def test_unchanged_ready_or_legacy_paid_edits_succeed_before_print_claim(monkeypatch, status, is_paid):
+    db = fake_db(preview(status=status, is_paid=is_paid, is_preview=not is_paid))
     monkeypatch.setattr(server, "db", db)
     result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest({"recipient_name": "Grace"}), current={"_id": USER_ID}))
     assert result["recipient_name"] == "Grace"
     assert result["metadata_revision"] == 1
+    assert result["status"] == status
+    assert db.storybooks.updates[0][0]["status"] == status
 
 
 def test_longer_name_edit_preserves_story_if_literal_replacement_would_overflow(monkeypatch):
@@ -470,16 +557,68 @@ def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_40
     assert all(story_service._count_words(page["text"]) == 40 for page in result["pages"])
 
 
+@pytest.mark.parametrize("edits, expected_message", [
+    ({"occasion": "Graduation"}, "Graduation"),
+    ({"occasion": "Graduation", "recipient_name": "Hope"}, "Graduation"),
+    ({"occasion": "Graduation", "back_cover_message": "Well done!"}, "Well done!"),
+    ({"occasion": "Birthday"}, "Love, Grace"),
+])
+def test_occasion_edit_updates_back_cover_message_unless_explicit_or_unchanged(monkeypatch, edits, expected_message):
+    book = preview(cover_image="data:image/jpeg;base64,front", back_cover_image="data:image/jpeg;base64,back")
+    monkeypatch.setattr(server, "db", fake_db(book))
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(edits), current={"_id": USER_ID}))
+    assert result["back_cover_message"] == expected_message
+    if edits["occasion"] != book["occasion"]:
+        assert result["generation_input"]["back_cover_message"] == expected_message
+    assert result["cover_image"] == book["cover_image"]
+    assert result["back_cover_image"] == book["back_cover_image"]
+
+
+def test_name_only_four_field_save_preserves_custom_wishes(monkeypatch):
+    book = preview(back_cover_message="Happy birthday, Grace! Love from all of us.")
+    book["generation_input"]["back_cover_message"] = book["back_cover_message"]
+    monkeypatch.setattr(server, "db", fake_db(book))
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest({
+        "recipient_name": "Hope", "occasion": book["occasion"],
+        "dedication": "For you", "closing_blessing": "Peace be with you",
+    }), current={"_id": USER_ID}))
+    assert result["back_cover_message"] == book["back_cover_message"]
+    assert result["generation_input"]["back_cover_message"] == book["back_cover_message"]
+
+
 @pytest.mark.parametrize("body", [
     {"recipient_name": "x" * 61}, {"recipient_name": " "}, {"occasion": "x" * 101}, {"occasion": ""},
     {"dedication": "x" * 301}, {"closing_blessing": "x" * 301}, {"back_cover_message": "x" * 301},
     {"is_paid": True}, {"recipient_name": None}, [],
 ])
-def test_invalid_preview_edits_return_400(monkeypatch, body):
+def test_invalid_preview_edits_return_standard_422(monkeypatch, body):
     monkeypatch.setattr(server, "db", fake_db(preview()))
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(body), current={"_id": USER_ID}))
-    assert exc.value.status_code == 400
+    monkeypatch.setattr(server.app.state, "database_available", True)
+
+    async def current():
+        return {"_id": USER_ID}
+
+    monkeypatch.setitem(server.app.dependency_overrides, server.get_current_user, current)
+
+    async def request():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://testserver") as client:
+            return await client.put(f"/api/storybooks/{BOOK_ID}/preview-edit", json=body)
+
+    response = asyncio.run(request())
+    assert response.status_code == 422
+    assert response.json()["detail"]
+
+
+def test_preview_edit_openapi_exposes_typed_body_and_limits():
+    operation = server.app.openapi()["paths"]["/api/storybooks/{book_id}/preview-edit"]["put"]
+    body = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert body["$ref"].endswith("/PreviewEditInput")
+    schema = server.app.openapi()["components"]["schemas"]["PreviewEditInput"]
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["recipient_name"]["maxLength"] == 60
+    assert schema["properties"]["occasion"]["maxLength"] == 100
+    for field in ("dedication", "closing_blessing", "back_cover_message"):
+        assert schema["properties"][field]["maxLength"] == 300
 
 
 @pytest.mark.parametrize("book_id, owner, status", [
@@ -495,6 +634,7 @@ def test_preview_edit_ownership_and_id_validation(monkeypatch, book_id, owner, s
 @pytest.mark.parametrize("overrides", [
     {"status": "generating"}, {"status": "failed"}, {"print_order_placed": True},
     {"print_order_id": "print-123"},
+    {"status": "paid", "is_paid": True, "print_order_placed": True},
 ])
 def test_edits_block_after_claim_or_outside_ready_state(monkeypatch, overrides):
     monkeypatch.setattr(server, "db", fake_db(preview(**overrides)))
@@ -551,17 +691,22 @@ def test_quota_rolls_over_and_respects_configured_limit(monkeypatch):
                for claim in db.users.docs[0]["preview_quota_claims"])
 
 
-def test_rolling_quota_does_not_reset_at_midnight(monkeypatch):
+def test_rolling_quota_does_not_reset_at_utc_midnight(monkeypatch):
     db = fake_db()
-    db.users.docs[0]["preview_quota_claims"] = [
-        (datetime.now(timezone.utc) - timedelta(hours=23)).isoformat()
-    ]
+    db.users.docs[0]["preview_quota_claims"] = ["2026-01-01T23:59:00+00:00"]
+
+    class Clock:
+        @classmethod
+        def now(cls, tz):
+            return datetime(2026, 1, 2, 0, 1, tzinfo=tz)
+
     monkeypatch.setattr(server, "db", db)
+    monkeypatch.setattr(server, "datetime", Clock)
     monkeypatch.setattr(server, "MAX_STORYBOOKS_PER_DAY", 1)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(server._claim_preview_quota(USER_ID))
     assert exc.value.status_code == 429
-    assert len(db.users.docs[0]["preview_quota_claims"]) == 1
+    assert db.users.docs[0]["preview_quota_claims"] == ["2026-01-01T23:59:00+00:00"]
 
 
 def test_invalid_photo_does_not_consume_daily_quota(monkeypatch):
@@ -618,9 +763,13 @@ def test_fixed_input_models_and_storybook_default():
 
 
 def test_generation_input_is_not_exposed_in_public_gift():
-    public = server._public_book(preview(), {"name": "Sender"})
+    public = server._public_book(preview(completion_started=True, approved_for_print=True,
+                                         approved_at="2026-01-01", approved_by=str(USER_ID),
+                                         print_order_placed=True, print_order_id="print-123"), {"name": "Sender"})
     for field in ("generation_input", "metadata_revision", "photo_metadata", "paid_at",
-                  "share_token", "share_enabled", "order_id", "review_flags", "user_id"):
+                  "share_token", "share_enabled", "order_id", "review_flags", "user_id",
+                  "completion_started", "approved_for_print", "approved_at", "approved_by",
+                  "print_order_placed", "print_order_id"):
         assert field not in public
 
 
@@ -637,6 +786,78 @@ def test_download_preserves_uploaded_photos_for_reader_and_print_covers(monkeypa
     assert response.body == b"%PDF book"
     assert response.media_type == "application/pdf"
     assert not db.photos.updates
+
+
+def test_explicit_book_deletion_still_cleans_up_uploaded_photos(monkeypatch):
+    db = fake_db(preview())
+    monkeypatch.setattr(server, "db", db)
+    cleaned = []
+
+    async def cleanup(book):
+        cleaned.append(book["_id"])
+
+    monkeypatch.setattr(server, "_delete_book_photos", cleanup)
+    assert asyncio.run(server.delete_storybook(str(BOOK_ID), current={"_id": USER_ID})) == {"ok": True}
+    assert cleaned == [BOOK_ID]
+    assert not db.storybooks.docs
+
+
+@pytest.mark.parametrize("endpoint", ["download", "share"])
+@pytest.mark.parametrize("overrides", [
+    {"is_preview": True},
+    {"is_preview": False, "status": "generating"},
+    {"is_preview": False, "status": "failed"},
+])
+def test_download_and_share_block_paid_preview_or_incomplete_books(monkeypatch, endpoint, overrides):
+    monkeypatch.setattr(server, "db", fake_db(preview(is_paid=True, **overrides)))
+    with pytest.raises(HTTPException) as exc:
+        if endpoint == "download":
+            asyncio.run(server.download_storybook(str(BOOK_ID), current={"_id": USER_ID}))
+        else:
+            asyncio.run(server.share_storybook(str(BOOK_ID), ShareInput(), current={"_id": USER_ID}))
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.parametrize("overrides", [
+    {"is_preview": True},
+    {"is_preview": False, "status": "generating"},
+    {"is_preview": False, "status": "failed"},
+])
+def test_shared_read_rejects_paid_previews_and_incomplete_books(monkeypatch, overrides):
+    monkeypatch.setattr(server, "db", fake_db(preview(
+        is_paid=True, share_enabled=True, share_token="gift-token", **overrides)))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server.get_shared("gift-token"))
+    assert exc.value.status_code == 404
+
+
+def test_completed_paid_book_can_be_shared_and_public_metadata_is_filtered(monkeypatch):
+    db = fake_db(preview(is_paid=True, is_preview=False, pages=[
+        {"page_number": i + 1, "image_base64": SAMPLE, "text": "Grace"} for i in range(20)
+    ]))
+    monkeypatch.setattr(server, "db", db)
+    shared = asyncio.run(server.share_storybook(str(BOOK_ID), ShareInput(message="A gift"), current={"_id": USER_ID}))
+    public = asyncio.run(server.get_shared(shared["share_token"]))
+    assert public["share_message"] == "A gift"
+    assert public["is_preview"] is False
+    assert "generation_input" not in public
+    assert "metadata_revision" not in public
+
+
+def test_share_atomic_query_blocks_state_change_after_lookup(monkeypatch):
+    db = fake_db(preview(is_paid=True, is_preview=False))
+    original_update = db.storybooks.update_one
+
+    async def update(query, values):
+        db.storybooks.docs[0]["is_preview"] = True
+        return await original_update(query, values)
+
+    monkeypatch.setattr(db.storybooks, "update_one", update)
+    monkeypatch.setattr(server, "db", db)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server.share_storybook(str(BOOK_ID), ShareInput(), current={"_id": USER_ID}))
+    assert exc.value.status_code == 409
+    assert not db.storybooks.docs[0].get("share_enabled")
 
 
 def test_preview_uses_selected_uploaded_photos_as_both_cover_data_urls(monkeypatch):
@@ -664,6 +885,9 @@ def test_preview_uses_selected_uploaded_photos_as_both_cover_data_urls(monkeypat
     assert stored["back_cover_image"] == "data:image/jpeg;base64,first-upload"
     model = Storybook.from_mongo(stored).model_dump()
     assert model["back_cover_image"] == stored["back_cover_image"]
+    fetched = asyncio.run(server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}))
+    assert fetched["cover_image"] == stored["cover_image"]
+    assert fetched["back_cover_image"] == stored["back_cover_image"]
 
 
 def test_cover_ref_selection_does_not_shift_when_an_upload_is_missing(monkeypatch):
@@ -680,3 +904,235 @@ def test_cover_ref_selection_does_not_shift_when_an_upload_is_missing(monkeypatc
     assert calls == [["front-photo"], ["back-photo"]]
     assert result["cover_image"] == "data:image/jpeg;base64,ref-front-photo"
     assert result["back_cover_image"] == "data:image/jpeg;base64,ref-back-photo"
+
+
+@pytest.mark.parametrize("lease", ["expired", "missing"])
+def test_owned_polls_recover_interrupted_claim_once_without_another_payment(monkeypatch, lease):
+    book = preview(is_paid=True, status="generating", completion_started=True, completion_token="dead-worker")
+    if lease == "expired":
+        book["completion_lease_until"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    started = []
+
+    async def worker(book_id, token):
+        started.append((book_id, token))
+
+    monkeypatch.setattr(server, "_run_paid_generation", worker)
+
+    async def run():
+        responses = await asyncio.gather(*[
+            server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}) for _ in range(6)
+        ])
+        await asyncio.sleep(0)
+        return responses
+
+    responses = asyncio.run(run())
+    assert len(started) == 1 and started[0][0] == BOOK_ID
+    assert started[0][1] != "dead-worker"
+    assert all(response["status"] == "generating" for response in responses)
+    stored = db.storybooks.docs[0]
+    remaining = datetime.fromisoformat(stored["completion_lease_until"]) - datetime.now(timezone.utc)
+    assert 60 < remaining.total_seconds() <= 120
+    assert stored["completion_token"] == started[0][1]
+    assert not db.payment_transactions.docs
+
+
+def test_completion_reuses_all_reviewed_checkpoints_and_only_generates_missing_pages(monkeypatch):
+    book = preview(is_paid=True)
+    for index in range(1, 6):
+        book["pages"][index].update(image_base64=f"checkpoint-{index}", image_reviewed=True)
+    book["review_flags"] = [{"page": 3, "resolved": True, "regenerated": True, "issues": ["corrected"]}]
+    generated = []
+    checkpointed = []
+
+    async def image(prompt, *_args):
+        generated.append(prompt)
+        return SAMPLE
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    async def checkpoint(number, page, flags):
+        assert page["image_reviewed"] is True
+        checkpointed.append(number)
+
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    result = asyncio.run(story_service.complete_storybook(book, story_input(), on_page_ready=checkpoint))
+    assert len(generated) == 14
+    assert generated == [page["illustration_prompt"] for page in book["pages"][6:]]
+    assert sorted(checkpointed) == list(range(7, 21))
+    assert result["pages"][:6] == book["pages"][:6]
+    assert [p["text"] for p in result["pages"]] == [p["text"] for p in book["pages"]]
+    assert result["review_flags"] == book["review_flags"]
+
+
+def test_crash_after_one_reviewed_page_recovers_without_regenerating_that_page(monkeypatch):
+    book = preview(is_paid=True, status="generating", completion_started=True, completion_token="old",
+                   completion_lease_until=(datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat())
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    original_update = db.storybooks.update_one
+    regenerated = []
+
+    async def run():
+        checkpointed = asyncio.Event()
+        blocked = asyncio.Event()
+
+        async def update(query, values):
+            result = await original_update(query, values)
+            if "pages.1.image_base64" in values.get("$set", {}) and result.matched_count:
+                checkpointed.set()
+            return result
+
+        async def first_image(prompt, *_args):
+            if prompt == book["pages"][1]["illustration_prompt"]:
+                return "reviewed-checkpoint"
+            await blocked.wait()
+            return SAMPLE
+
+        async def review(_image):
+            return {"ok": True, "issues": []}
+
+        monkeypatch.setattr(db.storybooks, "update_one", update)
+        monkeypatch.setattr(story_service, "_generate_image", first_image)
+        monkeypatch.setattr(story_service, "review_image", review)
+        interrupted = asyncio.create_task(server._run_paid_generation(BOOK_ID, "old"))
+        await asyncio.wait_for(checkpointed.wait(), 2)
+        assert db.storybooks.docs[0]["pages"][1]["image_reviewed"] is True
+        assert db.storybooks.docs[0]["status"] == "generating"
+        interrupted.cancel()
+        await asyncio.gather(interrupted, return_exceptions=True)
+        db.storybooks.docs[0]["completion_lease_until"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+
+        async def remaining_image(prompt, *_args):
+            regenerated.append(prompt)
+            return SAMPLE
+
+        monkeypatch.setattr(story_service, "_generate_image", remaining_image)
+        before = set(server._bg_tasks)
+        await server.recover_paid_completions()
+        await asyncio.gather(*[task for task in server._bg_tasks if task not in before])
+
+    asyncio.run(run())
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "ready" and stored["is_preview"] is False
+    assert stored["pages"][0] == book["pages"][0]
+    assert stored["pages"][1]["image_base64"] == "reviewed-checkpoint"
+    assert len(regenerated) == 18
+    assert book["pages"][1]["illustration_prompt"] not in regenerated
+    assert [p["text"] for p in stored["pages"]] == [p["text"] for p in book["pages"]]
+    assert "completion_token" not in stored and "completion_lease_until" not in stored
+
+
+@pytest.mark.parametrize("reason", ["new-owner", "expired"])
+def test_stale_or_expired_worker_cannot_checkpoint_or_finalize(monkeypatch, reason):
+    book = preview(is_paid=True, status="generating", completion_token="new" if reason == "new-owner" else "old",
+                   completion_lease_until=(datetime.now(timezone.utc) + timedelta(
+                       seconds=90 if reason == "new-owner" else -1)).isoformat())
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    before = deepcopy(db.storybooks.docs[0])
+    with pytest.raises(server._CompletionStopped):
+        asyncio.run(server._checkpoint_paid_page(BOOK_ID, "old", 2, {"image_base64": SAMPLE}, []))
+    with pytest.raises(server._CompletionStopped):
+        asyncio.run(server._save_generation(BOOK_ID, {"status": "ready", "pages": []}, "old"))
+    assert db.storybooks.docs[0] == before
+
+
+def test_heartbeat_keeps_slow_alive_worker_from_being_reclaimed(monkeypatch):
+    now = {"value": datetime.now(timezone.utc), "ticks": 0}
+
+    class Clock:
+        @classmethod
+        def now(cls, _tz):
+            return now["value"]
+
+    book = preview(is_paid=True, status="generating", completion_started=True, completion_token="alive",
+                   completion_lease_until=(now["value"] + timedelta(seconds=90)).isoformat())
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    monkeypatch.setattr(server, "datetime", Clock)
+    monkeypatch.setattr(server, "utcnow_iso", lambda: now["value"].isoformat())
+    monkeypatch.setattr(server, "COMPLETION_HEARTBEAT_SECONDS", 0.001)
+    original_update = db.storybooks.update_one
+    completed_calls = []
+
+    async def run():
+        heartbeat_seen = asyncio.Event()
+        blocked = asyncio.Event()
+
+        async def update(query, values):
+            result = await original_update(query, values)
+            if "completion_lease_until" in values.get("$set", {}) and result.matched_count:
+                now["ticks"] += 1
+                now["value"] += timedelta(seconds=30)
+                if now["ticks"] >= 4:
+                    heartbeat_seen.set()
+            return result
+
+        async def slow_complete(*_args, **_kwargs):
+            completed_calls.append(True)
+            await blocked.wait()
+
+        monkeypatch.setattr(db.storybooks, "update_one", update)
+        monkeypatch.setattr(server, "complete_storybook", slow_complete)
+        worker = asyncio.create_task(server._run_paid_generation(BOOK_ID, "alive"))
+        try:
+            await asyncio.wait_for(heartbeat_seen.wait(), 2)
+            await asyncio.gather(*[
+                server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}) for _ in range(4)
+            ])
+            assert db.storybooks.docs[0]["completion_token"] == "alive"
+            assert completed_calls == [True]
+            assert datetime.fromisoformat(db.storybooks.docs[0]["completion_lease_until"]) > now["value"]
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+    asyncio.run(run())
+
+
+def test_recovery_does_not_retry_unsafe_failed_books(monkeypatch):
+    book = preview(is_paid=True, status="failed", needs_review=True,
+                   review_flags=[{"page": 2, "resolved": False, "issues": ["unsafe"]}],
+                   completion_started=True, completion_lease_until="2000-01-01T00:00:00+00:00")
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+
+    async def forbidden(*_args):
+        raise AssertionError("Unsafe failed books require support, not automatic retry")
+
+    monkeypatch.setattr(server, "_run_paid_generation", forbidden)
+
+    async def run():
+        await server.recover_paid_completions()
+        result = await server.get_storybook(str(BOOK_ID), current={"_id": USER_ID})
+        await asyncio.sleep(0)
+        return result
+
+    assert asyncio.run(run())["status"] == "failed"
+    assert db.storybooks.docs[0]["review_flags"] == book["review_flags"]
+
+
+def test_startup_recovery_loop_starts_once_and_scans_without_payment(monkeypatch):
+    monkeypatch.setattr(server, "_completion_recovery_task", None)
+    monkeypatch.setattr(server, "COMPLETION_HEARTBEAT_SECONDS", 0.001)
+
+    async def run():
+        scanned = asyncio.Event()
+
+        async def recover():
+            scanned.set()
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(server, "recover_paid_completions", recover)
+        server._start_completion_recovery()
+        task = server._completion_recovery_task
+        server._start_completion_recovery()
+        assert task is server._completion_recovery_task
+        await asyncio.wait_for(scanned.wait(), 2)
+        await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(run())

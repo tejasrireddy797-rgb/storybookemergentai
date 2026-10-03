@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+from typing import Awaitable, Callable
 import requests
 
 from PIL import Image
@@ -148,13 +149,13 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "refusal_message": "",
   "title": "short evocative storybook title",
   "subtitle": "a gentle one-line subtitle",
-  "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
+  "dedication": "1-2 sentence dedication addressed to {data.recipient_name}, at most 300 characters",
   "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
     {{"text": "one complete, coherent story paragraph of about 40-50 words with concrete details and emotional progression that fits on one page without overflow or scrolling", "illustration_prompt": "vivid visual scene description based on that final page text, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
-  "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
+  "closing_blessing": "a short closing blessing or prayer, at most 300 characters (do NOT quote a specific verse unless the customer supplied one)"
 }}
 
 Rules:
@@ -162,6 +163,7 @@ Rules:
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
 - Each page text must be substantial: a coherent paragraph around 40-50 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
 - Each page's illustration prompt must match that page's final paragraph content.
+- Dedication and closing blessing must each be at most 300 characters, including spaces.
 - The full story arc should progress naturally from page 1 to page {data.page_count}.
 - Keep language wholesome and age-inclusive.
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
@@ -299,6 +301,16 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
 
 def _count_words(text: str) -> int:
     return len([w for w in text.split() if w.strip(".,!?;:")])
+
+
+def _bounded_edit_text(value: object) -> str:
+    cleaned = " ".join(str(value or "").split())
+    if len(cleaned) <= 300:
+        return cleaned
+    bounded = cleaned[:300]
+    if not cleaned[300].isspace() and not bounded[-1].isspace() and " " in bounded:
+        bounded = bounded.rsplit(" ", 1)[0]
+    return bounded.rstrip()
 
 
 def _fit_page_text(text: str) -> str:
@@ -536,24 +548,31 @@ async def generate_storybook(
             "text": p.get("text", ""),
             "illustration_prompt": p.get("illustration_prompt", ""),
             "image_base64": page_images[idx] if idx < len(page_images) else "",
+            "image_reviewed": bool(
+                idx < len(page_images) and page_images[idx]
+                and not any(f["page"] == idx + 1 and not f["resolved"] for f in review_flags)
+            ),
         })
 
     return {
         "title": story.get("title", f"A Story for {data.recipient_name}"),
         "subtitle": story.get("subtitle", ""),
-        "dedication": story.get("dedication", ""),
+        "dedication": _bounded_edit_text(story.get("dedication", "")),
         "cover_image": cover_image,
         "cover_prompt": "" if preview_only else cover_prompt,
         "is_preview": preview_only,
         "pages": built_pages,
         "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
-        "closing_blessing": story.get("closing_blessing", ""),
+        "closing_blessing": _bounded_edit_text(story.get("closing_blessing", "")),
         "review_flags": review_flags,
         "needs_review": any(not f["resolved"] for f in review_flags),
     }
 
 
-async def complete_storybook(book: dict, data: CreateStoryInput, refs: list[str] | None = None) -> dict:
+async def complete_storybook(
+    book: dict, data: CreateStoryInput, refs: list[str] | None = None,
+    *, on_page_ready: Callable[[int, dict, list[dict]], Awaitable[None]] | None = None,
+) -> dict:
     """Illustrate paid pages without rewriting approved text or the sample."""
     if not book.get("is_paid") or not book.get("is_preview"):
         raise ValueError("Paid preview required for completion")
@@ -562,10 +581,27 @@ async def complete_storybook(book: dict, data: CreateStoryInput, refs: list[str]
         raise ValueError("A complete story and approved sample are required")
     if any(not flag.get("resolved", True) for flag in book.get("review_flags", [])):
         raise ValueError("The sample must pass review before completion")
-    images, flags = await _illustrate_pages(pages[1:], data, refs, 2)
-    for page, image in zip(pages[1:], images):
-        page["image_base64"] = image
-    flags = list(book.get("review_flags", [])) + flags
+    async def illustrate(index: int):
+        images, flags = await _illustrate_pages([pages[index]], data, refs, index + 1)
+        pages[index]["image_base64"] = images[0]
+        pages[index]["image_reviewed"] = bool(images[0]) and not any(not f["resolved"] for f in flags)
+        if on_page_ready:
+            await on_page_ready(index + 1, pages[index], flags)
+        return flags
+
+    tasks = [
+        asyncio.create_task(illustrate(index))
+        for index in range(1, len(pages))
+        if not (pages[index].get("image_base64") or "").strip()
+    ]
+    try:
+        completed_flags = await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    flags = list(book.get("review_flags", [])) + [flag for result in completed_flags for flag in result]
     return {
         "pages": pages,
         "is_preview": False,

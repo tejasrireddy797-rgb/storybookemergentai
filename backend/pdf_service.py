@@ -279,8 +279,8 @@ def back_cover_message(book: dict) -> str:
 def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo: bytes = b"") -> bytes:
     """Single-page wraparound cover: back panel | spine | front panel (+ bleed on outer edges).
 
-    Front: the customer's photo filling the panel with the recipient's name typeset on a
-    legible band inside the safe area. Back: a photo plus the occasion message/wishes.
+    Front: the customer's photo with the recipient's name and dedication typeset on a
+    legible band inside the safe area. Back: a photo, occasion wishes, and closing blessing.
     Falls back to the generated cover illustration when a photo is unavailable.
     """
     _register_print_fonts()
@@ -308,16 +308,29 @@ def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo
         safe_w = panel_w - 2 * safe
         size = _fit_font_size(name, PRINT_FONT_BOLD, safe_w - 24, 54, 20)
         band_h = size * 1.2 + 28
+        dedication = (book.get("dedication") or "").strip()
+        dedication_para = None
+        dedication_space = 0
+        if dedication:
+            dedication_style = ParagraphStyle("cover-dedication", fontName=PRINT_FONT,
+                                              fontSize=12, leading=18, alignment=TA_CENTER, textColor=INK)
+            dedication_para, dedication_h = _fit_paragraph(
+                dedication, dedication_style, safe_w - 24,
+                max(18, panel_h - 2 * safe - band_h - 16), min_size=10,
+            )
+            dedication_space = dedication_h + 16
         band_y = bleed + safe
         c.saveState()
         c.setFillColor(PAPER)
         c.setFillAlpha(0.9)
-        c.roundRect(safe_x, band_y, safe_w, band_h, 10, stroke=0, fill=1)
+        c.roundRect(safe_x, band_y, safe_w, band_h + dedication_space, 10, stroke=0, fill=1)
         c.restoreState()
         style = ParagraphStyle("cover-name", fontName=PRINT_FONT_BOLD, fontSize=size, leading=size * 1.2,
                                alignment=TA_CENTER, textColor=INK)
         para, para_h = _fit_paragraph(name, style, safe_w - 24, band_h - 16, min_size=14)
-        para.drawOn(c, safe_x + 12, band_y + (band_h - para_h) / 2)
+        para.drawOn(c, safe_x + 12, band_y + dedication_space + (band_h - para_h) / 2)
+        if dedication_para is not None:
+            dedication_para.drawOn(c, safe_x + 12, band_y + 12)
 
     # Back panel: photo in the upper safe area, message below it.
     back_x = spec.back_panel_x + safe
@@ -333,10 +346,19 @@ def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo
     else:
         text_top = top
     avail_h = text_top - bottom
-    para, para_h = _fit_paragraph(back_cover_message(book), message_style, back_w, avail_h, min_size=10)
+    message = back_cover_message(book)
+    blessing = (book.get("closing_blessing") or "").strip()
+    has_blessing = bool(blessing and blessing != message)
+    message_h = (avail_h - 12) / 2 if has_blessing else avail_h
+    para, para_h = _fit_paragraph(message, message_style, back_w, message_h, min_size=10)
     # Below the photo the message hangs from the top; without a photo it is vertically centered.
-    para_y = text_top - para_h if back_img else bottom + (avail_h - para_h) / 2
+    para_y = text_top - para_h if back_img or has_blessing else bottom + (avail_h - para_h) / 2
     para.drawOn(c, back_x, para_y)
+    if has_blessing:
+        blessing_style = ParagraphStyle("cover-blessing", fontName=PRINT_FONT_ITALIC,
+                                       fontSize=12, leading=18, alignment=TA_CENTER, textColor=INK)
+        blessing_para, blessing_h = _fit_paragraph(blessing, blessing_style, back_w, message_h, min_size=10)
+        blessing_para.drawOn(c, back_x, text_top - message_h - 12 - blessing_h)
 
     c.showPage()
     c.save()
