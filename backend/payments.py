@@ -82,13 +82,14 @@ async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
     order = await db.orders.find_one({"session_id": session_id})
     if not order:
         return
+    paid_at = order.get("paid_at") or _now()
     await db.orders.update_one(
         {"_id": order["_id"]},
-        {"$set": {"status": "paid", "payment_status": "paid", "paid_at": _now(), "updated_at": _now()}},
+        {"$set": {"status": "paid", "payment_status": "paid", "paid_at": paid_at, "updated_at": _now()}},
     )
     await db.storybooks.update_one(
         {"_id": ObjectId(order["storybook_id"])},
-        {"$set": {"is_paid": True, "paid_at": _now(), "order_id": str(order["_id"])}},
+        {"$set": {"is_paid": True, "paid_at": paid_at, "order_id": str(order["_id"])}},
     )
     # Import after startup: server mounts this router and owns background generation tasks.
     from server import schedule_paid_completion

@@ -103,6 +103,7 @@ class Storybook(BaseDocument):
     share_message: str = ""
     share_enabled: bool = False
     cover_image: str = ""
+    back_cover_image: str = ""
     cover_prompt: str = ""
     pages: List[StoryPage] = Field(default_factory=list)
     closing_blessing: str = ""

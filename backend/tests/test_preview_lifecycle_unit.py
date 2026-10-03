@@ -1,6 +1,6 @@
 import asyncio
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -46,6 +46,12 @@ def matches(doc, query):
             if not any(matches(doc, clause) for clause in expected):
                 return False
             continue
+        if key == "$expr":
+            recent_claims, limit = expected["$lt"]
+            cutoff = recent_claims["$size"]["$filter"]["cond"]["$gt"][1]
+            if len([claim for claim in doc.get("preview_quota_claims", []) if claim > cutoff]) >= limit:
+                return False
+            continue
         actual = doc.get(key)
         if isinstance(expected, dict):
             for op, value in expected.items():
@@ -85,9 +91,11 @@ class Collection:
         for doc in self.docs:
             if matches(doc, query):
                 old = deepcopy(doc)
-                today = pipeline[0]["$set"]["preview_quota_day"]
-                count = doc.get("preview_quota_count", 0) if doc.get("preview_quota_day") == today else 0
-                doc.update(preview_quota_day=today, preview_quota_count=count + 1)
+                recent, new_claim = pipeline[0]["$set"]["preview_quota_claims"]["$concatArrays"]
+                cutoff = recent["$filter"]["cond"]["$gt"][1]
+                doc["preview_quota_claims"] = [
+                    claim for claim in doc.get("preview_quota_claims", []) if claim > cutoff
+                ] + new_claim
                 return old
         return None
 
@@ -134,7 +142,7 @@ def test_free_preview_generates_text_once_and_only_sample_with_safety_retry(monk
     monkeypatch.setattr(story_service, "_generate_story_json", text)
     monkeypatch.setattr(story_service, "_generate_image", image)
     monkeypatch.setattr(story_service, "review_image", review)
-    book = asyncio.run(story_service.generate_storybook(story_input()))
+    book = asyncio.run(story_service.generate_storybook(story_input(), preview_only=True))
     assert calls["text"] == 1
     assert len(calls["images"]) == 2
     assert calls["reviews"] == ["image-1", "image-2"]
@@ -147,6 +155,29 @@ def test_free_preview_generates_text_once_and_only_sample_with_safety_retry(monk
     assert book["review_flags"] == [
         {"page": 1, "issues": ["unsafe symbol"], "regenerated": True, "resolved": True}
     ]
+
+
+def test_legacy_full_generation_default_remains_compatible(monkeypatch):
+    images = []
+
+    async def text(_body):
+        return {"allowed": True, "cover_illustration_prompt": "Legacy cover", "pages": [{"text": "Grace smiled."}]}
+
+    async def image(prompt, *_args):
+        images.append(prompt)
+        return SAMPLE
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    monkeypatch.setattr(story_service, "_generate_story_json", text)
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    result = asyncio.run(story_service.generate_storybook(story_input()))
+    assert len(images) == 21
+    assert result["is_preview"] is False
+    assert result["cover_image"] == SAMPLE
+    assert all(page["image_base64"] == SAMPLE for page in result["pages"])
 
 
 def test_paid_completion_reuses_story_and_sample_and_reviews_remaining_19(monkeypatch):
@@ -205,7 +236,8 @@ def test_preview_sample_failures_remain_failed(monkeypatch, sample, review_flags
     db = fake_db(preview(status="generating"))
     monkeypatch.setattr(server, "db", db)
 
-    async def generate(*_args):
+    async def generate(*_args, preview_only):
+        assert preview_only is True
         book = preview(review_flags=review_flags)
         book["pages"][0]["image_base64"] = sample
         return {key: value for key, value in book.items() if key not in ("_id", "status")}
@@ -244,6 +276,29 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
     assert book["is_paid"] is True and book["completion_started"] is True
     assert book["status"] == "generating"
     assert book["order_id"] == str(ORDER_ID)
+
+
+def test_repeated_paid_polling_never_restarts_a_completed_book(monkeypatch):
+    db = fake_db(preview(is_paid=True, is_preview=False, completion_started=True))
+    db.payment_transactions = Collection({"session_id": "cs_paid", "payment_status": "paid"})
+    db.orders = Collection({"_id": ORDER_ID, "session_id": "cs_paid", "storybook_id": str(BOOK_ID),
+                            "paid_at": "2026-01-01T12:00:00+00:00"})
+    monkeypatch.setattr(payments, "db", db)
+    monkeypatch.setattr(server, "db", db)
+
+    async def forbidden(_book_id):
+        raise AssertionError("A completed book must never restart generation")
+
+    monkeypatch.setattr(server, "_run_paid_generation", forbidden)
+
+    async def run():
+        await asyncio.gather(*[payments._mark_paid("cs_paid", "pi_paid") for _ in range(3)])
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+    assert db.storybooks.docs[0]["status"] == "ready"
+    assert db.storybooks.docs[0]["paid_at"] == "2026-01-01T12:00:00+00:00"
+    assert db.storybooks.docs[0]["is_preview"] is False
 
 
 def test_completed_but_unpaid_stripe_session_does_not_start_generation(monkeypatch):
@@ -304,12 +359,37 @@ def test_paid_completion_failures_keep_review_flags_and_page_numbers(monkeypatch
     assert stored["needs_review"] is True
     assert stored["pages"][0]["image_base64"] == SAMPLE
     assert "page 2" in stored["error"]
+    assert "support" in stored["error"]
+    assert "retry creating" not in stored["error"]
     assert any(f["page"] == 2 and not f["resolved"] for f in stored["review_flags"])
 
 
+@pytest.mark.parametrize("fails_review", [True, False])
+def test_paid_review_and_provider_errors_direct_customer_to_support(monkeypatch, fails_review):
+    book = preview(is_paid=True)
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+
+    async def complete(*_args):
+        if not fails_review:
+            raise RuntimeError("Provider unavailable")
+        return {"is_preview": False, "pages": [{**p, "image_base64": SAMPLE} for p in book["pages"]],
+                "review_flags": [{"page": 2, "resolved": False, "issues": ["unsafe symbol"]}],
+                "needs_review": True}
+
+    monkeypatch.setattr(server, "complete_storybook", complete)
+    asyncio.run(server._run_generation(BOOK_ID, story_input(), str(USER_ID), paid_book=book))
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "failed"
+    assert "support" in stored["error"]
+    assert "no new purchase" in stored["error"]
+    assert "retry creating" not in stored["error"]
+
+
 def test_preview_edits_are_literal_and_sync_input_without_regeneration(monkeypatch):
+    text = "Grace.* is joyful, not GraceXYZ. " + " ".join(["word"] * 35)
     book = preview(recipient_name="Grace.*", title="Grace.* is loved",
-                   pages=[{"text": "Grace.* is joyful, not GraceXYZ.", "illustration_prompt": "Grace.*", "image_base64": SAMPLE}] * 20)
+                   pages=[{"text": text, "illustration_prompt": "Grace.*", "image_base64": SAMPLE}] * 20)
     book["generation_input"]["recipient_name"] = "Grace.*"
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
@@ -319,7 +399,7 @@ def test_preview_edits_are_literal_and_sync_input_without_regeneration(monkeypat
         current={"_id": USER_ID}))
     assert result["recipient_name"] == "Hope"
     assert result["title"] == "Hope is loved"
-    assert result["pages"][0]["text"] == "Hope is joyful, not GraceXYZ."
+    assert result["pages"][0]["text"] == "Hope is joyful, not GraceXYZ. " + " ".join(["word"] * 35)
     assert result["pages"][0]["image_base64"] == SAMPLE
     assert result["dedication"] == "For you"
     assert result["closing_blessing"] == "Peace be with you"
@@ -327,6 +407,31 @@ def test_preview_edits_are_literal_and_sync_input_without_regeneration(monkeypat
     assert result["generation_input"]["recipient_name"] == "Hope"
     assert result["generation_input"]["occasion"] == "Graduation"
     assert result["generation_input"]["back_cover_message"] == "Well done!"
+    query = db.storybooks.updates[0][0]
+    assert query["user_id"] == str(USER_ID)
+    assert query["status"] == "ready"
+    assert query["print_order_placed"] == {"$ne": True}
+
+
+@pytest.mark.parametrize("concurrent_change", [
+    {"print_order_placed": True},
+    {"user_id": str(ORDER_ID)},
+    {"status": "generating"},
+])
+def test_preview_edit_atomic_claim_rejects_changes_after_ownership_lookup(monkeypatch, concurrent_change):
+    db = fake_db(preview())
+    original_update = db.storybooks.update_one
+
+    async def racing_update(query, update):
+        db.storybooks.docs[0].update(concurrent_change)
+        return await original_update(query, update)
+
+    monkeypatch.setattr(db.storybooks, "update_one", racing_update)
+    monkeypatch.setattr(server, "db", db)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest({"recipient_name": "Hope"}), current={"_id": USER_ID}))
+    assert exc.value.status_code == 409
+    assert db.storybooks.docs[0]["recipient_name"] == "Grace"
 
 
 @pytest.mark.parametrize("is_paid", [False, True])
@@ -336,6 +441,33 @@ def test_unchanged_ready_edits_succeed_before_print_claim(monkeypatch, is_paid):
     result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest({"recipient_name": "Grace"}), current={"_id": USER_ID}))
     assert result["recipient_name"] == "Grace"
     assert result["metadata_revision"] == 1
+
+
+def test_longer_name_edit_preserves_story_if_literal_replacement_would_overflow(monkeypatch):
+    text = "Grace " + " ".join(["word"] * 49)
+    book = preview(pages=[{"text": text, "illustration_prompt": text, "image_base64": SAMPLE}] * 20)
+    monkeypatch.setattr(server, "db", fake_db(book))
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(
+        {"recipient_name": "Grace Marie"}), current={"_id": USER_ID}))
+    assert result["recipient_name"] == "Grace Marie"
+    assert result["title"] == "Grace Marie's day"
+    assert result["dedication"] == "For Grace Marie"
+    assert result["generation_input"]["recipient_name"] == "Grace Marie"
+    assert result["pages"] == book["pages"]
+    assert all(story_service._count_words(page["text"]) == 50 for page in result["pages"])
+
+
+def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_40(monkeypatch):
+    text = "Grace Marie " + " ".join(["word"] * 38)
+    book = preview(recipient_name="Grace Marie", title="Grace Marie's day",
+                   pages=[{"text": text, "illustration_prompt": text, "image_base64": SAMPLE}] * 20)
+    monkeypatch.setattr(server, "db", fake_db(book))
+    result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(
+        {"recipient_name": "Grace"}), current={"_id": USER_ID}))
+    assert result["recipient_name"] == "Grace"
+    assert result["title"] == "Grace's day"
+    assert result["pages"] == book["pages"]
+    assert all(story_service._count_words(page["text"]) == 40 for page in result["pages"])
 
 
 @pytest.mark.parametrize("body", [
@@ -395,12 +527,14 @@ def test_concurrent_creation_claims_only_one_daily_preview(monkeypatch):
     assert len(db.storybooks.docs) == len(calls) == 1
     assert db.storybooks.docs[0]["is_preview"] is True
     assert db.storybooks.docs[0]["generation_input"]["page_count"] == 20
-    assert db.users.docs[0]["preview_quota_count"] == 1
+    assert len(db.users.docs[0]["preview_quota_claims"]) == 1
 
 
 def test_quota_rolls_over_and_respects_configured_limit(monkeypatch):
     db = fake_db()
-    db.users.docs[0].update(preview_quota_day="2000-01-01", preview_quota_count=99)
+    db.users.docs[0]["preview_quota_claims"] = [
+        (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    ]
     monkeypatch.setattr(server, "db", db)
     monkeypatch.setattr(server, "MAX_STORYBOOKS_PER_DAY", 2)
 
@@ -412,8 +546,22 @@ def test_quota_rolls_over_and_respects_configured_limit(monkeypatch):
         assert exc.value.status_code == 429
 
     asyncio.run(run())
-    assert db.users.docs[0]["preview_quota_count"] == 2
-    assert db.users.docs[0]["preview_quota_day"] == datetime.now(timezone.utc).date().isoformat()
+    assert len(db.users.docs[0]["preview_quota_claims"]) == 2
+    assert all(claim > (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+               for claim in db.users.docs[0]["preview_quota_claims"])
+
+
+def test_rolling_quota_does_not_reset_at_midnight(monkeypatch):
+    db = fake_db()
+    db.users.docs[0]["preview_quota_claims"] = [
+        (datetime.now(timezone.utc) - timedelta(hours=23)).isoformat()
+    ]
+    monkeypatch.setattr(server, "db", db)
+    monkeypatch.setattr(server, "MAX_STORYBOOKS_PER_DAY", 1)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(server._claim_preview_quota(USER_ID))
+    assert exc.value.status_code == 429
+    assert len(db.users.docs[0]["preview_quota_claims"]) == 1
 
 
 def test_invalid_photo_does_not_consume_daily_quota(monkeypatch):
@@ -422,7 +570,7 @@ def test_invalid_photo_does_not_consume_daily_quota(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(server.create_storybook(story_input(photo_ids=[str(ORDER_ID)], photo_consent=True), current={"_id": USER_ID}))
     assert exc.value.status_code == 404
-    assert "preview_quota_count" not in db.users.docs[0]
+    assert "preview_quota_claims" not in db.users.docs[0]
     assert not db.storybooks.docs
 
 
@@ -471,7 +619,9 @@ def test_fixed_input_models_and_storybook_default():
 
 def test_generation_input_is_not_exposed_in_public_gift():
     public = server._public_book(preview(), {"name": "Sender"})
-    assert "generation_input" not in public
+    for field in ("generation_input", "metadata_revision", "photo_metadata", "paid_at",
+                  "share_token", "share_enabled", "order_id", "review_flags", "user_id"):
+        assert field not in public
 
 
 def test_download_preserves_uploaded_photos_for_reader_and_print_covers(monkeypatch):
@@ -487,3 +637,46 @@ def test_download_preserves_uploaded_photos_for_reader_and_print_covers(monkeypa
     assert response.body == b"%PDF book"
     assert response.media_type == "application/pdf"
     assert not db.photos.updates
+
+
+def test_preview_uses_selected_uploaded_photos_as_both_cover_data_urls(monkeypatch):
+    db = fake_db(preview(status="generating"))
+    monkeypatch.setattr(server, "db", db)
+    body = story_input(
+        photo_ids=["front-photo", "back-photo"], photo_consent=True,
+        front_cover_photo_id="back-photo", back_cover_photo_id="front-photo",
+    )
+
+    async def refs(photo_ids, _user_id):
+        assert photo_ids == body.photo_ids
+        return ["first-upload", "second-upload"]
+
+    async def generate(_body, _refs, *, preview_only):
+        assert preview_only is True
+        return {key: value for key, value in preview().items() if key not in ("_id", "status")}
+
+    monkeypatch.setattr(server, "_load_refs", refs)
+    monkeypatch.setattr(server, "generate_storybook", generate)
+    asyncio.run(server._run_generation(BOOK_ID, body, str(USER_ID)))
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "ready"
+    assert stored["cover_image"] == "data:image/jpeg;base64,second-upload"
+    assert stored["back_cover_image"] == "data:image/jpeg;base64,first-upload"
+    model = Storybook.from_mongo(stored).model_dump()
+    assert model["back_cover_image"] == stored["back_cover_image"]
+
+
+def test_cover_ref_selection_does_not_shift_when_an_upload_is_missing(monkeypatch):
+    body = story_input(photo_ids=["missing-photo", "front-photo", "back-photo"],
+                       front_cover_photo_id="front-photo", back_cover_photo_id="back-photo")
+    calls = []
+
+    async def refs(photo_ids, _user_id):
+        calls.append(photo_ids)
+        return [f"ref-{photo_ids[0]}"]
+
+    monkeypatch.setattr(server, "_load_refs", refs)
+    result = asyncio.run(server._load_cover_images(body, str(USER_ID), ["ref-front-photo", "ref-back-photo"]))
+    assert calls == [["front-photo"], ["back-photo"]]
+    assert result["cover_image"] == "data:image/jpeg;base64,ref-front-photo"
+    assert result["back_cover_image"] == "data:image/jpeg;base64,ref-back-photo"

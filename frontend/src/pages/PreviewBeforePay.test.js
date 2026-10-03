@@ -137,6 +137,21 @@ describe("preview and final print review", () => {
         expect(container.querySelector('[data-testid="viewer-pay-print"]').disabled).toBe(true);
     });
 
+    test("name and dedication edits preserve custom back-cover wishes when occasion is unchanged", async () => {
+        const customBook = { ...book, back_cover_message: "We love you more than words can say." };
+        api.get.mockResolvedValue({ data: customBook });
+        await render(<PreviewBeforePay />);
+        await edit("#preview-recipient", "Hope");
+        await edit("#preview-dedication", "New dedication");
+        expect(container.querySelector('[data-testid="reader"]').dataset.backMessage).toBe(customBook.back_cover_message);
+        api.put.mockResolvedValue({ data: { ...customBook, recipient_name: "Hope", dedication: "New dedication" } });
+        await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+        expect(api.put).toHaveBeenCalledWith("/storybooks/book-1/preview-edit", {
+            recipient_name: "Hope", occasion: "Birthday", dedication: "New dedication", closing_blessing: "With love",
+        });
+        expect(container.querySelector('[data-testid="reader"]').dataset.backMessage).toBe(customBook.back_cover_message);
+    });
+
     test("cancel restores editor fields and the reader without requesting another preview", async () => {
         await render(<PreviewBeforePay />);
         await edit("#preview-recipient", "Hope");

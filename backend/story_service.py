@@ -508,8 +508,10 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
     return images, review_flags
 
 
-async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = None) -> dict:
-    """Generate all text once, with only the free sample illustration."""
+async def generate_storybook(
+    data: CreateStoryInput, refs: list[str] | None = None, *, preview_only: bool = False,
+) -> dict:
+    """Generate a legacy full book or all preview text with one sample image."""
     story = await _generate_story_json(data)
     if not story.get("allowed", True):
         raise RefusalError(
@@ -517,7 +519,15 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
             or "This request can't be fulfilled. Try a wholesome, uplifting theme instead."
         )
     pages = _normalize_story_pages(story, data)
-    page_images, review_flags = await _illustrate_pages(pages[:1], data, refs, 1)
+    cover_prompt = story.get("cover_illustration_prompt", story.get("title", ""))
+    cover_image = ""
+    if preview_only:
+        page_images, review_flags = await _illustrate_pages(pages[:1], data, refs, 1)
+    else:
+        images, review_flags = await _illustrate_pages(
+            [{"illustration_prompt": cover_prompt}] + pages, data, refs, 0,
+        )
+        cover_image, page_images = images[0], images[1:]
 
     built_pages = []
     for idx, p in enumerate(pages):
@@ -532,9 +542,9 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
         "title": story.get("title", f"A Story for {data.recipient_name}"),
         "subtitle": story.get("subtitle", ""),
         "dedication": story.get("dedication", ""),
-        "cover_image": "",
-        "cover_prompt": "",
-        "is_preview": True,
+        "cover_image": cover_image,
+        "cover_prompt": "" if preview_only else cover_prompt,
+        "is_preview": preview_only,
         "pages": built_pages,
         "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
         "closing_blessing": story.get("closing_blessing", ""),

@@ -27,11 +27,11 @@ from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, PreviewEditInput, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
-from print_orders import print_orders_router  # noqa: E402
+from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import RefusalError, complete_storybook, generate_storybook  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _count_words, complete_storybook, generate_storybook  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -259,6 +259,24 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
     return refs
 
 
+async def _load_cover_images(body: CreateStoryInput, user_id: str, refs: list[str]) -> dict:
+    front_id, back_id = _cover_photo_ids(body.model_dump())
+    refs_by_id = dict(zip(body.photo_ids, refs)) if len(body.photo_ids) == len(refs) else {}
+
+    async def photo_image(photo_id: str) -> str:
+        if not photo_id:
+            return ""
+        photo_ref = refs_by_id.get(photo_id)
+        if not photo_ref:
+            loaded = await _load_refs([photo_id], user_id)
+            photo_ref = loaded[0] if loaded else ""
+        return f"data:image/jpeg;base64,{photo_ref}" if photo_ref else ""
+
+    front = await photo_image(front_id)
+    back = front if front_id == back_id else await photo_image(back_id)
+    return {"cover_image": front, "back_cover_image": back}
+
+
 def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMetadata]) -> list[PhotoMetadata]:
     if not photo_metadata:
         return []
@@ -302,7 +320,7 @@ def _missing_image_slots(book: dict) -> list[int]:
     return missing
 
 
-def _image_failure_error(missing_slots: list[int]) -> str:
+def _image_failure_error(missing_slots: list[int], paid: bool = False) -> str:
     if not missing_slots:
         return ""
     labels = ["cover" if idx == 0 else f"page {idx}" for idx in missing_slots]
@@ -312,7 +330,11 @@ def _image_failure_error(missing_slots: list[int]) -> str:
         targets = f"{labels[0]} and {labels[1]}"
     else:
         targets = f"{', '.join(labels[:-1])}, and {labels[-1]}"
-    return f"Illustration generation failed for {targets}. Please retry creating this storybook."
+    next_step = (
+        "Please contact support to complete your paid storybook; you do not need to create or purchase another book."
+        if paid else "Please retry creating this storybook."
+    )
+    return f"Illustration generation failed for {targets}. {next_step}"
 
 
 def _has_unresolved_review_flags(book: dict) -> bool:
@@ -356,7 +378,7 @@ async def _coerce_ready_without_images(doc: dict) -> dict:
         return doc
     patched = _apply_fallback_images(doc, missing_slots)
     review_flags = _merge_missing_image_flags(doc.get("review_flags", []), missing_slots)
-    error = _image_failure_error(missing_slots)
+    error = _image_failure_error(missing_slots, paid=bool(doc.get("is_paid")))
     await db.storybooks.update_one(
         {"_id": doc["_id"]},
         {
@@ -387,7 +409,8 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
         if paid_book:
             generated = await complete_storybook(paid_book, body, refs)
         else:
-            generated = await generate_storybook(body, refs)
+            generated = await generate_storybook(body, refs, preview_only=True)
+        generated.update(await _load_cover_images(body, user_id, refs))
         missing_slots = _missing_image_slots({**(paid_book or {}), **generated})
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
@@ -400,7 +423,7 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
                         "review_flags": review_flags,
                         "needs_review": True,
                         "status": "failed",
-                        "error": _image_failure_error(missing_slots),
+                        "error": _image_failure_error(missing_slots, paid=bool(paid_book)),
                     }
                 },
             )
@@ -412,17 +435,25 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
                     "$set": {
                         **generated,
                         "status": "failed",
-                        "error": "Illustration review is still pending for one or more images. Please retry creating this storybook.",
+                        "error": (
+                            "Illustration review is still pending for your paid storybook. Please contact support; no new purchase is needed."
+                            if paid_book else
+                            "Illustration review is still pending for one or more images. Please retry creating this storybook."
+                        ),
                     }
                 },
             )
             return
         await db.storybooks.update_one({"_id": book_id}, {"$set": {**generated, "status": "ready", "error": ""}})
     except RefusalError as exc:
-        await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "refused", "error": exc.message}})
+        error = "Your paid storybook could not be completed safely. Please contact support; no new purchase is needed." if paid_book else exc.message
+        await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed" if paid_book else "refused", "error": error}})
     except Exception as exc:  # noqa: BLE001
         logger.exception("story generation failed")
-        msg = "Our story engine is temporarily unavailable. Please try again a little later."
+        msg = (
+            "We could not complete your paid storybook. Please contact support; no new purchase is needed."
+            if paid_book else "Our story engine is temporarily unavailable. Please try again a little later."
+        )
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed", "error": msg}})
 
 
@@ -454,19 +485,16 @@ async def schedule_paid_completion(book_id: ObjectId):
 
 
 async def _claim_preview_quota(user_id: ObjectId):
-    today = datetime.now(timezone.utc).date().isoformat()
+    now = datetime.now(timezone.utc)
+    recent_claims = {"$filter": {
+        "input": {"$ifNull": ["$preview_quota_claims", []]},
+        "as": "claim",
+        "cond": {"$gt": ["$$claim", (now - timedelta(hours=24)).isoformat()]},
+    }}
     claimed = await db.users.find_one_and_update(
-        {"_id": user_id, "$or": [
-            {"preview_quota_day": {"$ne": today}},
-            {"preview_quota_count": {"$lt": MAX_STORYBOOKS_PER_DAY}},
-        ]},
+        {"_id": user_id, "$expr": {"$lt": [{"$size": recent_claims}, MAX_STORYBOOKS_PER_DAY]}},
         [{"$set": {
-            "preview_quota_day": today,
-            "preview_quota_count": {"$cond": [
-                {"$eq": ["$preview_quota_day", today]},
-                {"$add": [{"$ifNull": ["$preview_quota_count", 0]}, 1]},
-                1,
-            ]},
+            "preview_quota_claims": {"$concatArrays": [recent_claims, [now.isoformat()]]},
         }}],
     )
     if not claimed:
@@ -579,11 +607,14 @@ async def edit_preview(book_id: str, request: Request, current=Depends(get_curre
         for field in ("title", "subtitle", "dedication", "closing_blessing", "custom_prayer", "back_cover_message"):
             if field not in edits and isinstance(book.get(field), str):
                 updates[field] = book[field].replace(old_name, new_name)
-        updates["pages"] = [
+        renamed_pages = [
             {**page, "text": page.get("text", "").replace(old_name, new_name),
              "illustration_prompt": page.get("illustration_prompt", "").replace(old_name, new_name)}
             for page in book.get("pages", [])
         ]
+        # Preserve the approved narrative rather than resize it for a changed display name.
+        if all(MIN_PAGE_WORDS <= _count_words(page["text"]) <= MAX_PAGE_WORDS for page in renamed_pages):
+            updates["pages"] = renamed_pages
     if book.get("generation_input"):
         generation_input = dict(book["generation_input"])
         for field in ("recipient_name", "occasion", "back_cover_message"):
@@ -591,7 +622,7 @@ async def edit_preview(book_id: str, request: Request, current=Depends(get_curre
                 generation_input[field] = updates[field]
         updates["generation_input"] = CreateStoryInput.model_validate(generation_input).model_dump()
     revision = book.get("metadata_revision", 0)
-    query = {"_id": book["_id"], "status": "ready", "print_order_placed": {"$ne": True},
+    query = {"_id": book["_id"], "user_id": str(current["_id"]), "status": "ready", "print_order_placed": {"$ne": True},
              "print_order_id": {"$in": [None, ""]}}
     if revision:
         query["metadata_revision"] = revision
@@ -634,7 +665,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
 # ---------- Gift sharing ----------
 def _public_book(doc: dict, owner: dict | None) -> dict:
     book = Storybook.from_mongo(doc).model_dump(by_alias=False)
-    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "generation_input", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
+    for k in ("user_id", "photo_ids", "photo_notes", "photo_metadata", "photos_deleted_at", "custom_prayer_request", "generation_input", "metadata_revision", "paid_at", "share_token", "share_enabled", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
     return book

@@ -408,7 +408,8 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -420,6 +421,7 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
             "closing_blessing": "",
             "review_flags": [],
             "needs_review": False,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())
@@ -443,10 +445,10 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     cover_image = updates[0][1]["$set"]["cover_image"]
     page_image = updates[0][1]["$set"]["pages"][0]["image_base64"]
     assert status == "failed"
-    assert "cover" in error and "page 1" in error
-    assert any(flag["page"] == 0 for flag in review_flags)
+    assert "page 1" in error and "cover" not in error
+    assert not any(flag["page"] == 0 for flag in review_flags)
     assert any(flag["page"] == 1 for flag in review_flags)
-    assert cover_image == server.FALLBACK_IMAGE_DATA_URL
+    assert cover_image == ""
     assert page_image == server.FALLBACK_IMAGE_DATA_URL
 
 
@@ -463,7 +465,8 @@ def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeyp
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -475,6 +478,7 @@ def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeyp
             "closing_blessing": "",
             "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": False}],
             "needs_review": True,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())
@@ -513,7 +517,8 @@ def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -525,6 +530,7 @@ def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
             "closing_blessing": "",
             "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": True}],
             "needs_review": True,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())

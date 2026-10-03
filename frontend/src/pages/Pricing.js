@@ -19,7 +19,7 @@ export default function Pricing() {
 
     return (
         <PageShell wide eyebrow="Simple, honest pricing" title={`One ${STORYBOOK.name}. One price.`}
-            intro="Every storybook can be read in full on screen before you buy. When you love it, pay for one printed copy with standard shipping included."
+            intro="Preview one illustrated sample page and your covers free, and edit basic details before paying. After payment, review the completed 20-page storybook and approve it before printing. One printed copy includes standard shipping."
             testId="pricing-page">
             <div className="max-w-xl mx-auto" data-testid="pricing-tiers">
                 <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
@@ -49,8 +49,8 @@ export default function Pricing() {
 
             <section className="mt-16 rounded-3xl bg-brand-bgAlt border border-black/5 p-8 md:p-12 grid md:grid-cols-3 gap-8">
                 {[
-                    ["Free full preview", "Read every page and see every illustration before you decide."],
-                    ["Pay & Print", "One payment covers one printed copy with standard shipping. Enter your delivery address after checkout."],
+                    ["Free sample preview", "See one illustrated sample page and your covers. Edit basic details before paying; story text and illustrations cannot be regenerated."],
+                    ["Pay & Print", "One payment covers one printed copy with standard shipping and generates the remaining illustrations. Review the completed book, approve it for print, then enter your delivery address."],
                     ["Track your order", "Check the progress of your printed storybook from your library."],
                 ].map(([h, d]) => (
                     <div key={h}>

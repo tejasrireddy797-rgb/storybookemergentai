@@ -73,10 +73,11 @@ Stories We Wrote offers exactly one product, the **Storybook**:
 Create → free book-style preview → checkout → complete book review → approve and submit to RPI.
 
 - The free preview includes personalized photo covers and **one sample illustrated page** of the 20-page storybook. Remaining illustrations are generated only after verified payment, reusing the sample and story text.
-- One new preview per account per UTC calendar day is included by default (`MAX_STORYBOOKS_PER_DAY` controls the limit). Editing details does not consume another preview or make AI calls.
+- One new preview per account per rolling 24-hour window is included by default (`MAX_STORYBOOKS_PER_DAY` controls the limit). Editing details does not consume another preview or make AI calls.
 - Edit the recipient name, occasion, dedication, and closing blessing directly in the preview. Story text, photos, theme, and art style are not editable there.
 - `PUT /api/storybooks/{id}/preview-edit` requires the owner's authentication. Details cannot change during generation or after a print order has been claimed.
 - After payment, wait for the remaining illustrations and review the complete book. Explicit approval is required before submitting the single printed copy to RPI; checkout alone never submits a print order.
+- Source photos are retained for paid illustration generation and print covers; downloading a book does not delete them. Deleting the storybook removes its source photos.
 
 Storybooks created in the earlier 5/10/15/20-page tier formats can still be read online. Checkout and printing reject them with `409` and ask the customer to create a new 20-page Storybook.
 

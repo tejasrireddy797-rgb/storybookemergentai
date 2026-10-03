@@ -100,7 +100,11 @@ export default function Viewer() {
         );
 
     const locked = !book.is_paid || book.is_preview === true;
-    const displayBook = draft ? { ...book, ...draft, back_cover_message: draft.occasion } : book;
+    const displayBook = draft ? {
+        ...book,
+        ...draft,
+        back_cover_message: draft.occasion !== (book.occasion || "") ? draft.occasion : book.back_cover_message,
+    } : book;
     const unsaved = draft && Object.keys(draft).some((key) => draft[key] !== (book[key] || ""));
 
     return (
