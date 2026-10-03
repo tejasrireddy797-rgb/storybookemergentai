@@ -319,8 +319,6 @@ def _missing_image_slots(book: dict) -> list[int]:
         missing.append(0)
     pages = book.get("pages") or []
     for idx, page in enumerate(pages, start=1):
-        if book.get("is_preview") and idx > 1:
-            continue
         if not (page.get("image_base64") or "").strip():
             missing.append(idx)
     return missing
@@ -475,7 +473,7 @@ async def _run_generation(
         else:
             generated = await generate_storybook(body, refs, preview_only=True)
         generated.update(await _load_cover_images(body, user_id, refs))
-        missing_slots = _missing_image_slots({**(paid_book or {}), **generated})
+        missing_slots = _missing_image_slots({"generation_input": body.model_dump(), **(paid_book or {}), **generated})
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
             review_flags = _merge_missing_image_flags(generated.get("review_flags", []), missing_slots)
@@ -672,7 +670,7 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         back_cover_photo_id=body.back_cover_photo_id,
         back_cover_message=" ".join(body.back_cover_message.split()),
         status="generating",
-        is_preview=True,
+        is_preview=False,
         generation_input=generation_input.model_dump(),
     )
     result = await db.storybooks.insert_one(book.to_mongo())

@@ -523,7 +523,7 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
 async def generate_storybook(
     data: CreateStoryInput, refs: list[str] | None = None, *, preview_only: bool = False,
 ) -> dict:
-    """Generate a legacy full book or all preview text with one sample image."""
+    """Generate every story illustration, using photo covers for free previews."""
     story = await _generate_story_json(data)
     if not story.get("allowed", True):
         raise RefusalError(
@@ -534,7 +534,7 @@ async def generate_storybook(
     cover_prompt = story.get("cover_illustration_prompt", story.get("title", ""))
     cover_image = ""
     if preview_only:
-        page_images, review_flags = await _illustrate_pages(pages[:1], data, refs, 1)
+        page_images, review_flags = await _illustrate_pages(pages, data, refs, 1)
     else:
         images, review_flags = await _illustrate_pages(
             [{"illustration_prompt": cover_prompt}] + pages, data, refs, 0,
@@ -560,7 +560,7 @@ async def generate_storybook(
         "dedication": _bounded_edit_text(story.get("dedication", "")),
         "cover_image": cover_image,
         "cover_prompt": "" if preview_only else cover_prompt,
-        "is_preview": preview_only,
+        "is_preview": False,
         "pages": built_pages,
         "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
         "closing_blessing": _bounded_edit_text(story.get("closing_blessing", "")),

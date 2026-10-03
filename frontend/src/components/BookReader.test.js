@@ -26,16 +26,17 @@ describe("buildSlides", () => {
         expect(slides.some((s) => s.type === "back")).toBe(false);
     });
 
-    test("locked previews show only one sample of 20, plus personalizable covers", () => {
+    test("locked previews show all 20 pages, prayer and personalizable covers", () => {
         const slides = buildSlides({ page_count: 20, pages, custom_prayer: "Prayer" }, true);
-        expect(slides.map((slide) => slide.type)).toEqual(["cover", "page", "closing", "back"]);
-        expect(slides[1]).toMatchObject({ page_number: 1, label: "Sample · Page 1 of 20", text: "Page 1 text" });
-        expect(JSON.stringify(slides)).not.toContain("Page 2 text");
+        expect(slides.filter((slide) => slide.type === "page")).toHaveLength(20);
+        expect(slides[1]).toMatchObject({ page_number: 1, label: "Page 1 of 20", text: "Page 1 text" });
+        expect(slides[20]).toMatchObject({ page_number: 20, label: "Page 20 of 20", text: "Page 20 text" });
+        expect(slides.slice(-3).map((slide) => slide.type)).toEqual(["prayer", "closing", "back"]);
     });
 
-    test("the preview flag keeps a paid book sample-only until illustration completion", () => {
+    test("the legacy preview flag preserves watermarking without hiding story pages", () => {
         const preview = { page_count: 20, pages, is_paid: true, is_preview: true };
-        expect(buildSlides(preview, false).filter((slide) => slide.type === "page")).toHaveLength(1);
+        expect(buildSlides(preview, false).filter((slide) => slide.type === "page")).toHaveLength(20);
         const markup = renderToStaticMarkup(<BookReader book={preview} />);
         expect(markup).toContain("watermarked");
     });
@@ -50,7 +51,7 @@ describe("buildSlides", () => {
         expect(markup).toContain("Updated dedication");
     });
 
-    test("locked navigation exposes the sample and current back-cover metadata, not remaining story pages", async () => {
+    test("locked navigation exposes every story page and current back-cover metadata", async () => {
         global.IS_REACT_ACT_ENVIRONMENT = true;
         const container = document.createElement("div");
         document.body.appendChild(container);
@@ -64,11 +65,12 @@ describe("buildSlides", () => {
             const frontImage = container.querySelector('img[alt="Front cover photo"]');
             expect(frontImage.getAttribute("src")).toBe("data:image/jpeg;base64,front");
             expect(frontImage.parentElement.classList.contains("hidden")).toBe(false);
-            await act(async () => container.querySelector('[data-testid="viewer-next"]').click());
-            expect(container.textContent).toContain("Page 1 text");
+            for (let page = 1; page <= 20; page++) {
+                await act(async () => container.querySelector('[data-testid="viewer-next"]').click());
+                expect(container.querySelector('[data-testid="page-text"]').textContent).toBe(`Page ${page} text`);
+            }
             await act(async () => container.querySelector('[data-testid="viewer-next"]').click());
             expect(container.textContent).toContain("Edited blessing");
-            expect(container.textContent).not.toContain("Page 2 text");
             await act(async () => container.querySelector('[data-testid="viewer-next"]').click());
             expect(container.querySelector('[data-testid="slide-back-cover"]').textContent).toContain("For Hope");
             const backImage = container.querySelector('img[alt="Back cover photo"]');

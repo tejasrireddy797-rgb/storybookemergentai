@@ -12,18 +12,18 @@ describe("legal branding", () => {
         expect(LEGAL_PAGES["cookie-policy"].intro).toContain("Stories We Wrote");
     });
 
-    test("refund copy distinguishes the limited free sample from paid full review and print approval", () => {
+    test("refund copy promises a complete free preview and explicit print approval", () => {
         const text = JSON.stringify(LEGAL_PAGES["refund-policy"]);
-        expect(text).toContain("one illustrated sample page and your covers");
+        expect(text).toContain("complete 20-page storybook preview");
         expect(text).toContain("edit basic details before paying");
         expect(text).toContain("Review the completed 20-page storybook and approve it before printing");
-        expect(text).not.toMatch(/full preview is free|read in full.{0,60}before you purchase|check every page before purchasing/i);
+        expect(text).not.toMatch(/sample|remaining illustrations|not the fully illustrated storybook/i);
         expect(text).toContain("Your statutory rights are not affected");
     });
 
-    test("AI imperfections advice distinguishes the free sample from completed paid review", () => {
+    test("AI imperfections advice asks for complete free preview and final print review", () => {
         const imperfections = LEGAL_PAGES["ai-disclosure"].sections.find((section) => section.h === "Imperfections").p.join(" ");
-        expect(imperfections).toContain("free sample and covers before purchasing");
+        expect(imperfections).toContain("complete 20-page storybook preview and covers before purchasing");
         expect(imperfections).toContain("completed storybook after payment and before approving it for printing");
     });
 });

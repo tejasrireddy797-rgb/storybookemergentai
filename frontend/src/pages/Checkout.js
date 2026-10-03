@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Pay & Print"
-            intro="Pay for one printed storybook, including standard shipping. Payment generates the remaining illustrations. Review and approve the finished book before placing your print order."
+            intro="Pay for one printed storybook, including standard shipping. Your complete book is already available in the free preview. Review and approve the finished book before placing your print order."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">

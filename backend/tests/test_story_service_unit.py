@@ -169,11 +169,11 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
         _assert_page_sized(page["text"])
         assert page["text"] in page["illustration_prompt"]
     assert all(p["illustration_prompt"] for p in book["pages"])
-    assert captured_prompts == [book["pages"][0]["illustration_prompt"]]
-    assert book["is_preview"] is True
+    assert captured_prompts == [page["illustration_prompt"] for page in book["pages"]]
+    assert book["is_preview"] is False
     assert book["cover_image"] == ""
     assert book["pages"][0]["image_base64"].startswith("data:image/jpeg;base64,")
-    assert all(not page["image_base64"] for page in book["pages"][1:])
+    assert all(page["image_base64"].startswith("data:image/jpeg;base64,") for page in book["pages"])
 
 
 def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
@@ -234,13 +234,13 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
 
     book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
-    assert generated["count"] == 2  # sample + one regenerate
+    assert generated["count"] == 21  # all pages + one regenerate
     assert book["review_flags"]
     assert book["review_flags"][0]["resolved"] is True
     assert book["review_flags"][0]["page"] == 1
     assert book["cover_image"] == ""
-    assert book["pages"][0]["image_base64"].endswith("image2")
-    assert all(not page["image_base64"] for page in book["pages"][1:])
+    assert book["pages"][0]["image_base64"].endswith("image21")
+    assert all(page["image_base64"] for page in book["pages"])
     for page in book["pages"]:
         _assert_page_sized(page["text"])
 
@@ -281,10 +281,13 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
     book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
     assert book["needs_review"] is True
-    assert generated["count"] == 1
+    assert generated["count"] == 20
     assert book["review_flags"] == [
-        {"page": 1, "issues": ["generation failed"], "regenerated": False, "resolved": False}
+        {"page": 1, "issues": ["generation failed"], "regenerated": False, "resolved": False},
+        {"page": 3, "issues": ["generation failed"], "regenerated": False, "resolved": False},
     ]
     assert len(book["pages"]) == 20
     assert book["cover_image"] == ""
-    assert all(not page["image_base64"] for page in book["pages"])
+    assert not book["pages"][0]["image_base64"]
+    assert not book["pages"][2]["image_base64"]
+    assert all(page["image_base64"] for i, page in enumerate(book["pages"]) if i not in (0, 2))
