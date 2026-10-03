@@ -1,43 +1,53 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import api from "@/lib/api";
+import api, { formatApiErrorDetail } from "@/lib/api";
 import { bookPrice, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
+import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
 import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer } from "lucide-react";
 
 export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
+const awaitingIllustrations = (book) => book.status === "generating" || (book.status === "ready" && book.is_paid && book.is_preview);
 
 export default function Viewer() {
     const { id } = useParams();
     const navigate = useNavigate();
     const [book, setBook] = useState(null);
-    const [notFound, setNotFound] = useState(false);
+    const [loadError, setLoadError] = useState("");
+    const [draft, setDraft] = useState(null);
+    const [saving, setSaving] = useState(false);
     const [progress, setProgress] = useState([0, 0, ""]);
     const [tick, setTick] = useState(0);
 
     useEffect(() => {
         let timer;
+        let active = true;
+        setBook(null);
+        setDraft(null);
+        setLoadError("");
+        setTick(0);
         const load = async () => {
             try {
                 const { data } = await api.get(`/storybooks/${id}`);
+                if (!active) return;
                 setBook(data);
-                if (data.status === "generating") {
+                if (awaitingIllustrations(data)) {
                     setTick((t) => t + 1);
                     timer = setTimeout(load, 4000);
                 }
-            } catch (_) {
-                setNotFound(true);
+            } catch (err) {
+                if (active) setLoadError(formatApiErrorDetail(err));
             }
         };
         load();
-        return () => clearTimeout(timer);
+        return () => { active = false; clearTimeout(timer); };
     }, [id]);
 
-    if (notFound)
+    if (loadError)
         return (
             <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-brand-bg" data-testid="viewer-notfound">
-                <p className="font-serif text-3xl">Storybook not found.</p>
+                <p role="alert" className="font-serif text-3xl">{loadError}</p>
                 <Button onClick={() => navigate("/dashboard")} className="rounded-full bg-brand-sand text-white">Back to library</Button>
             </div>
         );
@@ -49,15 +59,17 @@ export default function Viewer() {
             </div>
         );
 
-    if (book.status === "generating")
+    if (awaitingIllustrations(book))
         return (
             <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid="generating-overlay">
                 <div className="text-center max-w-md">
                     <BookHeart className="w-12 h-12 text-brand-sand mx-auto animate-pulse" strokeWidth={1.5} />
                     <p className="font-serif text-3xl sm:text-4xl mt-6">{GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
                     <p className="text-brand-ink2 mt-3 leading-relaxed">
-                        We're crafting a {book.page_count}-page story for {book.recipient_name} and painting each
-                        illustration. This usually takes 1–3 minutes — you can safely leave and find it in My Storybooks.
+                        {book.is_paid
+                            ? `Payment confirmed. We're completing the remaining illustrations for your ${book.page_count}-page storybook. Review the finished book before approving it for print.`
+                            : `We're writing your ${book.page_count}-page story for ${book.recipient_name} and preparing one illustrated sample.`}
+                        {" "}You can safely leave and find it in My Storybooks.
                     </p>
                     <Loader2 className="w-5 h-5 animate-spin text-brand-sand mx-auto mt-6" />
                     <Link to="/dashboard" className="inline-block mt-6 text-sm underline text-brand-ink2" data-testid="generating-back">Go to My Storybooks</Link>
@@ -72,12 +84,24 @@ export default function Viewer() {
                     {book.status === "refused" ? <HeartHandshake className="w-10 h-10 text-brand-sage mx-auto" strokeWidth={1.5} /> : <AlertTriangle className="w-10 h-10 text-destructive mx-auto" strokeWidth={1.5} />}
                     <h1 className="font-serif text-3xl mt-5">{book.status === "refused" ? "Let's try a different story" : "Something went wrong"}</h1>
                     <p className="text-brand-ink2 mt-3 leading-relaxed" data-testid="viewer-error-message">{book.error}</p>
-                    <Button onClick={() => navigate("/create")} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6" data-testid="viewer-try-again">Start again</Button>
+                    {book.is_paid ? (
+                        <>
+                            <p className="text-brand-ink2 mt-3">Your payment is recorded. Please contact support for help completing this storybook; you do not need to pay again or start a new preview.</p>
+                            <Button onClick={() => navigate("/contact")} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6" data-testid="viewer-support">Contact support</Button>
+                        </>
+                    ) : (
+                        <>
+                            <p className="text-sm text-brand-ink2 mt-3">New previews are limited. Starting again is subject to your account&apos;s preview limit.</p>
+                            <Button onClick={() => navigate("/create")} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6" data-testid="viewer-try-again">Start again</Button>
+                        </>
+                    )}
                 </div>
             </div>
         );
 
-    const locked = !book.is_paid;
+    const locked = !book.is_paid || book.is_preview === true;
+    const displayBook = draft ? { ...book, ...draft, back_cover_message: draft.occasion } : book;
+    const unsaved = draft && Object.keys(draft).some((key) => draft[key] !== (book[key] || ""));
 
     return (
         <div className="min-h-screen bg-brand-sageDark flex flex-col" data-testid="viewer">
@@ -97,24 +121,33 @@ export default function Viewer() {
 
             {/* Book */}
             <div className="flex-1 flex items-center justify-center px-4 pb-6 overflow-hidden">
-                <BookReader book={book} locked={locked} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
+                <BookReader book={displayBook} locked={locked} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
+            {locked && (
+                <div className="px-4">
+                    <p className="mx-auto max-w-4xl text-white/90 text-sm mb-4" data-testid="preview-limitation">Free preview: one illustrated sample page of {book.page_count} story pages, plus your covers. After payment, the remaining illustrations are generated. Review and approve the completed book before printing.</p>
+                    <PreviewMetadataEditor key={id} book={book} onDraft={setDraft} onBusy={setSaving} onSaved={(updated) => { setBook(updated); setDraft(null); }} />
+                </div>
+            )}
 
             {/* Print order bar */}
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80">Free preview · One printed copy with standard shipping for {money(bookPrice(book))}.</p>
-                        <Button onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
-                            <Printer className="w-4 h-4" /> Pay & Print
+                        <p className="text-sm text-white/80">{unsaved ? "Save your preview changes before payment." : `One printed copy with standard shipping for ${money(bookPrice(book))}.`}</p>
+                        <Button disabled={Boolean(unsaved) || saving} onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
+                            <Printer className="w-4 h-4" /> Proceed to checkout
                         </Button>
                     </>
                 ) : (
                     <>
-                        <p className="text-sm text-white/80">Payment complete. Finish your print order with your delivery address.</p>
-                        <Button onClick={() => navigate(`/print/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-print">
-                            <Printer className="w-4 h-4" /> Complete print order
-                        </Button>
+                        <p className="text-sm text-white/80">Final review: check every page and your covers. Explicit approval is required before printing.</p>
+                        <div className="flex flex-wrap items-center gap-4">
+                            <Link to="/contact" className="text-sm text-white underline" data-testid="viewer-request-changes">Request changes</Link>
+                            <Button onClick={() => navigate(`/print/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-print">
+                                <Printer className="w-4 h-4" /> Approve & complete print order
+                            </Button>
+                        </div>
                     </>
                 )}
             </div>

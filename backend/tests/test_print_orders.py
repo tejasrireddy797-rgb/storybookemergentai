@@ -7,6 +7,7 @@ import pytest
 from bson import ObjectId
 from fastapi import HTTPException
 from PIL import Image
+from pydantic import ValidationError
 
 import print_orders
 import rpiprint_service
@@ -78,7 +79,7 @@ def _book(page_count=20, **extra):
         "front_cover_photo_id": FRONT_PHOTO_ID,
         "back_cover_photo_id": BACK_PHOTO_ID,
         "back_cover_message": "Happy 7th birthday, Grace! We love you.",
-        "pages": [{"page_number": i + 1, "text": f"Page {i + 1} text.", "image_base64": ""} for i in range(page_count)],
+        "pages": [{"page_number": i + 1, "text": f"Page {i + 1} text.", "image_base64": "data:image/png;base64," + base64.b64encode(_jpeg("white")).decode()} for i in range(page_count)],
         **extra,
     }
 
@@ -87,6 +88,7 @@ def _body(**overrides):
     data = dict(
         storybook_id=BOOK_ID,
         quantity=1,
+        approved_for_print=True,
         shipping_address=ShippingAddress(
             name="Jane Doe",
             street1="123 Main",
@@ -104,7 +106,7 @@ def _body(**overrides):
 # ---------- pricing / validation ----------
 def test_calculate_costs_only_supports_the_20_page_storybook():
     costs = calculate_costs(20, 1)
-    assert costs == {"retail_unit_price": 40.99, "retail_total": 40.99}
+    assert costs == {"retail_unit_price": 35.99, "retail_total": 35.99}
     for pages in (5, 10, 15, 21):
         with pytest.raises(ValueError):
             calculate_costs(pages, 1)
@@ -117,9 +119,9 @@ def test_public_pricing_offers_single_storybook():
     assert tier["id"] == "storybook"
     assert tier["name"] == "Storybook"
     assert tier["pages"] == 20
-    assert tier["price"] == tier["print_price"] == 40.99
+    assert tier["price"] == tier["print_price"] == 35.99
     assert payload["addons"] == []
-    assert "print_shipping_price" not in payload
+    assert payload["print_shipping_price"] == 7.60
     assert "One printed copy with standard shipping" in tier["features"]
 
 
@@ -411,7 +413,7 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     item = payload["orderItems"][0]
     assert item["sku"] == "TEST_SKU_20PG"
     assert item["quantity"] == 1
-    assert item["retailPrice"] == "40.99"
+    assert item["retailPrice"] == "35.99"
     assert item["itemDescription"] == "Storybook for Grace"
     assert item["product"]["coverUrl"].endswith("/print-orders/print-abc123abc123ab/cover.pdf")
     assert item["product"]["gutsUrl"].endswith("/print-orders/print-abc123abc123ab/interior.pdf")
@@ -424,6 +426,9 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     # Order is persisted before submission and never reported as confirmed on 2xx alone.
     assert fake.order_docs[0]["status"] == "SUBMITTING"
     assert fake.order_docs[0]["provider"] == "rpiprint"
+    assert fake.order_docs[0]["approved_for_print"] is True
+    assert fake.order_docs[0]["approved_by"] == "u-1"
+    assert fake.order_docs[0]["approved_at"]
     assert fake.order_docs[0]["lineItems"][0]["sku"] == "TEST_SKU_20PG"
     assert fake.order_updates[-1]["$set"]["status"] == "RECEIVED"
     assert response["status"] == "RECEIVED"
@@ -435,13 +440,39 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     assert len(captured) == 1
 
 
+def test_print_claim_is_held_before_pdf_snapshot_is_built(monkeypatch):
+    fake, _, _ = _patch_flow(monkeypatch, _book(), lambda payload: {"status": "RECEIVED"})
+
+    def interior(book, spec):
+        assert fake.placed is True
+        assert fake.storybook_updates[0]["$set"]["approved_for_print"] is True
+        return b"%PDF interior"
+
+    monkeypatch.setattr(print_orders, "build_print_interior_pdf", interior)
+    asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
+
+
+def test_print_pdf_failure_releases_claim_without_submitting_to_rpi(monkeypatch):
+    calls = []
+    fake, _, _ = _patch_flow(monkeypatch, _book(), lambda payload: calls.append(payload))
+
+    def interior(*_args):
+        raise ValueError("Cannot prepare PDF")
+
+    monkeypatch.setattr(print_orders, "build_print_interior_pdf", interior)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
+    assert exc.value.status_code == 502
+    assert fake.placed is False
+    assert not calls and not fake.order_docs
+
+
 def test_create_print_order_rejects_extra_copies_and_wrong_page_count(monkeypatch):
     calls = []
     _patch_flow(monkeypatch, _book(), lambda payload: calls.append(payload))
-    for body, status in ((_body(quantity=2), 422), (_body(page_count=10), 422)):
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(print_orders.create_print_order(body, current={"_id": "u-1", "email": "jane@example.com"}))
-        assert exc.value.status_code == status
+    for overrides in ({"quantity": 2}, {"page_count": 10}):
+        with pytest.raises(ValidationError):
+            _body(**overrides)
     assert not calls
 
 

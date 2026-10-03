@@ -36,8 +36,8 @@ CHRISTIAN_VISUAL_RULES = (
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
-MIN_PAGE_WORDS = 45
-MAX_PAGE_WORDS = 70
+MIN_PAGE_WORDS = 40
+MAX_PAGE_WORDS = 50
 
 
 def _openai_client():
@@ -151,7 +151,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
   "dedication": "1-2 sentence dedication addressed to {data.recipient_name}",
   "cover_illustration_prompt": "vivid visual description for the cover art, no text in image; describe only Christian or neutral imagery (never bindis, tilaks, or symbols of other religions)",
   "pages": [
-    {{"text": "one complete, coherent story paragraph of about 45-70 words with concrete details and emotional progression that fits on one page without overflow or scrolling", "illustration_prompt": "vivid visual scene description based on that final page text, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
+    {{"text": "one complete, coherent story paragraph of about 40-50 words with concrete details and emotional progression that fits on one page without overflow or scrolling", "illustration_prompt": "vivid visual scene description based on that final page text, no text/words in the image, Christian or neutral imagery only (no bindi/tilak or other religions' symbols)"}}
   ],
   "custom_prayer": "",
   "closing_blessing": "a short closing blessing or prayer (do NOT quote a specific verse unless the customer supplied one)"
@@ -160,7 +160,7 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
 Rules:
 - "pages" MUST contain exactly {data.page_count} items.
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
-- Each page text must be substantial: a coherent paragraph around 45-70 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
+- Each page text must be substantial: a coherent paragraph around 40-50 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
 - Each page's illustration prompt must match that page's final paragraph content.
 - The full story arc should progress naturally from page 1 to page {data.page_count}.
 - Keep language wholesome and age-inclusive.
@@ -327,7 +327,7 @@ def _fit_page_text(text: str) -> str:
     words = cleaned.split()
     shortened = " ".join(words[:MAX_PAGE_WORDS]).strip()
     last_stop = max(shortened.rfind("."), shortened.rfind("!"), shortened.rfind("?"))
-    if last_stop != -1:
+    if last_stop != -1 and _count_words(shortened[: last_stop + 1]) >= MIN_PAGE_WORDS:
         shortened = shortened[: last_stop + 1].strip()
     elif shortened and shortened[-1] not in ".!?":
         shortened += "."
@@ -428,6 +428,8 @@ async def review_image(data_url: str) -> dict:
 
 async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | None = None) -> tuple[str, dict]:
     """page_index 0 = cover, 1..N = story pages. Returns (image, review)."""
+    if book.get("is_preview") and page_index != 1:
+        raise ValueError("Only the sample illustration can be regenerated for a preview")
     prompt = book.get("cover_prompt", book.get("title", "")) if page_index == 0 else book["pages"][page_index - 1].get("illustration_prompt", "")
     img = await _generate_image(
         prompt + " " + RETRY_EMPHASIS,
@@ -478,39 +480,19 @@ async def _generate_image(
     return ""
 
 
-async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = None) -> dict:
-    story = await _generate_story_json(data)
-
-    if not story.get("allowed", True):
-        raise RefusalError(
-            story.get("refusal_message")
-            or "This request can't be fulfilled. Try a wholesome, uplifting theme instead."
-        )
-
-    pages = _normalize_story_pages(story, data)
+async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: list[str] | None, first_page: int) -> tuple[list[str], list[dict]]:
     art_style = data.art_style or "Soft Watercolor"
-
-    image_tasks = [
-        _generate_image(
-            story.get("cover_illustration_prompt", story.get("title", "")),
-            art_style,
-            refs,
-            data.photo_notes,
-            data.photo_metadata,
-        )
-    ]
-    for p in pages:
-        image_tasks.append(_generate_image(p.get("illustration_prompt", ""), art_style, refs, data.photo_notes, data.photo_metadata))
-
-    images = list(await asyncio.gather(*image_tasks))
-    prompts = [story.get("cover_illustration_prompt", story.get("title", ""))] + [p.get("illustration_prompt", "") for p in pages]
-
-    # Safety review: flag non-Christian symbols etc.; regenerate once, re-check, flag for admin if still off.
+    prompts = [p.get("illustration_prompt", "") for p in pages]
+    images = list(await asyncio.gather(*[
+        _generate_image(prompt, art_style, refs, data.photo_notes, data.photo_metadata)
+        for prompt in prompts
+    ]))
     review_flags = []
     reviews = await asyncio.gather(*[review_image(img) for img in images])
     for idx, (img, rev) in enumerate(zip(images, reviews)):
+        page_number = first_page + idx
         if not img:
-            review_flags.append({"page": idx, "issues": ["generation failed"], "regenerated": False, "resolved": False})
+            review_flags.append({"page": page_number, "issues": ["generation failed"], "regenerated": False, "resolved": False})
             continue
         if rev.get("ok", True):
             continue
@@ -518,14 +500,24 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
         retry_rev = await review_image(retry) if retry else {"ok": False, "issues": rev.get("issues", [])}
         if retry and retry_rev.get("ok", True):
             images[idx] = retry
-            review_flags.append({"page": idx, "issues": rev.get("issues", []), "regenerated": True, "resolved": True})
+            review_flags.append({"page": page_number, "issues": rev.get("issues", []), "regenerated": True, "resolved": True})
         else:
             if retry:
                 images[idx] = retry
-            review_flags.append({"page": idx, "issues": (retry_rev.get("issues") or rev.get("issues", [])), "regenerated": bool(retry), "resolved": False})
+            review_flags.append({"page": page_number, "issues": (retry_rev.get("issues") or rev.get("issues", [])), "regenerated": bool(retry), "resolved": False})
+    return images, review_flags
 
-    cover_image = images[0]
-    page_images = images[1:]
+
+async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = None) -> dict:
+    """Generate all text once, with only the free sample illustration."""
+    story = await _generate_story_json(data)
+    if not story.get("allowed", True):
+        raise RefusalError(
+            story.get("refusal_message")
+            or "This request can't be fulfilled. Try a wholesome, uplifting theme instead."
+        )
+    pages = _normalize_story_pages(story, data)
+    page_images, review_flags = await _illustrate_pages(pages[:1], data, refs, 1)
 
     built_pages = []
     for idx, p in enumerate(pages):
@@ -540,11 +532,34 @@ async def generate_storybook(data: CreateStoryInput, refs: list[str] | None = No
         "title": story.get("title", f"A Story for {data.recipient_name}"),
         "subtitle": story.get("subtitle", ""),
         "dedication": story.get("dedication", ""),
-        "cover_image": cover_image,
-        "cover_prompt": prompts[0],
+        "cover_image": "",
+        "cover_prompt": "",
+        "is_preview": True,
         "pages": built_pages,
         "custom_prayer": story.get("custom_prayer", "") if data.custom_prayer_request.strip() else "",
         "closing_blessing": story.get("closing_blessing", ""),
         "review_flags": review_flags,
         "needs_review": any(not f["resolved"] for f in review_flags),
+    }
+
+
+async def complete_storybook(book: dict, data: CreateStoryInput, refs: list[str] | None = None) -> dict:
+    """Illustrate paid pages without rewriting approved text or the sample."""
+    if not book.get("is_paid") or not book.get("is_preview"):
+        raise ValueError("Paid preview required for completion")
+    pages = [dict(p) for p in book.get("pages", [])]
+    if len(pages) != 20 or not pages[0].get("image_base64"):
+        raise ValueError("A complete story and approved sample are required")
+    if any(not flag.get("resolved", True) for flag in book.get("review_flags", [])):
+        raise ValueError("The sample must pass review before completion")
+    images, flags = await _illustrate_pages(pages[1:], data, refs, 2)
+    for page, image in zip(pages[1:], images):
+        page["image_base64"] = image
+    flags = list(book.get("review_flags", [])) + flags
+    return {
+        "pages": pages,
+        "is_preview": False,
+        "cover_image": "",
+        "review_flags": flags,
+        "needs_review": any(not f["resolved"] for f in flags),
     }

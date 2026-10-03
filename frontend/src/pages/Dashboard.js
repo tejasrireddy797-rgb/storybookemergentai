@@ -92,7 +92,7 @@ export default function Dashboard() {
                                 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
                                 transition={{ duration: 0.4, delay: i * 0.05 }}
                                 className="group relative">
-                                <Link to={`/preview/${b.id}`} data-testid={`book-card-${b.id}`}
+                                <Link to={`/${b.is_paid ? "book" : "preview"}/${b.id}`} data-testid={`book-card-${b.id}`}
                                     className="block rounded-xl overflow-hidden border border-black/5 bg-white soft-shadow transition-transform duration-200 hover:-translate-y-1">
                                     <div className="aspect-[3/4] bg-brand-bgAlt overflow-hidden relative">
                                         {b.cover_image ? (
@@ -106,7 +106,7 @@ export default function Dashboard() {
                                         <span className={`absolute bottom-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide ${
                                             b.is_paid ? "bg-brand-sage text-white" : b.status === "generating" ? "bg-brand-gold text-brand-ink" : b.status === "ready" ? "bg-white/90 text-brand-ink2" : "bg-destructive/90 text-white"
                                         }`} data-testid={`book-status-${b.id}`}>
-                                            {b.is_paid ? "Purchased" : b.status === "generating" ? "Creating…" : b.status === "ready" ? "Preview" : b.status === "refused" ? "Declined" : "Failed"}
+                                            {b.status === "generating" ? (b.is_paid ? "Finishing illustrations…" : "Creating preview…") : b.is_paid ? "Purchased" : b.status === "ready" ? "Preview" : b.status === "refused" ? "Declined" : "Failed"}
                                         </span>
                                     </div>
                                     <div className="p-4">

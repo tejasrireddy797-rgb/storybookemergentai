@@ -2,26 +2,28 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookHeart, ChevronLeft, ChevronRight } from "lucide-react";
 
-export const buildSlides = (book) => {
+export const buildSlides = (book, locked = false) => {
     if (!book) return [];
+    const preview = locked || book.is_preview === true;
     const pages = (book.pages || []).slice(0, book.page_count || undefined);
     const arr = [{ type: "cover", label: "Cover" }];
-    pages.forEach((p, i) => arr.push({ type: "page", label: `Page ${i + 1} of ${pages.length}`, ...p, page_number: i + 1 }));
-    if (book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
+    (preview ? pages.slice(0, 1) : pages).forEach((p, i) => arr.push({ ...p, type: "page", label: `${preview ? "Sample · " : ""}Page ${i + 1} of ${book.page_count || pages.length}`, page_number: i + 1 }));
+    if (!preview && book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
     arr.push({ type: "closing", label: "Closing blessing" });
-    if (book.back_cover_message) arr.push({ type: "back", label: "Back cover" });
+    if (preview || book.back_cover_message || book.back_cover_image) arr.push({ type: "back", label: "Back cover" });
     return arr;
 };
 
 function Slide({ book, slide }) {
     if (slide.type === "cover")
         return (
-            <div className="w-full h-full grid sm:grid-cols-2">
-                <div className="relative bg-brand-bgAlt hidden sm:block">
-                    {book.cover_image && <img src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
+            <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2">
+                <div className="relative bg-brand-bgAlt overflow-hidden">
+                    {book.cover_image && <img src={book.cover_image} alt="Front cover photo" className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex flex-col justify-center p-8 sm:p-12 text-center overflow-y-auto page-text">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">{book.occasion}</p>
+                    <p className="mt-3 font-serif text-xl text-brand-ink">For {book.recipient_name}</p>
                     <h1 className="font-serif text-4xl sm:text-5xl font-medium tracking-tight mt-4 leading-tight text-brand-ink">{book.title}</h1>
                     {book.subtitle && <p className="mt-4 font-serif text-xl italic text-brand-ink2">{book.subtitle}</p>}
                     {book.dedication && <p className="mt-8 text-brand-ink2 leading-relaxed">{book.dedication}</p>}
@@ -57,9 +59,15 @@ function Slide({ book, slide }) {
         );
     if (slide.type === "back")
         return (
-            <div className="w-full h-full flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text" data-testid="slide-back-cover">
-                <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">For {book.recipient_name}</p>
-                <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.back_cover_message}</p>
+            <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2" data-testid="slide-back-cover">
+                <div className="relative bg-brand-bgAlt overflow-hidden">
+                    {(book.back_cover_image || book.cover_image) && <img src={book.back_cover_image || book.cover_image} alt="Back cover photo" className="w-full h-full object-cover" />}
+                </div>
+                <div className="flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text">
+                    <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">For {book.recipient_name}</p>
+                    <p className="mt-4 text-sm tracking-wide text-brand-sage">{book.occasion}</p>
+                    <p className="mt-6 font-serif text-2xl sm:text-3xl italic leading-relaxed max-w-xl text-brand-ink">{book.back_cover_message || book.closing_blessing || `For ${book.recipient_name}, with love on your ${book.occasion}.`}</p>
+                </div>
             </div>
         );
     return (
@@ -79,7 +87,8 @@ function Slide({ book, slide }) {
 export default function BookReader({ book, locked = false, onIndexChange }) {
     const [index, setIndex] = useState(0);
     const [dir, setDir] = useState(1);
-    const slides = useMemo(() => buildSlides(book), [book]);
+    const slides = useMemo(() => buildSlides(book, locked), [book, locked]);
+    const preview = locked || book?.is_preview === true;
 
     const go = (d) => {
         setDir(d);
@@ -96,6 +105,7 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
 
     useEffect(() => {
         const onKey = (e) => {
+            if (e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
             if (e.key === "ArrowRight") go(1);
             if (e.key === "ArrowLeft") go(-1);
         };
@@ -114,19 +124,19 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
                     animate={{ opacity: 1, x: 0, rotateY: 0 }}
                     exit={{ opacity: 0, x: dir > 0 ? -60 : 60 }}
                     transition={{ duration: 0.4, ease: "easeInOut" }}
-                    className={`absolute inset-0 rounded-2xl overflow-hidden soft-shadow book-page ${locked ? "watermarked" : ""}`}
+                    className={`absolute inset-0 rounded-2xl overflow-hidden soft-shadow book-page ${preview ? "watermarked" : ""}`}
                     data-testid={`slide-${index}`}>
                     <Slide book={book} slide={slide} />
                 </motion.div>
             </AnimatePresence>
             {index > 0 && (
-                <button onClick={() => go(-1)} data-testid="viewer-prev"
+                <button onClick={() => go(-1)} data-testid="viewer-prev" aria-label="Previous page"
                     className="absolute left-0 sm:-left-16 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/90 text-brand-ink hover:bg-white transition-colors soft-shadow">
                     <ChevronLeft className="w-6 h-6" />
                 </button>
             )}
             {index < slides.length - 1 && (
-                <button onClick={() => go(1)} data-testid="viewer-next"
+                <button onClick={() => go(1)} data-testid="viewer-next" aria-label="Next page"
                     className="absolute right-0 sm:-right-16 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/90 text-brand-ink hover:bg-white transition-colors soft-shadow">
                     <ChevronRight className="w-6 h-6" />
                 </button>

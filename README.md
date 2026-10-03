@@ -65,7 +65,18 @@ Stories We Wrote offers exactly one product, the **Storybook**:
 - **20 printed interior pages** of story and illustration. New books are always created with `page_count: 20`, and the API rejects any other page count with `422`.
 - A **front cover** with the customer's chosen photo and the recipient's name. The name is typeset, not generated into the image.
 - A **back cover** with a photo and the customer's occasion message or wishes (up to 300 characters). If no message is given, the story's closing blessing is used, or failing that a short occasion wish.
-- One price, **$40.99, including standard shipping** (`backend/pricing.py` and `frontend/src/lib/options.js`). There are no page-count tiers and no add-ons.
+- One price, **$35.99, including standard shipping** (`backend/pricing.py` and `frontend/src/lib/options.js`). There are no page-count tiers and no add-ons.
+- Story text is normalized to **40–50 words per page**, with readable sans-serif PDF typography.
+
+### Free preview and final review
+
+Create → free book-style preview → checkout → complete book review → approve and submit to RPI.
+
+- The free preview includes personalized photo covers and **one sample illustrated page** of the 20-page storybook. Remaining illustrations are generated only after verified payment, reusing the sample and story text.
+- One new preview per account per UTC calendar day is included by default (`MAX_STORYBOOKS_PER_DAY` controls the limit). Editing details does not consume another preview or make AI calls.
+- Edit the recipient name, occasion, dedication, and closing blessing directly in the preview. Story text, photos, theme, and art style are not editable there.
+- `PUT /api/storybooks/{id}/preview-edit` requires the owner's authentication. Details cannot change during generation or after a print order has been claimed.
+- After payment, wait for the remaining illustrations and review the complete book. Explicit approval is required before submitting the single printed copy to RPI; checkout alone never submits a print order.
 
 Storybooks created in the earlier 5/10/15/20-page tier formats can still be read online. Checkout and printing reject them with `409` and ask the customer to create a new 20-page Storybook.
 
@@ -89,7 +100,7 @@ Printed copies are fulfilled by [RPI Print](https://docs.api.rpiprint.com/). The
   "orderItems": [{
     "sku": "<RPI_PRINT_PRODUCT_SKU>",
     "quantity": 1,
-    "retailPrice": "40.99",
+    "retailPrice": "35.99",
     "itemDescription": "Storybook for <name>",
     "product": { "coverUrl": "<cover PDF URL>", "gutsUrl": "<interior PDF URL>" }
   }]
@@ -206,8 +217,8 @@ npm start              # listens on PORT (default 4000)
 1. Register a new user from the frontend.
 2. Log out/in, refresh, and confirm session behavior is consistent.
 3. Open browser devtools and confirm API requests target your backend URL (not `localhost` or `undefined`).
-4. Create a storybook with 2+ uploaded photos, give each photo a name and role, and confirm every labeled person appears recognizably in the generated cover and pages.
-5. Create a ready Storybook (20 pages, front/back cover photos and a back-cover message), choose Pay & Print, confirm Stripe charges $40.99 (plus any tax), and return to `/payment/success`.
+4. Create a storybook with 2+ uploaded photos, give each photo a name and role, and confirm the selected cover photos are shown and the sample illustration uses the labeled identities.
+5. Create a ready preview (20 pages, one sample illustration, front/back cover photos and a back-cover message), proceed to checkout, confirm Stripe charges $35.99 (plus any tax), and return to `/payment/success`. Review the fully illustrated book and approve it before submitting the print order.
 6. Confirm the public UI offers no digital-file buttons and directs paid customers to `/print/:id`.
-7. On `/print/:id`, verify unpaid books are blocked and paid books can submit a shipping address for one printed copy; a second submission must be blocked.
+7. On `/print/:id`, verify unpaid/incomplete books are blocked and ready paid books require explicit approval before submitting a shipping address for one printed copy; a second submission must be blocked.
 8. After print-order creation, confirm the order confirmation card and status list show the returned order id/status (and tracking when available).

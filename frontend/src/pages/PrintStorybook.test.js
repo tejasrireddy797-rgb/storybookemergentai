@@ -14,6 +14,7 @@ describe("print order helpers", () => {
                 country_code: "us",
                 postcode: " 28202 ",
                 phone_number: " 555-1212 ",
+                approved_for_print: true,
             },
             { id: "book-1", page_count: 20 },
         );
@@ -22,6 +23,7 @@ describe("print order helpers", () => {
             storybook_id: "book-1",
             page_count: 20,
             quantity: 1,
+            approved_for_print: true,
             contact_email: "parent@example.com",
             shipping_level: "MAIL",
             shipping_address: {
@@ -47,5 +49,10 @@ describe("print order helpers", () => {
         expect(matchesStorybookPrintOrder({ storybookId: "book-1" }, "book-1")).toBe(true);
         expect(matchesStorybookPrintOrder({ storybook_id: "book-1" }, "book-1")).toBe(true);
         expect(matchesStorybookPrintOrder({ storybookId: "book-2" }, "book-1")).toBe(false);
+    });
+
+    test("never infers print approval from payment or truthy values", () => {
+        expect(buildPrintOrderPayload({}, { id: "book-1", is_paid: true }).approved_for_print).toBe(false);
+        expect(buildPrintOrderPayload({ approved_for_print: "true" }, { id: "book-1" }).approved_for_print).toBe(false);
     });
 });

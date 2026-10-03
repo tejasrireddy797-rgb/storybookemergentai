@@ -23,7 +23,7 @@ SAND = HexColor("#968166")
 TITLE = ParagraphStyle("t", fontName="Times-Bold", fontSize=30, leading=36, alignment=TA_CENTER, textColor=INK)
 SUB = ParagraphStyle("s", fontName="Times-Italic", fontSize=16, leading=22, alignment=TA_CENTER, textColor=INK2)
 LABEL = ParagraphStyle("l", fontName="Helvetica", fontSize=9, leading=12, alignment=TA_CENTER, textColor=SAGE)
-BODY = ParagraphStyle("b", fontName="Times-Roman", fontSize=15, leading=24, textColor=INK)
+BODY = ParagraphStyle("b", fontName="Helvetica", fontSize=12, leading=18, textColor=INK)
 BODY_C = ParagraphStyle("bc", parent=BODY, alignment=TA_CENTER)
 QUOTE = ParagraphStyle("q", fontName="Times-Italic", fontSize=16, leading=25, alignment=TA_CENTER, textColor=INK)
 FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, alignment=TA_CENTER)
@@ -196,7 +196,8 @@ def _fit_paragraph(text: str, style: ParagraphStyle, max_w: float, max_h: float,
     """Shrink the font until the paragraph fits inside the box; never overflows onto another page."""
     size = style.fontSize
     while True:
-        st = ParagraphStyle(f"{style.name}-{size}", parent=style, fontSize=size, leading=size * 1.4)
+        st = ParagraphStyle(f"{style.name}-{size}", parent=style, fontSize=size,
+                            leading=style.leading * size / style.fontSize)
         para = Paragraph(_esc(text), st)
         _, h = para.wrap(max_w, max_h)
         if h <= max_h:
@@ -232,7 +233,7 @@ def build_print_interior_pdf(book: dict, spec) -> bytes:
     inset = spec.interior_bleed + spec.safe_margin
     safe_w = width - 2 * inset
     safe_h = height - 2 * inset
-    body = ParagraphStyle("print-body", fontName=PRINT_FONT, fontSize=15, leading=21, textColor=INK)
+    body = ParagraphStyle("print-body", fontName=PRINT_FONT, fontSize=13, leading=19, textColor=INK)
     pages = list(book.get("pages") or [])[: spec.page_count]
 
     for idx in range(spec.page_count):

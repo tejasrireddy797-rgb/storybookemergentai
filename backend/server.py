@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps
+from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
 
@@ -23,14 +24,14 @@ from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
 from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
-from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, ShareInput, Storybook, utcnow_iso  # noqa: E402
+from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, PreviewEditInput, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from print_orders import print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import RefusalError, generate_storybook  # noqa: E402
+from story_service import RefusalError, complete_storybook, generate_storybook  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ _bg_tasks = set()
 MAX_PHOTOS = 5
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 MAX_CONCURRENT_GENERATIONS = 2
-MAX_STORYBOOKS_PER_DAY = 6
+MAX_STORYBOOKS_PER_DAY = max(1, int(os.environ.get("MAX_STORYBOOKS_PER_DAY", "1")))
 MAX_CONTACT_PER_HOUR = 5
 DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
 FALLBACK_IMAGE_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zk8kAAAAASUVORK5CYII="
@@ -289,10 +290,13 @@ def _normalize_photo_metadata(photo_ids: list[str], photo_metadata: list[PhotoMe
 
 def _missing_image_slots(book: dict) -> list[int]:
     missing: list[int] = []
-    if not (book.get("cover_image") or "").strip():
+    photo_covers = bool(book.get("generation_input") or book.get("is_preview") or book.get("photo_ids") or book.get("front_cover_photo_id"))
+    if not photo_covers and not (book.get("cover_image") or "").strip():
         missing.append(0)
     pages = book.get("pages") or []
     for idx, page in enumerate(pages, start=1):
+        if book.get("is_preview") and idx > 1:
+            continue
         if not (page.get("image_base64") or "").strip():
             missing.append(idx)
     return missing
@@ -377,11 +381,14 @@ async def _coerce_ready_without_images(doc: dict) -> dict:
     return doc
 
 
-async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: str):
+async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: str, paid_book: dict | None = None):
     try:
         refs = await _load_refs(body.photo_ids, user_id) if body.photo_ids else []
-        generated = await generate_storybook(body, refs)
-        missing_slots = _missing_image_slots(generated)
+        if paid_book:
+            generated = await complete_storybook(paid_book, body, refs)
+        else:
+            generated = await generate_storybook(body, refs)
+        missing_slots = _missing_image_slots({**(paid_book or {}), **generated})
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
             review_flags = _merge_missing_image_flags(generated.get("review_flags", []), missing_slots)
@@ -419,6 +426,53 @@ async def _run_generation(book_id: ObjectId, body: CreateStoryInput, user_id: st
         await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": "failed", "error": msg}})
 
 
+async def _run_paid_generation(book_id: ObjectId):
+    try:
+        book = await db.storybooks.find_one({"_id": book_id, "is_paid": True, "completion_started": True})
+        if not book:
+            return
+        body = CreateStoryInput.model_validate(book["generation_input"])
+        await _run_generation(book_id, body, book["user_id"], paid_book=book)
+    except Exception:
+        logger.exception("paid completion could not start")
+        await db.storybooks.update_one(
+            {"_id": book_id},
+            {"$set": {"status": "failed", "error": "Could not complete your paid storybook. Please contact support."}},
+        )
+
+
+async def schedule_paid_completion(book_id: ObjectId):
+    claimed = await db.storybooks.update_one(
+        {"_id": book_id, "is_paid": True, "is_preview": True, "status": "ready",
+         "completion_started": {"$ne": True}},
+        {"$set": {"completion_started": True, "status": "generating", "error": ""}},
+    )
+    if claimed.modified_count:
+        task = asyncio.create_task(_run_paid_generation(book_id))
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
+
+
+async def _claim_preview_quota(user_id: ObjectId):
+    today = datetime.now(timezone.utc).date().isoformat()
+    claimed = await db.users.find_one_and_update(
+        {"_id": user_id, "$or": [
+            {"preview_quota_day": {"$ne": today}},
+            {"preview_quota_count": {"$lt": MAX_STORYBOOKS_PER_DAY}},
+        ]},
+        [{"$set": {
+            "preview_quota_day": today,
+            "preview_quota_count": {"$cond": [
+                {"$eq": ["$preview_quota_day", today]},
+                {"$add": [{"$ifNull": ["$preview_quota_count", 0]}, 1]},
+                1,
+            ]},
+        }}],
+    )
+    if not claimed:
+        raise HTTPException(status_code=429, detail=f"You can create up to {MAX_STORYBOOKS_PER_DAY} storybook previews per day. Please come back tomorrow.")
+
+
 @api_router.post("/storybooks", status_code=202)
 async def create_storybook(body: CreateStoryInput, current=Depends(get_current_user)):
     if body.page_count != STORYBOOK_PAGE_COUNT:
@@ -432,13 +486,20 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     generating = await db.storybooks.count_documents({"user_id": uid, "status": "generating"})
     if generating >= MAX_CONCURRENT_GENERATIONS:
         raise HTTPException(status_code=429, detail="You already have storybooks being created. Please wait for them to finish.")
-    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-    today = await db.storybooks.count_documents({"user_id": uid, "created_at": {"$gte": since}})
-    if today >= MAX_STORYBOOKS_PER_DAY:
-        raise HTTPException(status_code=429, detail=f"You can create up to {MAX_STORYBOOKS_PER_DAY} storybook previews per day. Please come back tomorrow.")
     tier = tier_for_pages(body.page_count)
     limited_photo_ids = body.photo_ids[:MAX_PHOTOS]
     normalized_photo_metadata = _normalize_photo_metadata(limited_photo_ids, body.photo_metadata)
+    for photo_id in limited_photo_ids:
+        photo = await _owned_photo(photo_id, current)
+        if photo.get("storybook_id"):
+            raise HTTPException(status_code=409, detail="This photo is already attached to a storybook")
+    await _claim_preview_quota(current["_id"])
+    generation_input = body.model_copy(update={
+        "photo_ids": limited_photo_ids,
+        "photo_metadata": normalized_photo_metadata,
+        "custom_prayer_request": "",
+        "back_cover_message": " ".join(body.back_cover_message.split()),
+    })
     book = Storybook(
         user_id=str(current["_id"]),
         title=f"A story for {body.recipient_name}",
@@ -459,6 +520,8 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         back_cover_photo_id=body.back_cover_photo_id,
         back_cover_message=" ".join(body.back_cover_message.split()),
         status="generating",
+        is_preview=True,
+        generation_input=generation_input.model_dump(),
     )
     result = await db.storybooks.insert_one(book.to_mongo())
     book.id = str(result.inserted_id)
@@ -466,11 +529,6 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         ids = [ObjectId(p) for p in limited_photo_ids if ObjectId.is_valid(p)]
         await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
     # The Storybook is a single fixed product; the paid custom prayer add-on is no longer offered.
-    generation_input = body.model_copy(update={
-        "photo_ids": limited_photo_ids,
-        "photo_metadata": normalized_photo_metadata,
-        "custom_prayer_request": "",
-    })
     task = asyncio.create_task(_run_generation(result.inserted_id, generation_input, str(current["_id"])))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
@@ -500,6 +558,54 @@ async def _owned_book(book_id: str, current) -> dict:
     return doc
 
 
+@api_router.put("/storybooks/{book_id}/preview-edit")
+async def edit_preview(book_id: str, request: Request, current=Depends(get_current_user)):
+    book = await _owned_book(book_id, current)
+    try:
+        body = PreviewEditInput.model_validate(await request.json())
+    except (ValidationError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid preview edits")
+    edits = body.model_dump(exclude_unset=True)
+    for field in ("recipient_name", "occasion"):
+        if field in edits:
+            edits[field] = edits[field].strip()
+            if not edits[field]:
+                raise HTTPException(status_code=400, detail=f"{field} cannot be blank")
+    if book.get("status") != "ready" or book.get("print_order_placed") or book.get("print_order_id"):
+        raise HTTPException(status_code=409, detail="Only a ready storybook can be edited before print approval")
+    updates = dict(edits)
+    old_name, new_name = book.get("recipient_name", ""), edits.get("recipient_name", "")
+    if new_name and old_name and new_name != old_name:
+        for field in ("title", "subtitle", "dedication", "closing_blessing", "custom_prayer", "back_cover_message"):
+            if field not in edits and isinstance(book.get(field), str):
+                updates[field] = book[field].replace(old_name, new_name)
+        updates["pages"] = [
+            {**page, "text": page.get("text", "").replace(old_name, new_name),
+             "illustration_prompt": page.get("illustration_prompt", "").replace(old_name, new_name)}
+            for page in book.get("pages", [])
+        ]
+    if book.get("generation_input"):
+        generation_input = dict(book["generation_input"])
+        for field in ("recipient_name", "occasion", "back_cover_message"):
+            if field in updates:
+                generation_input[field] = updates[field]
+        updates["generation_input"] = CreateStoryInput.model_validate(generation_input).model_dump()
+    revision = book.get("metadata_revision", 0)
+    query = {"_id": book["_id"], "status": "ready", "print_order_placed": {"$ne": True},
+             "print_order_id": {"$in": [None, ""]}}
+    if revision:
+        query["metadata_revision"] = revision
+    else:
+        query["metadata_revision"] = {"$in": [None, 0]}
+    result = await db.storybooks.update_one(query, {"$set": updates, "$inc": {"metadata_revision": 1}})
+    if not result.matched_count:
+        raise HTTPException(status_code=409, detail="This storybook changed or was approved for print. Please refresh.")
+    book.update(updates)
+    book["metadata_revision"] = revision + 1
+    book["id"] = str(book.pop("_id"))
+    return book
+
+
 @api_router.get("/storybooks/{book_id}")
 async def get_storybook(book_id: str, current=Depends(get_current_user)):
     doc = await _owned_book(book_id, current)
@@ -517,9 +623,6 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
         raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook")
     pdf = await asyncio.to_thread(build_pdf, doc)
     slug = re.sub(r"[^a-z0-9]+", "-", doc.get("title", "storybook").lower()).strip("-") or "storybook"
-    task = asyncio.create_task(_delete_book_photos(doc))
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
     if format == "zip":
         data = await asyncio.to_thread(build_zip, doc, pdf)
         return Response(data, media_type="application/zip",
@@ -531,7 +634,7 @@ async def download_storybook(book_id: str, format: str = "pdf", current=Depends(
 # ---------- Gift sharing ----------
 def _public_book(doc: dict, owner: dict | None) -> dict:
     book = Storybook.from_mongo(doc).model_dump(by_alias=False)
-    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
+    for k in ("user_id", "photo_ids", "photo_notes", "photos_deleted_at", "custom_prayer_request", "generation_input", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
     return book
