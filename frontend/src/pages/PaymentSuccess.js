@@ -40,7 +40,7 @@ export default function PaymentSuccess() {
 
     const views = {
         checking: [Loader2, "Confirming your payment…", "This takes just a moment. Please don't close this page.", "animate-spin text-brand-sand"],
-        paid: [CheckCircle2, "Thank you — payment confirmed!", "We're preparing the remaining illustrations. Review the completed storybook and approve it before placing your print order.", "text-brand-sage"],
+        paid: [CheckCircle2, "Thank you — payment confirmed!", "Review your completed storybook and approve it before placing your print order.", "text-brand-sage"],
         failed: [AlertTriangle, "Payment didn't go through", "No charge was made. You can try again from your storybook's checkout page.", "text-destructive"],
         timeout: [AlertTriangle, "Still confirming…", "Your payment may still be processing. Check My Orders in a minute, then complete your print order once payment is confirmed.", "text-brand-gold"],
         error: [AlertTriangle, "We couldn't confirm your payment", detail || "We couldn't verify the payment session. Please check My Orders or try again from checkout.", "text-destructive"],

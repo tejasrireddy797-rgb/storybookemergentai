@@ -67,8 +67,8 @@ export default function Viewer() {
                     <p className="font-serif text-3xl sm:text-4xl mt-6">{GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
                     <p className="text-brand-ink2 mt-3 leading-relaxed">
                         {book.is_paid
-                            ? `Payment confirmed. We're completing the remaining illustrations for your ${book.page_count}-page storybook. Review the finished book before approving it for print.`
-                            : `We're writing your ${book.page_count}-page story for ${book.recipient_name} and preparing one illustrated sample.`}
+                            ? `Payment confirmed. We're preparing your ${book.page_count}-page storybook. Review the finished book before approving it for print.`
+                            : `We're writing and illustrating your complete ${book.page_count}-page story for ${book.recipient_name}.`}
                         {" "}You can safely leave and find it in My Storybooks.
                     </p>
                     <Loader2 className="w-5 h-5 animate-spin text-brand-sand mx-auto mt-6" />
@@ -129,7 +129,7 @@ export default function Viewer() {
             </div>
             {locked && (
                 <div className="px-4">
-                    <p className="mx-auto max-w-4xl text-white/90 text-sm mb-4" data-testid="preview-limitation">Free preview: one illustrated sample page of {book.page_count} story pages, plus your covers. After payment, the remaining illustrations are generated. Review and approve the completed book before printing.</p>
+                    <p className="mx-auto max-w-4xl text-white/90 text-sm mb-4" data-testid="preview-limitation">Free preview: your complete {book.page_count}-page storybook. Edit basic details below, then proceed to checkout.</p>
                     <PreviewMetadataEditor key={id} book={book} onDraft={setDraft} onBusy={setSaving} onSaved={(updated) => { setBook(updated); setDraft(null); }} />
                 </div>
             )}

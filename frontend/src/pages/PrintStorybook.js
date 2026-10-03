@@ -178,7 +178,7 @@ export default function PrintStorybook() {
     if (book.status !== "ready" || book.is_preview === true) {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg px-6 text-center gap-4" data-testid="print-not-ready">
-                <p className="font-serif text-2xl">{book.status === "generating" || book.is_preview === true ? "Your remaining illustrations are being prepared." : "Your storybook is not ready to print."}</p>
+                <p className="font-serif text-2xl">{book.status === "generating" || book.is_preview === true ? "Your storybook is being prepared." : "Your storybook is not ready to print."}</p>
                 <p>Review the finished book before approving it for print.</p>
                 <Link to={`/book/${id}`}><Button className="rounded-full bg-brand-sand text-white">Review storybook</Button></Link>
             </div>

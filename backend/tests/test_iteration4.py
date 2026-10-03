@@ -231,8 +231,8 @@ def anna_book(mary_token):
 def test_generation_with_photo(anna_book):
     doc = anna_book["doc"]
     assert len(doc["pages"]) == 20
-    assert doc["is_preview"] is True
-    assert sum(bool(page["image_base64"]) for page in doc["pages"]) == 1
+    assert doc["is_preview"] is False
+    assert sum(bool(page["image_base64"]) for page in doc["pages"]) == 20
     assert doc["cover_image"].startswith("data:image/jpeg")
     assert anna_book["photo_id"] in (doc.get("photo_ids") or [])
     assert not doc.get("photos_deleted_at")

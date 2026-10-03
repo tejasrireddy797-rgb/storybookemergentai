@@ -72,12 +72,12 @@ Stories We Wrote offers exactly one product, the **Storybook**:
 
 Create → free book-style preview → checkout → complete book review → approve and submit to RPI.
 
-- The free preview includes personalized photo covers and **one sample illustrated page** of the 20-page storybook. Remaining illustrations are generated only after verified payment, reusing the sample and story text.
+- The free preview includes the complete 20-page storybook with personalized photo covers. Customers can edit the recipient name, occasion message, dedication, and closing blessing in the preview without regenerating illustrations.
 - One new preview per account per rolling 24-hour window is included by default (`MAX_STORYBOOKS_PER_DAY` controls the limit). Editing details does not consume another preview or make AI calls.
 - Edit the recipient name, occasion, dedication, and closing blessing directly in the preview. Story text, photos, theme, and art style are not editable there.
 - `PUT /api/storybooks/{id}/preview-edit` requires the owner's authentication. Details cannot change during generation or after a print order has been claimed.
-- After payment, wait for the remaining illustrations and review the complete book. Explicit approval is required before submitting the single printed copy to RPI; checkout alone never submits a print order.
-- Source photos are retained for paid illustration generation and print covers; downloading a book does not delete them. Deleting the storybook removes its source photos.
+- After payment, explicit approval is required before submitting the single printed copy to RPI; checkout alone never submits a print order.
+- Source photos are retained for story illustrations and print covers; downloading a book does not delete them. Deleting the storybook removes its source photos.
 
 Storybooks created in the earlier 5/10/15/20-page tier formats can still be read online. Checkout and printing reject them with `409` and ask the customer to create a new 20-page Storybook.
 
@@ -218,8 +218,8 @@ npm start              # listens on PORT (default 4000)
 1. Register a new user from the frontend.
 2. Log out/in, refresh, and confirm session behavior is consistent.
 3. Open browser devtools and confirm API requests target your backend URL (not `localhost` or `undefined`).
-4. Create a storybook with 2+ uploaded photos, give each photo a name and role, and confirm the selected cover photos are shown and the sample illustration uses the labeled identities.
-5. Create a ready preview (20 pages, one sample illustration, front/back cover photos and a back-cover message), proceed to checkout, confirm Stripe charges $35.99 (plus any tax), and return to `/payment/success`. Review the fully illustrated book and approve it before submitting the print order.
+4. Create a storybook with 2+ uploaded photos, give each photo a name and role, and confirm the selected cover photos are shown and the story illustrations use the labeled identities.
+5. Create a ready preview (all 20 illustrated pages, front/back cover photos and a back-cover message), proceed to checkout, confirm Stripe charges $35.99 (plus any tax), and return to `/payment/success`. Confirm payment does not regenerate illustrations. Review the fully illustrated book and approve it before submitting the print order.
 6. Confirm the public UI offers no digital-file buttons and directs paid customers to `/print/:id`.
 7. On `/print/:id`, verify unpaid/incomplete books are blocked and ready paid books require explicit approval before submitting a shipping address for one printed copy; a second submission must be blocked.
 8. After print-order creation, confirm the order confirmation card and status list show the returned order id/status (and tracking when available).

@@ -115,7 +115,7 @@ describe("public copy regressions", () => {
         expect(markup).not.toContain("data-testid=\"hero-signin\"");
         expect(markup.toLowerCase()).not.toContain("christian");
         expect(markup).toContain("Preview &amp; order");
-        expect(markup).toContain("Preview one illustrated sample and your covers free. Edit basic cover details before paying. After payment, review and approve the completed storybook before printing.");
+        expect(markup).toContain("Preview your complete 20-page storybook for free. Edit names and wishes on the covers. Pay $35.99 when ready to print.");
         expect(markup).not.toMatch(/unlock|download/i);
     });
 
@@ -129,12 +129,12 @@ describe("public copy regressions", () => {
         expect(markup.toLowerCase()).not.toContain("christian");
     });
 
-    test.each(["Pricing", "Landing"])("%s promises only a free sample and paid final approval, not a full preview before purchase", (page) => {
+    test.each(["Pricing", "Landing"])("%s promises a complete free 20-page preview and explicit print approval", (page) => {
         const Component = require(`./${page}`).default;
         const markup = renderToStaticMarkup(<Component />);
-        expect(markup).toContain("one illustrated sample");
+        expect(markup).toContain("Preview your complete 20-page storybook");
         expect(markup).toContain("covers");
         expect(markup).toMatch(/approve.{0,50}before printing/i);
-        expect(markup).not.toMatch(/free full preview|full preview is free|read in full.{0,60}before you (?:buy|purchase)|see every illustration before/i);
+        expect(markup).not.toMatch(/one (?:illustrated )?sample|remaining illustrations|payment generates/i);
     });
 });

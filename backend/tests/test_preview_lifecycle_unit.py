@@ -162,7 +162,7 @@ def EditRequest(body):
     return PreviewEditInput.model_validate(body)
 
 
-def test_free_preview_generates_text_once_and_only_sample_with_safety_retry(monkeypatch):
+def test_free_preview_generates_text_once_and_all_20_images_with_safety_retry(monkeypatch):
     calls = {"text": 0, "images": [], "reviews": []}
 
     async def text(_body):
@@ -182,13 +182,13 @@ def test_free_preview_generates_text_once_and_only_sample_with_safety_retry(monk
     monkeypatch.setattr(story_service, "review_image", review)
     book = asyncio.run(story_service.generate_storybook(story_input(), preview_only=True))
     assert calls["text"] == 1
-    assert len(calls["images"]) == 2
-    assert calls["reviews"] == ["image-1", "image-2"]
-    assert story_service.RETRY_EMPHASIS in calls["images"][1]
-    assert book["is_preview"] is True and book["cover_image"] == ""
+    assert len(calls["images"]) == 21
+    assert calls["reviews"] == [f"image-{i}" for i in range(1, 22)]
+    assert story_service.RETRY_EMPHASIS in calls["images"][-1]
+    assert book["is_preview"] is False and book["cover_image"] == ""
     assert len(book["pages"]) == 20
-    assert book["pages"][0]["image_base64"] == "image-2"
-    assert all(not p["image_base64"] for p in book["pages"][1:])
+    assert book["pages"][0]["image_base64"] == "image-21"
+    assert all(p["image_base64"] and p["image_reviewed"] for p in book["pages"])
     assert all(40 <= story_service._count_words(p["text"]) <= 50 for p in book["pages"])
     assert book["review_flags"] == [
         {"page": 1, "issues": ["unsafe symbol"], "regenerated": True, "resolved": True}
@@ -218,6 +218,35 @@ def test_legacy_full_generation_default_remains_compatible(monkeypatch):
     assert all(page["image_base64"] == SAMPLE for page in result["pages"])
 
 
+def test_initial_generation_is_ready_with_every_page_before_payment(monkeypatch):
+    db = fake_db(preview(status="generating", is_preview=False))
+    calls = {"text": 0, "images": 0}
+
+    async def text(_body):
+        calls["text"] += 1
+        return {"allowed": True, "pages": [{"text": "Grace smiled."}]}
+
+    async def image(*_args):
+        calls["images"] += 1
+        return SAMPLE
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    monkeypatch.setattr(server, "db", db)
+    monkeypatch.setattr(story_service, "_generate_story_json", text)
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    asyncio.run(server._run_generation(BOOK_ID, story_input(), str(USER_ID)))
+    stored = db.storybooks.docs[0]
+    assert calls == {"text": 1, "images": 20}
+    assert stored["status"] == "ready"
+    assert stored["is_paid"] is False and stored["is_preview"] is False
+    assert len(stored["pages"]) == 20
+    assert all(page["image_base64"] == SAMPLE and page["image_reviewed"] for page in stored["pages"])
+    assert stored["cover_image"] == "" and stored["back_cover_image"] == ""
+
+
 @pytest.mark.parametrize("preview_only", [False, True])
 def test_generated_editable_text_is_bounded_and_unchanged_all_field_save_succeeds(monkeypatch, preview_only):
     async def text(_body):
@@ -244,6 +273,7 @@ def test_generated_editable_text_is_bounded_and_unchanged_all_field_save_succeed
     edits = {field: book[field] for field in fields}
     result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(edits), current={"_id": USER_ID}))
     assert all(result[field] == book[field] for field in fields)
+    assert result["pages"] == generated["pages"]
 
 
 def test_generation_prompt_requests_editable_text_character_limits():
@@ -298,31 +328,72 @@ def test_unpaid_completion_and_remaining_page_retry_are_blocked():
         asyncio.run(story_service.regenerate_page_image(preview(), 0))
 
 
-def test_missing_images_ignore_preview_blanks_and_uploaded_photo_covers(monkeypatch):
-    book = preview()
-    assert server._missing_image_slots(book) == []
+def test_missing_images_check_every_preview_page_but_not_uploaded_photo_covers(monkeypatch):
+    book = preview(is_preview=False)
+    assert server._missing_image_slots(book) == list(range(2, 21))
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
-    assert asyncio.run(server._coerce_ready_without_images(book))["status"] == "ready"
-    assert not db.storybooks.updates
+    assert asyncio.run(server._coerce_ready_without_images(book))["status"] == "failed"
+    assert db.storybooks.updates
     assert server._missing_image_slots(preview(is_preview=False)) == list(range(2, 21))
     complete = preview(is_preview=False, pages=[{"image_base64": SAMPLE}] * 20)
     assert server._missing_image_slots(complete) == []
     assert server._missing_image_slots({"photo_ids": ["uploaded"], "pages": [{"image_base64": SAMPLE}]}) == []
 
 
-@pytest.mark.parametrize("sample, review_flags, expected_error", [
-    ("", [], "page 1"),
-    (SAMPLE, [{"page": 1, "resolved": False, "issues": ["unsafe symbol"]}], "review is still pending"),
+@pytest.mark.parametrize("is_paid", [False, True])
+def test_stale_partial_read_cannot_fail_another_completion_claim(monkeypatch, is_paid):
+    book = preview(is_paid=is_paid)
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+
+    async def stale_owned_book(_book_id, _current):
+        snapshot = deepcopy(book)
+        await db.storybooks.update_one({"_id": BOOK_ID}, {"$set": {
+            "is_paid": True, "status": "generating", "completion_token": "other-worker",
+            "completion_lease_until": (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat(),
+        }})
+        return snapshot
+
+    async def claimed_elsewhere(_book_id):
+        return None
+
+    monkeypatch.setattr(server, "_owned_book", stale_owned_book)
+    monkeypatch.setattr(server, "schedule_paid_completion", claimed_elsewhere)
+    asyncio.run(server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}))
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "generating"
+    assert stored["pages"] == book["pages"]
+    assert matches(stored, server._completion_write_query(BOOK_ID, "other-worker"))
+    assert len(db.storybooks.updates) == 1
+
+
+@pytest.mark.parametrize("image, status", [(SAMPLE, "ready"), ("", "failed")])
+def test_legacy_unpaid_partial_book_preserves_original_readiness_checks(monkeypatch, image, status):
+    book = preview()
+    book["pages"][0]["image_base64"] = image
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    result = asyncio.run(server._coerce_ready_without_images(book))
+    assert result["status"] == status
+    assert result["pages"] == db.storybooks.docs[0]["pages"]
+    assert bool(db.storybooks.updates) == (status == "failed")
+
+
+@pytest.mark.parametrize("image, review_flags, expected_error", [
+    ("", [], "page 20"),
+    (SAMPLE, [{"page": 20, "resolved": False, "issues": ["unsafe symbol"]}], "review is still pending"),
 ])
-def test_preview_sample_failures_remain_failed(monkeypatch, sample, review_flags, expected_error):
+def test_preview_last_page_failures_remain_failed(monkeypatch, image, review_flags, expected_error):
     db = fake_db(preview(status="generating"))
     monkeypatch.setattr(server, "db", db)
 
     async def generate(*_args, preview_only):
         assert preview_only is True
-        book = preview(review_flags=review_flags)
-        book["pages"][0]["image_base64"] = sample
+        book = preview(is_preview=False, review_flags=review_flags, pages=[
+            {"image_base64": SAMPLE} for _ in range(20)
+        ])
+        book["pages"][-1]["image_base64"] = image
         return {key: value for key, value in book.items() if key not in ("_id", "status")}
 
     monkeypatch.setattr(server, "generate_storybook", generate)
@@ -330,8 +401,8 @@ def test_preview_sample_failures_remain_failed(monkeypatch, sample, review_flags
     stored = db.storybooks.docs[0]
     assert stored["status"] == "failed"
     assert expected_error in stored["error"]
-    assert not any(f["page"] > 1 for f in stored["review_flags"])
-    assert all(not p["image_base64"] for p in stored["pages"][1:])
+    assert any(f["page"] == 20 and not f["resolved"] for f in stored["review_flags"])
+    assert all(p["image_base64"] for p in stored["pages"])
 
 
 def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
@@ -362,7 +433,7 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
 
 
 def test_repeated_paid_polling_never_restarts_a_completed_book(monkeypatch):
-    db = fake_db(preview(is_paid=True, is_preview=False, completion_started=True))
+    db = fake_db(preview(is_preview=False, pages=[{"image_base64": SAMPLE}] * 20))
     db.payment_transactions = Collection({"session_id": "cs_paid", "payment_status": "paid"})
     db.orders = Collection({"_id": ORDER_ID, "session_id": "cs_paid", "storybook_id": str(BOOK_ID),
                             "paid_at": "2026-01-01T12:00:00+00:00"})
@@ -382,6 +453,9 @@ def test_repeated_paid_polling_never_restarts_a_completed_book(monkeypatch):
     assert db.storybooks.docs[0]["status"] == "ready"
     assert db.storybooks.docs[0]["paid_at"] == "2026-01-01T12:00:00+00:00"
     assert db.storybooks.docs[0]["is_preview"] is False
+    assert db.storybooks.docs[0]["is_paid"] is True
+    assert not db.storybooks.docs[0].get("completion_started")
+    assert all(page["image_base64"] == SAMPLE for page in db.storybooks.docs[0]["pages"])
 
 
 def test_completed_but_unpaid_stripe_session_does_not_start_generation(monkeypatch):
@@ -665,7 +739,7 @@ def test_concurrent_creation_claims_only_one_daily_preview(monkeypatch):
     assert len([r for r in results if isinstance(r, dict)]) == 1
     assert all(r.status_code == 429 for r in results if isinstance(r, HTTPException))
     assert len(db.storybooks.docs) == len(calls) == 1
-    assert db.storybooks.docs[0]["is_preview"] is True
+    assert db.storybooks.docs[0]["is_preview"] is False
     assert db.storybooks.docs[0]["generation_input"]["page_count"] == 20
     assert len(db.users.docs[0]["preview_quota_claims"]) == 1
 
@@ -874,7 +948,10 @@ def test_preview_uses_selected_uploaded_photos_as_both_cover_data_urls(monkeypat
 
     async def generate(_body, _refs, *, preview_only):
         assert preview_only is True
-        return {key: value for key, value in preview().items() if key not in ("_id", "status")}
+        book = preview(is_preview=False)
+        for page in book["pages"]:
+            page["image_base64"] = SAMPLE
+        return {key: value for key, value in book.items() if key not in ("_id", "status")}
 
     monkeypatch.setattr(server, "_load_refs", refs)
     monkeypatch.setattr(server, "generate_storybook", generate)

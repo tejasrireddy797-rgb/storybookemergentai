@@ -7,8 +7,8 @@ export const buildSlides = (book, locked = false) => {
     const preview = locked || book.is_preview === true;
     const pages = (book.pages || []).slice(0, book.page_count || undefined);
     const arr = [{ type: "cover", label: "Cover" }];
-    (preview ? pages.slice(0, 1) : pages).forEach((p, i) => arr.push({ ...p, type: "page", label: `${preview ? "Sample · " : ""}Page ${i + 1} of ${book.page_count || pages.length}`, page_number: i + 1 }));
-    if (!preview && book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
+    pages.forEach((p, i) => arr.push({ ...p, type: "page", label: `Page ${i + 1} of ${book.page_count || pages.length}`, page_number: i + 1 }));
+    if (book.custom_prayer) arr.push({ type: "prayer", label: "Your prayer" });
     arr.push({ type: "closing", label: "Closing blessing" });
     if (preview || book.back_cover_message || book.back_cover_image || (book.is_paid && Number(book.page_count) === 20)) arr.push({ type: "back", label: "Back cover" });
     return arr;

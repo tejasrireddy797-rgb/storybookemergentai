@@ -47,8 +47,8 @@ const { toast } = require("sonner");
 const book = {
     id: "book-1", title: "Original title", recipient_name: "Grace", occasion: "Birthday",
     dedication: "For you", closing_blessing: "With love", page_count: 20,
-    pages: Array.from({ length: 20 }, (_, i) => ({ text: `Story ${i + 1}`, image_base64: i === 0 ? "sample-image" : "" })),
-    status: "ready", is_preview: true, is_paid: false,
+    pages: Array.from({ length: 20 }, (_, i) => ({ text: `Story ${i + 1}`, image_base64: `page-image-${i + 1}` })),
+    status: "ready", is_preview: false, is_paid: false,
 };
 
 describe("preview and final print review", () => {
@@ -80,7 +80,7 @@ describe("preview and final print review", () => {
     test("preview edits metadata in place, saves only allowed fields, then continues to existing checkout", async () => {
         await render(<PreviewBeforePay />);
         expect(api.get).toHaveBeenCalledWith("/storybooks/book-1");
-        expect(container.querySelector('[data-testid="preview-limitation"]').textContent).toContain("one illustrated sample page of 20");
+        expect(container.querySelector('[data-testid="preview-limitation"]').textContent).toContain("Free preview: your complete 20-page storybook.");
         expect(container.querySelector('[data-testid="reader"]').dataset.locked).toBe("true");
         expect(container.querySelector("#preview-recipient").maxLength).toBe(60);
         expect(container.querySelector("#preview-occasion").tagName).toBe("INPUT");
