@@ -214,7 +214,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, wedding, anniversary, graduation, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, and a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful illustrated storybook." },
-                            { icon: ArrowRight, t: "Preview & order", d: "Preview your creation, then pay for and order your printed storybook." },
+                            { icon: ArrowRight, t: "Preview & order", d: "Preview one illustrated sample and your covers free. Edit basic cover details before paying. After payment, review and approve the completed storybook before printing." },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -233,9 +233,9 @@ export default function Landing() {
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
-                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview free. One printed {STORYBOOK.name}, {money(STORYBOOK.price)}.</h2>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview one sample free. One printed {STORYBOOK.name}, {money(STORYBOOK.price)}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview it free, then pay for your printed copy.
+                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview one illustrated sample page and your covers free, and edit basic cover details before paying. Payment generates the remaining illustrations and covers your printed copy. Review and approve the completed book before printing.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">

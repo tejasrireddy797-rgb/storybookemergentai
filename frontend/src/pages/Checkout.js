@@ -42,8 +42,8 @@ export default function Checkout() {
 
     if (book.is_paid) {
         return (
-            <PageShell eyebrow="Checkout" title="Payment complete" intro="Your storybook is ready for its print order." testId="checkout-page">
-                <Link to={`/print/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6">Complete print order</Button></Link>
+            <PageShell eyebrow="Checkout" title="Payment complete" intro="Review the completed storybook and approve it before printing." testId="checkout-page">
+                <Link to={`/book/${id}`}><Button className="rounded-full bg-brand-sage text-white h-11 px-6">Review completed storybook</Button></Link>
             </PageShell>
         );
     }
@@ -53,7 +53,7 @@ export default function Checkout() {
 
     return (
         <PageShell wide eyebrow="Secure checkout" title="Pay & Print"
-            intro="Pay for one printed storybook, including standard shipping. After checkout, enter your delivery address to place your print order."
+            intro="Pay for one printed storybook, including standard shipping. Payment generates the remaining illustrations. Review and approve the finished book before placing your print order."
             testId="checkout-page">
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-8 items-start">
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
@@ -71,7 +71,7 @@ export default function Checkout() {
                         </div>
                     </div>
                     <div className="border-t border-black/5 p-6 grid sm:grid-cols-2 gap-4 text-sm text-brand-ink2">
-                        <div className="flex gap-3 sm:col-span-2"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> One printed copy with standard shipping. Enter your delivery address after payment.</div>
+                        <div className="flex gap-3 sm:col-span-2"><Printer className="w-5 h-5 text-brand-sand shrink-0" /> One printed copy with standard shipping. Review and approve the completed book after payment.</div>
                     </div>
                 </div>
 

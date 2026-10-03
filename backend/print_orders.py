@@ -155,7 +155,7 @@ async def _load_cover_photo(photo_id: str, owner_id: str) -> bytes:
 async def _release_claim(storybook_id, *paths: str) -> None:
     await db.storybooks.update_one(
         {"_id": storybook_id, "print_order_placed": True},
-        {"$unset": {"print_order_placed": ""}},
+        {"$unset": {"print_order_placed": "", "approved_for_print": "", "approved_at": "", "approved_by": ""}},
     )
     for path in paths:
         await asyncio.to_thread(scrub_object, path)
@@ -163,6 +163,8 @@ async def _release_claim(storybook_id, *paths: str) -> None:
 
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
+    if body.approved_for_print is not True:
+        raise HTTPException(status_code=422, detail="Please explicitly approve the completed storybook for print")
     spec = _require_rpi_configured()
     try:
         validate_shipping_address(body.shipping_address)
@@ -179,11 +181,19 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=409, detail="Storybook is still being created")
     if not storybook.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
-    if storybook.get("page_count") != STORYBOOK_PAGE_COUNT or len(storybook.get("pages") or []) < STORYBOOK_PAGE_COUNT:
+    if storybook.get("is_preview"):
+        raise HTTPException(status_code=409, detail="Please wait for your paid storybook illustrations before approving print")
+    if storybook.get("needs_review") or any(
+        not flag.get("resolved", True) for flag in storybook.get("review_flags", [])
+    ):
+        raise HTTPException(status_code=409, detail="Your storybook must pass illustration review before print")
+    if storybook.get("page_count") != STORYBOOK_PAGE_COUNT or len(storybook.get("pages") or []) != STORYBOOK_PAGE_COUNT:
         raise HTTPException(
             status_code=409,
             detail="This storybook was made in an earlier format that we no longer print. Please contact support.",
         )
+    if any(not page.get("image_base64", "").strip() for page in storybook["pages"]):
+        raise HTTPException(status_code=409, detail="Every story illustration must be complete before print")
     if body.quantity != 1:
         raise HTTPException(status_code=422, detail="Payment covers one printed copy")
     email = body.contact_email or current.get("email") or ""
@@ -192,14 +202,26 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
 
     owner_id = str(current["_id"])
     order_id = f"print-{uuid.uuid4().hex[:14]}"
+    approved_at = utcnow_iso()
+    revision = storybook.get("metadata_revision", 0)
+    reserved = await db.storybooks.update_one(
+        {"_id": storybook["_id"], "is_paid": True, "is_preview": {"$ne": True}, "status": "ready",
+         "print_order_placed": {"$ne": True},
+         "metadata_revision": revision if revision else {"$in": [None, 0]}},
+        {"$set": {"print_order_placed": True, "approved_for_print": True,
+                  "approved_at": approved_at, "approved_by": owner_id}},
+    )
+    if not reserved.modified_count:
+        raise HTTPException(status_code=409, detail="This storybook changed or a print order has already been placed. Please refresh.")
     front_id, back_id = _cover_photo_ids(storybook)
-    front_photo = await _load_cover_photo(front_id, owner_id)
-    back_photo = front_photo if back_id == front_id else await _load_cover_photo(back_id, owner_id)
     try:
+        front_photo = await _load_cover_photo(front_id, owner_id)
+        back_photo = front_photo if back_id == front_id else await _load_cover_photo(back_id, owner_id)
         interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, spec)
         cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, spec, front_photo, back_photo)
     except Exception:  # noqa: BLE001
         logger.exception("failed to build print PDFs")
+        await _release_claim(storybook["_id"])
         raise HTTPException(status_code=502, detail="Could not prepare print files")
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
@@ -208,6 +230,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf)
     except Exception:  # noqa: BLE001
         logger.exception("failed to upload print PDFs")
+        await _release_claim(storybook["_id"], interior_path, cover_path)
         raise HTTPException(status_code=502, detail="Could not prepare print files")
 
     line_item = PrintOrderLineItem(
@@ -254,15 +277,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     if callback:
         rpi_payload["webhookUrl"] = callback
 
-    reserved = await db.storybooks.update_one(
-        {"_id": storybook["_id"], "is_paid": True, "print_order_placed": {"$ne": True}},
-        {"$set": {"print_order_placed": True}},
-    )
-    if not reserved.modified_count:
-        await asyncio.to_thread(scrub_object, interior_path)
-        await asyncio.to_thread(scrub_object, cover_path)
-        raise HTTPException(status_code=409, detail="A print order has already been placed for this storybook")
-
     order = PrintOrder(
         order_id=order_id,
         storybook_id=body.storybook_id,
@@ -271,6 +285,9 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         shipping_address=address,
         line_items=[line_item],
         provider=PROVIDER,
+        approved_for_print=True,
+        approved_at=approved_at,
+        approved_by=owner_id,
         status="SUBMITTING",
         tracking_info={},
     )

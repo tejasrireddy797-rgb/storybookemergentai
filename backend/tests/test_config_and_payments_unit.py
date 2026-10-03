@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from pymongo.errors import ServerSelectionTimeoutError
 from starlette.requests import Request
 from starlette.responses import Response
@@ -157,8 +158,8 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
     line_items = captured["checkout_kwargs"]["line_items"]
     assert len(line_items) == 1
     assert "Storybook (20 pages" in line_items[0]["price_data"]["product_data"]["name"]
-    assert line_items[0]["price_data"]["unit_amount"] == 4099
-    assert captured["order_doc"]["amount"] == 40.99
+    assert line_items[0]["price_data"]["unit_amount"] == 3599
+    assert captured["order_doc"]["amount"] == 35.99
     assert captured["order_doc"]["tier_id"] == "storybook"
     assert captured["order_doc"]["page_count"] == 20
     assert captured["order_doc"]["addons"] == []
@@ -301,6 +302,7 @@ def test_initialize_database_creates_user_email_index(monkeypatch):
 
     class FakeDB:
         users = FakeCollection()
+        storybooks = FakeCollection()
         print_orders = FakeCollection()
 
     async def fake_seed_admin():
@@ -407,7 +409,8 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -419,6 +422,7 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
             "closing_blessing": "",
             "review_flags": [],
             "needs_review": False,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())
@@ -430,7 +434,7 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
         tradition="Catholic",
         values=["kindness"],
         tone="Warm",
-        page_count=5,
+        page_count=20,
         art_style="Soft Watercolor",
     )
 
@@ -442,10 +446,10 @@ def test_run_generation_marks_failed_when_images_are_missing(monkeypatch):
     cover_image = updates[0][1]["$set"]["cover_image"]
     page_image = updates[0][1]["$set"]["pages"][0]["image_base64"]
     assert status == "failed"
-    assert "cover" in error and "page 1" in error
-    assert any(flag["page"] == 0 for flag in review_flags)
+    assert "page 1" in error and "cover" not in error
+    assert not any(flag["page"] == 0 for flag in review_flags)
     assert any(flag["page"] == 1 for flag in review_flags)
-    assert cover_image == server.FALLBACK_IMAGE_DATA_URL
+    assert cover_image == ""
     assert page_image == server.FALLBACK_IMAGE_DATA_URL
 
 
@@ -462,7 +466,8 @@ def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeyp
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -474,6 +479,7 @@ def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeyp
             "closing_blessing": "",
             "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": False}],
             "needs_review": True,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())
@@ -485,7 +491,7 @@ def test_run_generation_marks_failed_when_unresolved_review_flags_remain(monkeyp
         tradition="Catholic",
         values=["kindness"],
         tone="Warm",
-        page_count=5,
+        page_count=20,
         art_style="Soft Watercolor",
     )
 
@@ -512,7 +518,8 @@ def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
     async def _fake_load_refs(_photo_ids, _user_id):
         return []
 
-    async def _fake_generate_storybook(_body, _refs):
+    async def _fake_generate_storybook(_body, _refs, *, preview_only):
+        assert preview_only is True
         return {
             "title": "A Story for Grace",
             "subtitle": "",
@@ -524,6 +531,7 @@ def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
             "closing_blessing": "",
             "review_flags": [{"page": 1, "issues": ["symbol mismatch"], "regenerated": True, "resolved": True}],
             "needs_review": True,
+            "is_preview": True,
         }
 
     monkeypatch.setattr(server, "db", _DB())
@@ -535,7 +543,7 @@ def test_run_generation_marks_ready_when_review_flags_are_resolved(monkeypatch):
         tradition="Catholic",
         values=["kindness"],
         tone="Warm",
-        page_count=5,
+        page_count=20,
         art_style="Soft Watercolor",
     )
 
@@ -623,12 +631,20 @@ def _create_story_db(captured):
             return type("Res", (), {"inserted_id": server.ObjectId("507f1f77bcf86cd799439011")})()
 
     class _Photos:
+        async def find_one(self, query):
+            return {"_id": query["_id"], "user_id": "u-1"}
+
         async def update_many(self, query, update):
             captured["photos"] = (query, update)
+
+    class _Users:
+        async def find_one_and_update(self, _query, _update):
+            return {"_id": "u-1"}
 
     class _DB:
         storybooks = _Storybooks()
         photos = _Photos()
+        users = _Users()
 
     return _DB()
 
@@ -653,10 +669,8 @@ def _story_input(**overrides):
 def test_create_storybook_rejects_non_20_page_counts(monkeypatch, page_count):
     captured = {}
     monkeypatch.setattr(server, "db", _create_story_db(captured))
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(server.create_storybook(_story_input(page_count=page_count), current={"_id": "u-1"}))
-    assert exc.value.status_code == 422
-    assert "exactly 20 pages" in exc.value.detail
+    with pytest.raises(ValidationError):
+        _story_input(page_count=page_count)
     assert "book" not in captured
 
 

@@ -6,7 +6,9 @@
 STORYBOOK_ID = "storybook"
 STORYBOOK_NAME = "Storybook"
 STORYBOOK_PAGE_COUNT = 20
-STORYBOOK_RETAIL_PRICE = 40.99
+STORYBOOK_RETAIL_PRICE = 35.99
+PRINT_PROVIDER_BASE_PRICE = 13.00
+PRINT_SHIPPING_PRICE = 7.60
 STORYBOOK_PRINT_AMOUNT = int(round(STORYBOOK_RETAIL_PRICE * 100))
 
 STORYBOOK = {
@@ -35,6 +37,7 @@ def tier_for_pages(pages: int) -> dict:
 def public_pricing() -> dict:
     return {
         "currency": "usd",
+        "print_shipping_price": PRINT_SHIPPING_PRICE,
         "tiers": [{
             **STORYBOOK,
             "price": STORYBOOK_PRINT_AMOUNT / 100,

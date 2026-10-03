@@ -1,4 +1,4 @@
-"""Iteration 4 backend tests: photo upload, share/gift, viewer counter fix, photo deletion after download."""
+"""Iteration 4 backend tests: photo upload, share/gift, viewer counter fix, and photo retention."""
 import os
 import time
 import pytest
@@ -190,7 +190,7 @@ def test_photo_consent_required(mary_h, uploaded_photo):
     assert r.status_code == 422
 
 
-# ---------- Generation with photo + post-download photo deletion ----------
+# ---------- Generation with photo + retention until explicit deletion ----------
 @pytest.fixture(scope="module")
 def anna_book(mary_token):
     """Generate a book with 1 photo. Skips if LLM budget exhausted / generation fails."""
@@ -206,7 +206,7 @@ def anna_book(mary_token):
         "recipient_name": "Anna", "occasion": "Birthday Blessing",
         "tradition": "Non-denominational / Broadly Christian",
         "values": ["love", "faith"], "tone": "Warm & Heartfelt",
-        "page_count": 5, "art_style": "Soft Watercolor",
+        "page_count": 20, "art_style": "Soft Watercolor",
         "photo_ids": [photo_id], "photo_notes": "Anna, a young woman with long dark hair",
         "photo_consent": True,
     }
@@ -230,14 +230,16 @@ def anna_book(mary_token):
 
 def test_generation_with_photo(anna_book):
     doc = anna_book["doc"]
-    assert len(doc["pages"]) == 5
+    assert len(doc["pages"]) == 20
+    assert doc["is_preview"] is True
+    assert sum(bool(page["image_base64"]) for page in doc["pages"]) == 1
     assert doc["cover_image"].startswith("data:image/jpeg")
     assert anna_book["photo_id"] in (doc.get("photo_ids") or [])
     assert not doc.get("photos_deleted_at")
 
 
-def test_photo_deleted_after_download(anna_book):
-    """Mark book paid directly in Mongo, download, then verify photo gone."""
+def test_photo_retained_after_download_until_book_deletion(anna_book):
+    """A completed-book download retains print photos until explicit book deletion."""
     import motor.motor_asyncio
     from bson import ObjectId
     import asyncio
@@ -248,13 +250,21 @@ def test_photo_deleted_after_download(anna_book):
             k, v = line.strip().split("=", 1)
             env[k.strip()] = v.strip().strip('"').strip("'")
 
-    async def mark_paid():
+    async def seed_completed_paid_book():
         cli = motor.motor_asyncio.AsyncIOMotorClient(env["MONGO_URL"])
         db = cli[env["DB_NAME"]]
-        await db.storybooks.update_one({"_id": ObjectId(anna_book["book_id"])}, {"$set": {"is_paid": True}})
+        # This test covers retention, not paid AI completion; reuse the fixture image.
+        sample = anna_book["doc"]["pages"][0]["image_base64"]
+        pages = [{**page, "image_base64": page.get("image_base64") or sample}
+                 for page in anna_book["doc"]["pages"]]
+        await db.storybooks.update_one(
+            {"_id": ObjectId(anna_book["book_id"])},
+            {"$set": {"is_paid": True, "is_preview": False, "completion_started": True,
+                      "status": "ready", "pages": pages}},
+        )
         cli.close()
 
-    asyncio.run(mark_paid())
+    asyncio.run(seed_completed_paid_book())
 
     h = {"Authorization": f"Bearer {anna_book['token']}"}
     r = requests.get(f"{API}/storybooks/{anna_book['book_id']}/download?format=pdf",
@@ -262,11 +272,16 @@ def test_photo_deleted_after_download(anna_book):
     assert r.status_code == 200, r.text
     assert r.headers["content-type"].startswith("application/pdf")
 
-    time.sleep(6)
     g = requests.get(f"{API}/storybooks/{anna_book['book_id']}", headers=h, timeout=30)
     assert g.status_code == 200
-    assert g.json().get("photos_deleted_at"), "photos_deleted_at not set"
+    assert not g.json().get("photos_deleted_at"), "Download must retain photos for print fulfillment"
 
-    # photo GET → 404
+    # Original cover/reference photos remain available after digital download.
+    p = requests.get(f"{API}/photos/{anna_book['photo_id']}", headers=h, timeout=15)
+    assert p.status_code == 200
+    assert p.headers["content-type"].startswith("image/")
+
+    deleted = requests.delete(f"{API}/storybooks/{anna_book['book_id']}", headers=h, timeout=30)
+    assert deleted.status_code == 200
     p = requests.get(f"{API}/photos/{anna_book['photo_id']}", headers=h, timeout=15)
     assert p.status_code == 404

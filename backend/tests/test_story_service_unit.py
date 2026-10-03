@@ -1,6 +1,8 @@
 import asyncio
 import base64
 
+import pytest
+
 import story_service
 from models import CreateStoryInput
 
@@ -8,7 +10,7 @@ from models import CreateStoryInput
 PNG_1X1_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zk8kAAAAASUVORK5CYII="
 
 
-def _input(page_count=5):
+def _input(page_count=20):
     return CreateStoryInput(
         recipient_name="Grace",
         occasion="Birthday Blessing",
@@ -22,7 +24,18 @@ def _input(page_count=5):
 
 def _assert_page_sized(text: str):
     words = story_service._count_words(text)
-    assert story_service.MIN_PAGE_WORDS <= words <= story_service.MAX_PAGE_WORDS
+    assert 40 <= words <= 50
+
+
+@pytest.mark.parametrize("word_count", [0, 1, 39, 40, 45, 50, 51, 100])
+def test_page_normalization_enforces_40_to_50_words(word_count):
+    pages = story_service._normalize_story_pages(
+        {"pages": [{"text": " ".join(["kindness"] * word_count)}] * 20},
+        _input(),
+    )
+    assert len(pages) == 20
+    for page in pages:
+        _assert_page_sized(page["text"])
 
 
 def test_openai_image_uses_b64_json(monkeypatch):
@@ -148,16 +161,19 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
     monkeypatch.setattr(story_service, "_generate_image", _fake_image)
     monkeypatch.setattr(story_service, "review_image", _fake_review)
 
-    book = asyncio.run(story_service.generate_storybook(_input(page_count=5)))
+    book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
-    assert len(book["pages"]) == 5
-    assert [p["page_number"] for p in book["pages"]] == [1, 2, 3, 4, 5]
+    assert len(book["pages"]) == 20
+    assert [p["page_number"] for p in book["pages"]] == list(range(1, 21))
     for page in book["pages"]:
         _assert_page_sized(page["text"])
         assert page["text"] in page["illustration_prompt"]
     assert all(p["illustration_prompt"] for p in book["pages"])
-    assert captured_prompts[1:] == [p["illustration_prompt"] for p in book["pages"]]
-    assert book["cover_image"].startswith("data:image/jpeg;base64,")
+    assert captured_prompts == [book["pages"][0]["illustration_prompt"]]
+    assert book["is_preview"] is True
+    assert book["cover_image"] == ""
+    assert book["pages"][0]["image_base64"].startswith("data:image/jpeg;base64,")
+    assert all(not page["image_base64"] for page in book["pages"][1:])
 
 
 def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
@@ -171,10 +187,10 @@ def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
 
     pages = story_service._normalize_story_pages(
         {"pages": [{"text": text, "illustration_prompt": "Scene"}]},
-        _input(page_count=5),
+        _input(),
     )
 
-    assert len(pages) == 5
+    assert len(pages) == 20
     for page in pages:
         _assert_page_sized(page["text"])
     assert pages[0]["text"] in pages[0]["illustration_prompt"]
@@ -216,12 +232,15 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
     monkeypatch.setattr(story_service, "_generate_image", _fake_image)
     monkeypatch.setattr(story_service, "review_image", _fake_review)
 
-    book = asyncio.run(story_service.generate_storybook(_input(page_count=5)))
+    book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
-    assert generated["count"] == 7  # cover + 5 pages + one regenerate
+    assert generated["count"] == 2  # sample + one regenerate
     assert book["review_flags"]
     assert book["review_flags"][0]["resolved"] is True
-    assert book["cover_image"].endswith("image7")
+    assert book["review_flags"][0]["page"] == 1
+    assert book["cover_image"] == ""
+    assert book["pages"][0]["image_base64"].endswith("image2")
+    assert all(not page["image_base64"] for page in book["pages"][1:])
     for page in book["pages"]:
         _assert_page_sized(page["text"])
 
@@ -259,8 +278,13 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
     monkeypatch.setattr(story_service, "_generate_image", _fake_image)
     monkeypatch.setattr(story_service, "review_image", _fake_review)
 
-    book = asyncio.run(story_service.generate_storybook(_input(page_count=5)))
+    book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
     assert book["needs_review"] is True
-    assert any(flag["page"] == 0 and flag["resolved"] is False for flag in book["review_flags"])
-    assert any(flag["page"] == 2 and flag["resolved"] is False for flag in book["review_flags"])
+    assert generated["count"] == 1
+    assert book["review_flags"] == [
+        {"page": 1, "issues": ["generation failed"], "regenerated": False, "resolved": False}
+    ]
+    assert len(book["pages"]) == 20
+    assert book["cover_image"] == ""
+    assert all(not page["image_base64"] for page in book["pages"])

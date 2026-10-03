@@ -122,6 +122,10 @@ export default function PrintStorybook() {
     const submit = async (e) => {
         e.preventDefault();
         if (!book) return;
+        if (book.status !== "ready" || book.is_preview === true || !form.approved_for_print) {
+            toast.error("Review the completed storybook and explicitly approve it before printing.");
+            return;
+        }
         setSubmitting(true);
         setOrdersError("");
         try {
@@ -171,10 +175,20 @@ export default function PrintStorybook() {
         );
     }
 
+    if (book.status !== "ready" || book.is_preview === true) {
+        return (
+            <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg px-6 text-center gap-4" data-testid="print-not-ready">
+                <p className="font-serif text-2xl">{book.status === "generating" || book.is_preview === true ? "Your remaining illustrations are being prepared." : "Your storybook is not ready to print."}</p>
+                <p>Review the finished book before approving it for print.</p>
+                <Link to={`/book/${id}`}><Button className="rounded-full bg-brand-sand text-white">Review storybook</Button></Link>
+            </div>
+        );
+    }
+
     return (
         <div className="min-h-screen bg-brand-bg text-black">
             <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-black/10 px-4 py-3 flex gap-3">
-                <Button variant="outline" className="rounded-full" onClick={() => navigate(`/preview/${id}`)}>Back to storybook</Button>
+                <Button variant="outline" className="rounded-full" onClick={() => navigate(`/book/${id}`)}>Review completed storybook</Button>
                 <Button variant="outline" className="rounded-full" onClick={() => navigate(`/keepsake/${id}`)}>Gift link</Button>
             </div>
             <main className="max-w-6xl mx-auto p-6 sm:p-10">
@@ -183,7 +197,7 @@ export default function PrintStorybook() {
                         <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">Printed copies</p>
                         <h1 className="font-serif text-4xl mt-2">Order your keepsake</h1>
                         <p className="text-brand-ink2 mt-2">
-                            Enter your delivery address to place the printed copy you paid for. We&apos;ll submit the order to our print partner.
+                            Review the completed storybook, explicitly approve it for print, then enter your delivery address. We&apos;ll submit your approved book to our print partner.
                         </p>
                         {book && (
                             <p className="text-sm text-brand-ink2 mt-3" data-testid="print-pricing-note">
@@ -258,8 +272,15 @@ export default function PrintStorybook() {
                                 <Label htmlFor="print-phone">Phone number</Label>
                                 <Input id="print-phone" value={form.phone_number} onChange={(e) => setField("phone_number", e.target.value)} data-testid="print-phone" />
                             </div>
+                            <div className="sm:col-span-2 rounded-xl bg-brand-bgAlt p-4">
+                                <Link to={`/book/${id}`} className="text-sm underline">Review all 20 pages and covers</Link>
+                                <label htmlFor="print-approval" className="mt-3 flex items-start gap-3 text-sm">
+                                    <input id="print-approval" type="checkbox" required checked={form.approved_for_print} onChange={(e) => setField("approved_for_print", e.target.checked)} data-testid="print-approval" className="mt-1" />
+                                    I have reviewed the completed storybook, including all pages and covers, and approve this exact version for printing.
+                                </label>
+                            </div>
                             <div className="sm:col-span-2 flex flex-wrap gap-3 pt-2">
-                                <Button type="submit" disabled={submitting} className="rounded-full bg-brand-sand hover:bg-brand-sandDark text-white px-6" data-testid="print-order-submit">
+                                <Button type="submit" disabled={submitting || !form.approved_for_print} className="rounded-full bg-brand-sand hover:bg-brand-sandDark text-white px-6" data-testid="print-order-submit">
                                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageCheck className="w-4 h-4" />}
                                     Place prepaid print order
                                 </Button>

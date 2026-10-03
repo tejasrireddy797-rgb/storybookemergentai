@@ -56,7 +56,7 @@ export const HERO_OCCASIONS = OCCASION_DETAILS
 // Stories We Wrote offers exactly one product: the 20-page printed Storybook.
 // Keep in sync with backend/pricing.py (STORYBOOK_PAGE_COUNT / STORYBOOK_RETAIL_PRICE).
 export const STORYBOOK_PAGE_COUNT = 20;
-export const STORYBOOK_PRICE = 40.99;
+export const STORYBOOK_PRICE = 35.99;
 export const BACK_COVER_MESSAGE_MAX = 300;
 
 export const STORYBOOK = {

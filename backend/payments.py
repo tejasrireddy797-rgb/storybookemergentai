@@ -71,24 +71,29 @@ def _create_session(kwargs: dict):
 
 
 async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
-    res = await db.payment_transactions.update_one(
+    await db.payment_transactions.update_one(
         {"session_id": session_id, "payment_status": {"$ne": "paid"}},
         {"$set": {"status": "completed", "payment_status": "paid",
                   "stripe_payment_intent_id": payment_intent, "updated_at": _now()}},
     )
-    if res.modified_count == 0:
+    transaction = await db.payment_transactions.find_one({"session_id": session_id, "payment_status": "paid"})
+    if not transaction:
         return
     order = await db.orders.find_one({"session_id": session_id})
     if not order:
         return
+    paid_at = order.get("paid_at") or _now()
     await db.orders.update_one(
         {"_id": order["_id"]},
-        {"$set": {"status": "paid", "payment_status": "paid", "paid_at": _now(), "updated_at": _now()}},
+        {"$set": {"status": "paid", "payment_status": "paid", "paid_at": paid_at, "updated_at": _now()}},
     )
     await db.storybooks.update_one(
         {"_id": ObjectId(order["storybook_id"])},
-        {"$set": {"is_paid": True, "paid_at": _now(), "order_id": str(order["_id"])}},
+        {"$set": {"is_paid": True, "paid_at": paid_at, "order_id": str(order["_id"])}},
     )
+    # Import after startup: server mounts this router and owns background generation tasks.
+    from server import schedule_paid_completion
+    await schedule_paid_completion(ObjectId(order["storybook_id"]))
 
 
 @payments_router.post("/payments/checkout")
@@ -175,12 +180,14 @@ async def payment_status(session_id: str, current=Depends(get_current_user)):
         _require_stripe_configured()
         try:
             s = stripe.checkout.Session.retrieve(session_id)
-            if s.payment_status == "paid" or s.status == "complete":
+            if s.payment_status == "paid":
                 await _mark_paid(session_id, s.payment_intent)
                 record = await db.payment_transactions.find_one({"session_id": session_id})
         except stripe.error.StripeError:
             logger.exception("stripe payment status lookup failed")
             raise HTTPException(status_code=502, detail="Our payment provider could not confirm this checkout yet. Please try again.")
+    elif record.get("payment_status") == "paid":
+        await _mark_paid(session_id, record.get("stripe_payment_intent_id"))
     return {"session_id": record["session_id"], "status": record["status"],
             "payment_status": record["payment_status"], "storybook_id": record.get("storybook_id")}
 
@@ -198,7 +205,7 @@ async def stripe_webhook(request: Request):
         raise HTTPException(status_code=400, detail="Invalid signature")
     obj, t = event["data"]["object"], event["type"]
     if t in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        if obj.get("payment_status", "paid") == "paid":
+        if obj.get("payment_status") == "paid":
             await _mark_paid(obj["id"], obj.get("payment_intent"))
     elif t in ("checkout.session.async_payment_failed", "checkout.session.expired"):
         st = "failed" if "failed" in t else "expired"

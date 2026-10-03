@@ -4,9 +4,9 @@ import { BACK_COVER_MESSAGE_MAX, HERO_OCCASIONS, OCCASION_DETAILS, OCCASIONS, ST
 describe("storybook pricing helpers", () => {
     test("offers a single 20-page Storybook at one price", () => {
         expect(STORYBOOK_PAGE_COUNT).toBe(20);
-        expect(STORYBOOK).toMatchObject({ id: "storybook", name: "Storybook", pages: 20, price: 40.99 });
-        expect(STORYBOOK_PRICE).toBe(40.99);
-        expect(bookPrice({ page_count: 20 })).toBe(40.99);
+        expect(STORYBOOK).toMatchObject({ id: "storybook", name: "Storybook", pages: 20, price: 35.99 });
+        expect(STORYBOOK_PRICE).toBe(35.99);
+        expect(bookPrice({ page_count: 20 })).toBe(35.99);
         expect(BACK_COVER_MESSAGE_MAX).toBe(300);
     });
 

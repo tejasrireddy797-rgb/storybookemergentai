@@ -9,6 +9,7 @@ import Register from "@/pages/Register";
 import Dashboard from "@/pages/Dashboard";
 import Create from "@/pages/Create";
 import Viewer from "@/pages/Viewer";
+import PreviewBeforePay from "@/pages/PreviewBeforePay";
 import Occasions from "@/pages/Occasions";
 import Pricing from "@/pages/Pricing";
 import Checkout from "@/pages/Checkout";
@@ -63,7 +64,7 @@ function App() {
 
                         <Route path="/dashboard" element={guard(<Dashboard />)} />
                         <Route path="/create" element={guard(<Create />)} />
-                        <Route path="/preview/:id" element={guard(<Viewer />)} />
+                        <Route path="/preview/:id" element={guard(<PreviewBeforePay />)} />
                         <Route path="/book/:id" element={guard(<Viewer />)} />
                         <Route path="/checkout/:id" element={guard(<Checkout />)} />
                         <Route path="/payment/success" element={guard(<PaymentSuccess />)} />

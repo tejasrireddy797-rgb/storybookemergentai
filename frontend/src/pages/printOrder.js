@@ -11,6 +11,7 @@ export const blankPrintOrderForm = {
     country_code: "US",
     postcode: "",
     phone_number: "",
+    approved_for_print: false,
 };
 
 export function matchesStorybookPrintOrder(order, storybookId) {
@@ -24,6 +25,7 @@ export function buildPrintOrderPayload(form, book) {
         page_count: STORYBOOK_PAGE_COUNT,
         // Each paid Storybook covers exactly one printed copy.
         quantity: 1,
+        approved_for_print: form.approved_for_print === true,
         contact_email: String(form.contact_email || "").trim(),
         shipping_level: "MAIL",
         shipping_address: {

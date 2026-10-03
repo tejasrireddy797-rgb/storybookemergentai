@@ -76,6 +76,7 @@ export function formatApiErrorDetail(detail) {
         if (response.status >= 500) {
             return "The server is temporarily unavailable. Please try again shortly.";
         }
+        return defaultApiError;
     }
 
     if (detail.code === "ERR_NETWORK" || String(detail.message || "").toLowerCase() === "network error") {

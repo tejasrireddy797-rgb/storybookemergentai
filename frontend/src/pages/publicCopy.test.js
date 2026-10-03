@@ -16,6 +16,7 @@ jest.mock("@/components/Footer", () => () => <footer>Footer</footer>, { virtual:
 jest.mock("@/components/CookieBanner", () => () => <div>CookieBanner</div>, { virtual: true });
 jest.mock("@/components/ui/button", () => ({ Button: ({ children, ...props }) => <button {...props}>{children}</button> }), { virtual: true });
 jest.mock("@/components/BookReader", () => () => <div>BookReader</div>, { virtual: true });
+jest.mock("@/components/PreviewMetadataEditor", () => () => <div>Preview metadata</div>, { virtual: true });
 jest.mock("@/components/PageShell", () => ({ title, intro, children }) => <main><h1>{title}</h1><p>{intro}</p>{children}</main>, { virtual: true });
 jest.mock("@/pages/printOrder", () => ({
     blankPrintOrderForm: { quantity: "1", country_code: "US" },
@@ -41,12 +42,12 @@ jest.mock("@/lib/options", () => ({
         { title: "Wedding / Anniversary", desc: "Honor love, commitment, and shared memories.", url: "https://example.com/wedding.jpg" },
         { title: "Graduation", desc: "Capture pride and encouragement for a new chapter ahead.", url: "https://example.com/graduation.jpg" },
     ],
-    STORYBOOK: { id: "storybook", name: "Storybook", pages: 20, price: 40.99, features: ["Standard shipping included"] },
+    STORYBOOK: { id: "storybook", name: "Storybook", pages: 20, price: 35.99, features: ["Standard shipping included"] },
     STORYBOOK_PAGE_COUNT: 20,
-    STORYBOOK_PRICE: 40.99,
+    STORYBOOK_PRICE: 35.99,
     BACK_COVER_MESSAGE_MAX: 300,
     money: (n) => `$${Number(n).toFixed(2)}`,
-    bookPrice: () => 40.99,
+    bookPrice: () => 35.99,
     isCurrentStorybookFormat: (book) => Number(book?.page_count) === 20,
 }), { virtual: true });
 
@@ -69,7 +70,7 @@ describe("public copy regressions", () => {
             document.body.appendChild(container);
             root = createRoot(container);
             api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
-                ? { tiers: [{ id: "storybook", name: "Storybook", pages: 20, price: 40.99, features: [] }], addons: [] }
+                ? { tiers: [{ id: "storybook", name: "Storybook", pages: 20, price: 35.99, features: [] }], addons: [] }
                 : path.startsWith("/payments/status/")
                     ? { payment_status: "paid" }
                     : path === "/orders" ? [] : book }));
@@ -82,19 +83,19 @@ describe("public copy regressions", () => {
 
         test.each([
             ["Checkout", false, "Pay & Print"],
-            ["Viewer", false, "Pay & Print"],
+            ["Viewer", false, "Proceed to checkout"],
             ["Download", false, "Pay & Print"],
             ["PrintStorybook", false, "Pay & Print"],
-            ["PaymentSuccess", false, "Complete print order"],
+            ["PaymentSuccess", false, "Review completed storybook"],
             ["Pricing", false, "Pay & Print"],
             ["Orders", false, "Pay & Print"],
-            ["Viewer", true, "Complete print order"],
-            ["Checkout", true, "Complete print order"],
+            ["Viewer", true, "Approve & complete print order"],
+            ["Checkout", true, "Review completed storybook"],
             ["Download", true, "View print order"],
             ["PrintStorybook", true, "Place prepaid print order"],
         ])("%s (paid: %s) displays print actions without digital sales copy", async (page, paid, action) => {
             api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
-                ? { tiers: [{ id: "storybook", name: "Storybook", pages: 20, price: 40.99, features: [] }], addons: [] }
+                ? { tiers: [{ id: "storybook", name: "Storybook", pages: 20, price: 35.99, features: [] }], addons: [] }
                 : path.startsWith("/payments/status/")
                     ? { payment_status: "paid" }
                     : path === "/orders" || path === "/print-orders" ? [] : { ...book, is_paid: paid } }));
@@ -114,7 +115,7 @@ describe("public copy regressions", () => {
         expect(markup).not.toContain("data-testid=\"hero-signin\"");
         expect(markup.toLowerCase()).not.toContain("christian");
         expect(markup).toContain("Preview &amp; order");
-        expect(markup).toContain("Preview your creation, then pay for and order your printed storybook.");
+        expect(markup).toContain("Preview one illustrated sample and your covers free. Edit basic cover details before paying. After payment, review and approve the completed storybook before printing.");
         expect(markup).not.toMatch(/unlock|download/i);
     });
 
@@ -126,5 +127,14 @@ describe("public copy regressions", () => {
             expect(markup).toContain(`src="${occasion.image}" alt="${occasion.title}"`);
         }
         expect(markup.toLowerCase()).not.toContain("christian");
+    });
+
+    test.each(["Pricing", "Landing"])("%s promises only a free sample and paid final approval, not a full preview before purchase", (page) => {
+        const Component = require(`./${page}`).default;
+        const markup = renderToStaticMarkup(<Component />);
+        expect(markup).toContain("one illustrated sample");
+        expect(markup).toContain("covers");
+        expect(markup).toMatch(/approve.{0,50}before printing/i);
+        expect(markup).not.toMatch(/free full preview|full preview is free|read in full.{0,60}before you (?:buy|purchase)|see every illustration before/i);
     });
 });
