@@ -329,7 +329,7 @@ def test_unpaid_completion_and_remaining_page_retry_are_blocked():
 
 
 def test_missing_images_check_every_preview_page_but_not_uploaded_photo_covers(monkeypatch):
-    book = preview()
+    book = preview(is_preview=False)
     assert server._missing_image_slots(book) == list(range(2, 21))
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
@@ -341,18 +341,24 @@ def test_missing_images_check_every_preview_page_but_not_uploaded_photo_covers(m
     assert server._missing_image_slots({"photo_ids": ["uploaded"], "pages": [{"image_base64": SAMPLE}]}) == []
 
 
-def test_stale_paid_partial_read_cannot_fail_another_completion_claim(monkeypatch):
-    book = preview(is_paid=True)
+@pytest.mark.parametrize("is_paid", [False, True])
+def test_stale_partial_read_cannot_fail_another_completion_claim(monkeypatch, is_paid):
+    book = preview(is_paid=is_paid)
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
 
-    async def claimed_elsewhere(book_id):
-        await db.storybooks.update_one({"_id": book_id}, {"$set": {
-            "status": "generating", "completion_token": "other-worker",
+    async def stale_owned_book(_book_id, _current):
+        snapshot = deepcopy(book)
+        await db.storybooks.update_one({"_id": BOOK_ID}, {"$set": {
+            "is_paid": True, "status": "generating", "completion_token": "other-worker",
             "completion_lease_until": (datetime.now(timezone.utc) + timedelta(seconds=90)).isoformat(),
         }})
+        return snapshot
+
+    async def claimed_elsewhere(_book_id):
         return None
 
+    monkeypatch.setattr(server, "_owned_book", stale_owned_book)
     monkeypatch.setattr(server, "schedule_paid_completion", claimed_elsewhere)
     asyncio.run(server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}))
     stored = db.storybooks.docs[0]
@@ -360,6 +366,18 @@ def test_stale_paid_partial_read_cannot_fail_another_completion_claim(monkeypatc
     assert stored["pages"] == book["pages"]
     assert matches(stored, server._completion_write_query(BOOK_ID, "other-worker"))
     assert len(db.storybooks.updates) == 1
+
+
+@pytest.mark.parametrize("image, status", [(SAMPLE, "ready"), ("", "failed")])
+def test_legacy_unpaid_partial_book_preserves_original_readiness_checks(monkeypatch, image, status):
+    book = preview()
+    book["pages"][0]["image_base64"] = image
+    db = fake_db(book)
+    monkeypatch.setattr(server, "db", db)
+    result = asyncio.run(server._coerce_ready_without_images(book))
+    assert result["status"] == status
+    assert result["pages"] == db.storybooks.docs[0]["pages"]
+    assert bool(db.storybooks.updates) == (status == "failed")
 
 
 @pytest.mark.parametrize("image, review_flags, expected_error", [

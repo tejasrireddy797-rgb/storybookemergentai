@@ -377,10 +377,10 @@ def _apply_fallback_images(book: dict, missing_slots: list[int]) -> dict:
 async def _coerce_ready_without_images(doc: dict) -> dict:
     if doc.get("status") != "ready":
         return doc
-    # Legacy paid partial books are guarded by completion leases, not ready-image coercion.
-    if doc.get("is_paid") and doc.get("is_preview"):
-        return doc
     missing_slots = _missing_image_slots(doc)
+    # Legacy partial books intentionally lack later images; new books validate every image.
+    if doc.get("is_preview"):
+        missing_slots = [slot for slot in missing_slots if slot <= 1]
     if not missing_slots:
         return doc
     patched = _apply_fallback_images(doc, missing_slots)
