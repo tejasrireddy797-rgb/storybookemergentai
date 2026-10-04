@@ -104,8 +104,8 @@ function Pricing({ value, reload }) {
     const save = async (e) => {
         e.preventDefault();
         const cents = Number(amount);
-        if (!/^\d+$/.test(amount) || !Number.isInteger(cents) || cents < 1 || cents > 100000) {
-            toast.error("Enter a whole number from 1 to 100000 cents.");
+        if (!/^\d+$/.test(amount) || !Number.isInteger(cents) || cents < 50 || cents > 100000) {
+            toast.error("Enter a whole number from 50 to 100000 cents.");
             return;
         }
         setBusy(true);
@@ -121,7 +121,7 @@ function Pricing({ value, reload }) {
             <h2 className="font-serif text-2xl">Storybook · 20 pages</h2>
             <p className="mt-2 text-sm text-brand-ink2">Only the USD retail price is editable. One printed copy and standard shipping remain included; the page count and print SKU do not change.</p>
             <label htmlFor="print-amount" className="block mt-5 text-sm">Shipping-inclusive price (USD cents)</label>
-            <input id="print-amount" type="number" min="1" max="100000" step="1" required className="mt-2 rounded-lg border p-3 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input id="print-amount" type="number" min="50" max="100000" step="1" required className="mt-2 rounded-lg border p-3 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <Button type="submit" disabled={busy || !value?.tiers} className="mt-4">{busy ? "Saving…" : "Save price"}</Button>
         </form>
     );

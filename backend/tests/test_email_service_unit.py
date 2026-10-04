@@ -72,7 +72,11 @@ def test_order_notifications_recipients_and_deduplication(monkeypatch, status, a
 
     async def update(query, changes):
         for key, value in changes["$set"].items():
-            order["email_notifications"][key.split(".", 1)[1]] = value
+            collection, marker = key.split(".", 1)
+            if collection == "email_notification_payloads":
+                order.setdefault(collection, {}).setdefault(marker, value)
+            else:
+                order.setdefault(collection, {})[marker] = value
 
     monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
         find_one=AsyncMock(return_value=order), update_one=update,
@@ -108,7 +112,11 @@ def test_failed_order_email_can_retry_without_resending_successful_recipient(mon
 
     async def update(query, changes):
         for key, value in changes["$set"].items():
-            order["email_notifications"][key.split(".", 1)[1]] = value
+            collection, marker = key.split(".", 1)
+            if collection == "email_notification_payloads":
+                order.setdefault(collection, {}).setdefault(marker, value)
+            else:
+                order.setdefault(collection, {})[marker] = value
 
     monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
         find_one=AsyncMock(return_value=order), update_one=update,
@@ -123,3 +131,55 @@ def test_failed_order_email_can_retry_without_resending_successful_recipient(mon
     ]
     assert send.await_args_list[1].kwargs["idempotency_key"] == send.await_args_list[2].kwargs["idempotency_key"]
     assert order["email_notifications"] == {"issue_customer": True, "issue_admin": True}
+
+
+def test_order_retry_keeps_payload_immutable_as_status_tracking_and_sender_change(monkeypatch):
+    _configure(monkeypatch)
+    order = {
+        "_id": "order-1", "orderId": "print-1", "email": "customer@example.com",
+        "trackingInfo": {"tracking_number": "original-tracking"},
+    }
+
+    async def update(query, changes):
+        for key, value in changes["$set"].items():
+            collection, marker = key.split(".", 1)
+            if collection == "email_notification_payloads":
+                order.setdefault(collection, {}).setdefault(marker, value)
+            else:
+                order.setdefault(collection, {})[marker] = value
+
+    monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
+        find_one=AsyncMock(return_value=order), update_one=update,
+    )))
+    sent = []
+
+    async def send(*args, **kwargs):
+        assert "shipped_customer" in order["email_notification_payloads"]
+        sent.append((args, kwargs))
+        return len(sent) > 1
+
+    monkeypatch.setattr(email_service, "send_email", send)
+    asyncio.run(email_service.notify_order("order-1", "SHIPPED"))
+    order["trackingInfo"]["tracking_number"] = "new-tracking"
+    order["email"] = "new-customer@example.com"
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "new-sender@example.com")
+    asyncio.run(email_service.notify_order("order-1", "IN_TRANSIT"))
+    assert sent[0] == sent[1]
+    assert "original-tracking" in sent[1][0][2]
+    assert order["email_notifications"]["shipped_customer"] is True
+
+
+def test_order_does_not_send_before_notification_payload_is_persisted(monkeypatch):
+    _configure(monkeypatch)
+    order = {"_id": "order-1", "orderId": "print-1", "email": "customer@example.com"}
+    update = AsyncMock(side_effect=RuntimeError("database unavailable"))
+    monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
+        find_one=AsyncMock(return_value=order), update_one=update,
+    )))
+    send = AsyncMock()
+    monkeypatch.setattr(email_service, "send_email", send)
+    asyncio.run(email_service.notify_order("order-1", "SHIPPED"))
+    send.assert_not_called()
+    assert update.await_args.args[0] == {
+        "_id": "order-1", "email_notification_payloads.shipped_customer": {"$exists": False},
+    }

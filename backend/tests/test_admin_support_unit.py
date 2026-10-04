@@ -81,7 +81,7 @@ def test_configured_price_does_not_hide_database_failure(database):
 
 @pytest.mark.parametrize("body", [
     {"print_amount": True}, {"print_amount": "3500"}, {"print_amount": 35.5},
-    {"print_amount": 0}, {"print_amount": -1}, {"print_amount": 100001},
+    {"print_amount": 0}, {"print_amount": -1}, {"print_amount": 1}, {"print_amount": 49}, {"print_amount": 100001},
     {"print_amount": 3500, "pages": 10}, {"pages": 20}, {},
 ])
 def test_price_rejects_invalid_cents_and_product_changes(database, body):
@@ -89,6 +89,12 @@ def test_price_rejects_invalid_cents_and_product_changes(database, body):
         run(admin.update_pricing(body, {"_id": ObjectId()}))
     assert exc.value.status_code == 422
     assert database.settings.updates == []
+
+
+@pytest.mark.parametrize("amount", [50, 100000])
+def test_price_accepts_stripe_minimum_and_upper_bound(database, amount):
+    result = run(admin.update_pricing({"print_amount": amount}, {"_id": ObjectId()}))
+    assert result["tiers"][0]["print_amount"] == amount
 
 
 def test_message_read_and_resolution_timestamps(database):

@@ -49,8 +49,8 @@ def public_pricing() -> dict:
 
 
 def validate_print_amount(value) -> int:
-    if type(value) is not int or not 1 <= value <= MAX_PRINT_AMOUNT:
-        raise ValueError(f"print_amount must be an integer between 1 and {MAX_PRINT_AMOUNT} cents")
+    if type(value) is not int or not 50 <= value <= MAX_PRINT_AMOUNT:
+        raise ValueError(f"print_amount must be an integer between 50 and {MAX_PRINT_AMOUNT} cents")
     return value
 
 

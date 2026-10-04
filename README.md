@@ -173,7 +173,7 @@ An arbitrary successful payment is not accepted as proof of purchase.
 Admins use the existing `/login` page with the account seeded by `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
 then open `/admin`. All admin APIs require an admin role. The dashboard includes retail pricing,
 support messages/replies/resolution, payment orders, and RPI fulfillment status/tracking.
-`PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 1–100000).
+`PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 50–100000).
 Changes are persisted in MongoDB and apply to newly created Stripe sessions; existing payments
 retain their original amount. The SKU/page count stays fixed at 20; changing it requires a new
 RPI template, not just a pricing edit. The default price is $35.99 with standard shipping.
@@ -194,8 +194,9 @@ customer delivery. RPI sandbox credentials and Stripe test keys must be used tog
 - Admin replies are emailed to the customer and saved only after successful delivery.
 - Submitted orders notify the customer and admin; shipped orders notify the customer.
 - Failed/rejected/cancelled orders and ambiguous submissions notify both.
-- Webhooks update order state even if email delivery fails. Successful notifications are recorded
-  per order/event/recipient, and Resend idempotency keys suppress concurrent duplicate deliveries.
+- Webhooks update order state even if email delivery fails. Notification content is saved before
+  sending and reused unchanged on retries; successful deliveries are recorded per order/event/recipient.
+  Resend idempotency keys suppress concurrent duplicate deliveries.
   Failed order notifications can retry on a subsequent webhook; monitor Resend delivery logs.
 - Email content is plain text, and provider errors never include credentials or customer data in logs.
 

@@ -22,14 +22,14 @@ def admin_email() -> str:
     return (os.environ.get("ADMIN_NOTIFICATION_EMAIL") or "").strip()
 
 
-async def send_email(to: str, subject: str, text: str, *, idempotency_key=None, reply_to=None) -> bool:
+async def send_email(to: str, subject: str, text: str, *, idempotency_key=None, reply_to=None, sender=None) -> bool:
     if not is_configured() or not to:
         return False
     headers = {"Authorization": "Bearer " + os.environ["RESEND_API_KEY"].strip()}
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     payload = {
-        "from": os.environ["RESEND_FROM_EMAIL"].strip(),
+        "from": sender or os.environ["RESEND_FROM_EMAIL"].strip(),
         "to": [to],
         "subject": subject,
         "text": text,
@@ -87,10 +87,26 @@ async def notify_order(order_id, status: str) -> None:
             recipients["admin"] = admin_email()
         for audience, recipient in recipients.items():
             marker = f"{kind}_{audience}"
-            if marker in order.get("email_notifications", {}):
+            if not recipient or marker in order.get("email_notifications", {}):
                 continue
+            payload = order.get("email_notification_payloads", {}).get(marker)
+            if not payload:
+                field = f"email_notification_payloads.{marker}"
+                await db.print_orders.update_one(
+                    {"_id": order_id, field: {"$exists": False}},
+                    {"$set": {field: {
+                        "to": recipient, "subject": subject, "text": text,
+                        "sender": os.environ["RESEND_FROM_EMAIL"].strip(),
+                    }}},
+                )
+                # Concurrent callbacks must reuse the first stored body for this key,
+                # even when status or tracking has changed after a delivery timeout.
+                saved = await db.print_orders.find_one({"_id": order_id})
+                if not saved or marker in saved.get("email_notifications", {}):
+                    continue
+                payload = saved["email_notification_payloads"][marker]
             if await send_email(
-                recipient, subject, text,
+                payload["to"], payload["subject"], payload["text"], sender=payload["sender"],
                 idempotency_key=f"print-{order_id}-{marker}",
             ):
                 await db.print_orders.update_one(

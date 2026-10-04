@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { bookPrice, money } from "@/lib/options";
+import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
 import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
@@ -14,6 +14,7 @@ export default function Viewer() {
     const { id } = useParams();
     const navigate = useNavigate();
     const [book, setBook] = useState(null);
+    const { price, priceLabel } = useStorybookPricing(Boolean(book && !book.is_paid));
     const [loadError, setLoadError] = useState("");
     const [draft, setDraft] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -138,8 +139,8 @@ export default function Viewer() {
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80">{unsaved ? "Save your preview changes before payment." : `One printed copy with standard shipping for ${money(bookPrice(book))}.`}</p>
-                        <Button disabled={Boolean(unsaved) || saving} onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
+                        <p className="text-sm text-white/80">{unsaved ? "Save your preview changes before payment." : `One printed copy with standard shipping: ${priceLabel}.`}</p>
+                        <Button disabled={Boolean(unsaved) || saving || price === null} onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
                             <Printer className="w-4 h-4" /> Proceed to checkout
                         </Button>
                     </>

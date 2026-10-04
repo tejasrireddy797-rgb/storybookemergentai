@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { STORYBOOK, isCurrentStorybookFormat, money } from "@/lib/options";
+import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import { Loader2, ShieldCheck, Printer } from "lucide-react";
 import { toast } from "sonner";
@@ -13,22 +14,11 @@ export default function Checkout() {
     const navigate = useNavigate();
     const [book, setBook] = useState(null);
     const [paying, setPaying] = useState(false);
-    const [pricing, setPricing] = useState(null);
-    const [pricingError, setPricingError] = useState(false);
+    const { pricing, error: pricingError, retry: loadPricing } = useStorybookPricing();
 
     useEffect(() => {
         api.get(`/storybooks/${id}`).then(({ data }) => setBook(data)).catch(() => navigate("/dashboard"));
     }, [id, navigate]);
-
-    const loadPricing = () => {
-        setPricingError(false);
-        api.get("/pricing").then(({ data }) => {
-            const tier = data.tiers?.find((t) => t.id === STORYBOOK.id);
-            if (!tier || !Number.isInteger(tier.print_amount) || tier.print_amount <= 0) throw new Error("Invalid price");
-            setPricing(tier);
-        }).catch(() => { setPricing(null); setPricingError(true); });
-    };
-    useEffect(() => { loadPricing(); }, []);
 
     useEffect(() => {
         if (params.get("cancelled")) toast.info("Payment cancelled — your storybook is still saved.");

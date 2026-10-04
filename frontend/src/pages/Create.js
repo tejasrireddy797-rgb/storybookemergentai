@@ -4,7 +4,8 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX, money } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX } from "@/lib/options";
+import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,7 +55,7 @@ export default function Create() {
     const toggleValue = (v) =>
         setValues((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
 
-    const total = STORYBOOK.price;
+    const { priceLabel } = useStorybookPricing();
     const photoLabel = (photo, idx) => {
         const personName = String(photoMetadataById?.[photo.id]?.person_name || "").trim();
         return `Photo ${idx + 1}${personName ? ` — ${personName}` : photo.name ? ` — ${photo.name}` : ""}`;
@@ -184,7 +185,7 @@ export default function Create() {
                         <Label className="text-base">Your {STORYBOOK.name}</Label>
                         <p className="text-sm text-brand-ink2 mt-1">
                             Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated story pages, a front cover with your photo and their name,
-                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. The printed {STORYBOOK.name} is {money(STORYBOOK.price)} including standard shipping.
+                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. Printed {STORYBOOK.name} price: {priceLabel}, including standard shipping.
                         </p>
                     </div>
 
@@ -266,7 +267,7 @@ export default function Create() {
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
                         <span>One printed {STORYBOOK.name} · {STORYBOOK.pages} pages (pay after your free preview)</span>
-                        <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
+                        <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{priceLabel}</span>
                     </div>
                     <p className="px-2 -mt-4 text-sm text-brand-ink2">
                         Includes standard shipping. Add your delivery address after payment.

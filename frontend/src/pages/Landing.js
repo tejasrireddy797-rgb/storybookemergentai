@@ -4,7 +4,8 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CookieBanner from "@/components/CookieBanner";
 import { Button } from "@/components/ui/button";
-import { HERO_OCCASIONS, STORYBOOK, money } from "@/lib/options";
+import { HERO_OCCASIONS, STORYBOOK } from "@/lib/options";
+import useStorybookPricing from "../lib/useStorybookPricing";
 import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, ArrowRight, HandHeart, Lock, Trash2 } from "lucide-react";
 
 const fadeUp = {
@@ -13,6 +14,8 @@ const fadeUp = {
 };
 
 export default function Landing() {
+    const { price, priceLabel } = useStorybookPricing();
+    const paymentCopy = price === null ? "Current print pricing will be shown before checkout." : `Pay ${priceLabel} when ready to print.`;
     return (
         <div className="min-h-screen bg-brand-bg text-brand-ink">
             <Navbar />
@@ -214,7 +217,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, wedding, anniversary, graduation, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, and a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful illustrated storybook." },
-                            { icon: ArrowRight, t: "Preview & order", d: "Preview your complete 20-page storybook for free. Edit names and wishes on the covers. Pay $35.99 when ready to print." },
+                            { icon: ArrowRight, t: "Preview & order", d: `Preview your complete 20-page storybook for free. Edit names and wishes on the covers. ${paymentCopy}` },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -233,9 +236,9 @@ export default function Landing() {
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
                     <div className="max-w-xl">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
-                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview your complete storybook free. One printed {STORYBOOK.name}, {money(STORYBOOK.price)}.</h2>
+                        <h2 className="font-serif text-4xl font-medium tracking-tight">Preview your complete storybook free. One printed {STORYBOOK.name}, {priceLabel}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview your complete 20-page storybook for free. Edit names and wishes on the covers. Pay $35.99 when ready to print. Review and approve the completed book before printing.
+                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview your complete 20-page storybook for free. Edit names and wishes on the covers. {paymentCopy} Review and approve the completed book before printing.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">
@@ -247,7 +250,7 @@ export default function Landing() {
                         className="block rounded-2xl p-6 border transition-transform hover:-translate-y-1 bg-brand-sageDark text-white border-brand-sageDark">
                         <p className="text-xs tracking-[0.2em] uppercase font-medium text-brand-sageLight">{STORYBOOK.pages} pages + photo covers</p>
                         <p className="font-serif text-2xl font-medium mt-1">{STORYBOOK.name}</p>
-                        <p className="font-serif text-4xl mt-4">{money(STORYBOOK.price)}</p>
+                        <p className="font-serif text-4xl mt-4">{priceLabel}</p>
                         <p className="text-sm mt-2 text-white/75">Includes standard shipping</p>
                     </Link>
                 </div>
