@@ -97,3 +97,29 @@ def test_support_notification_uses_customer_reply_to(monkeypatch):
     }, "message-1"))
     assert send.await_args.args[0] == "admin@example.com"
     assert send.await_args.kwargs["reply_to"] == "customer@example.com"
+
+
+def test_failed_order_email_can_retry_without_resending_successful_recipient(monkeypatch):
+    _configure(monkeypatch)
+    order = {
+        "_id": "order-1", "orderId": "print-1", "email": "customer@example.com",
+        "email_notifications": {},
+    }
+
+    async def update(query, changes):
+        for key, value in changes["$set"].items():
+            order["email_notifications"][key.split(".", 1)[1]] = value
+
+    monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
+        find_one=AsyncMock(return_value=order), update_one=update,
+    )))
+    send = AsyncMock(side_effect=[True, False, True])
+    monkeypatch.setattr(email_service, "send_email", send)
+    asyncio.run(email_service.notify_order("order-1", "FAILED"))
+    assert order["email_notifications"] == {"issue_customer": True}
+    asyncio.run(email_service.notify_order("order-1", "FAILED"))
+    assert [call.args[0] for call in send.await_args_list] == [
+        "customer@example.com", "admin@example.com", "admin@example.com",
+    ]
+    assert send.await_args_list[1].kwargs["idempotency_key"] == send.await_args_list[2].kwargs["idempotency_key"]
+    assert order["email_notifications"] == {"issue_customer": True, "issue_admin": True}

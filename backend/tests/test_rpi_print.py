@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 import print_orders
 from models import CheckoutPayload
-from rpiprint_service import load_product_spec
+from rpiprint_service import RpiPrintRejected, load_product_spec
 from test_print_orders import (
     _body, _book, _media_box, _patch_flow, _pdf_page_count,
     _WebhookRequest, _webhook_db,
@@ -61,6 +61,33 @@ def test_webhook_fails_closed_without_configured_secret(monkeypatch):
     assert exc.value.status_code == 503
 
 
+def test_webhook_rejects_non_ascii_invalid_token(monkeypatch):
+    _webhook_db(monkeypatch)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest({}, token="invalid-☃")))
+    assert exc.value.status_code == 401
+
+
+def test_webhook_notifies_only_after_persisting_status(monkeypatch):
+    updates = _webhook_db(monkeypatch)
+    monkeypatch.setenv("RESEND_API_KEY", "test-key")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "noreply@example.com")
+    print_orders.db.print_orders.find_one = AsyncMock(return_value={"_id": "order-1"})
+
+    async def notify(order_id, status):
+        assert updates[0][1]["$set"]["status"] == "SHIPPED"
+        assert order_id == "order-1" and status == "SHIPPED"
+
+    sender = AsyncMock(side_effect=notify)
+    monkeypatch.setattr(print_orders, "notify_order", sender)
+    assert asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest({
+        "customerOrderId": "print-1", "status": "SHIPPED",
+        "trackingNumber": "tracking-1",
+    }))) == {"ok": True}
+    sender.assert_awaited_once()
+    assert updates[0][1]["$set"]["trackingInfo"]["tracking_number"] == "tracking-1"
+
+
 @pytest.mark.parametrize("transaction", [None, {"payment_status": "paid"}])
 def test_checkout_checks_payment_ownership_before_submission(monkeypatch, transaction):
     lookup = AsyncMock(return_value=transaction)
@@ -105,3 +132,23 @@ def test_paid_order_retains_price_after_admin_price_change(monkeypatch):
     result = asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1"}))
     assert result["costs"]["retail_total"] == 42.50
     assert payloads[0]["orderItems"][0]["retailPrice"] == "42.50"
+
+
+def test_definitive_rejection_notifies_then_releases_claim(monkeypatch):
+    def reject(payload):
+        raise RpiPrintRejected(400, "Invalid address")
+
+    fake, _, _ = _patch_flow(monkeypatch, _book(), reject)
+
+    async def notify(order_id, status):
+        assert not fake.deleted
+        assert fake.placed
+        assert status == "REJECTED"
+
+    sender = AsyncMock(side_effect=notify)
+    monkeypatch.setattr(print_orders, "notify_order", sender)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1"}))
+    assert exc.value.status_code == 502
+    sender.assert_awaited_once()
+    assert fake.deleted and not fake.placed

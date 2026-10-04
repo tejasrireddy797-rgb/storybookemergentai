@@ -244,7 +244,7 @@ describe("preview and final print review", () => {
         await act(async () => approval.click());
         expect(submit.disabled).toBe(false);
         await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-        expect(api.post).toHaveBeenCalledWith("/print-orders", expect.objectContaining({ approved_for_print: true, storybook_id: "book-1", page_count: 20 }));
+        expect(api.post).toHaveBeenCalledWith("/checkout", expect.objectContaining({ approved_for_print: true, storybook_id: "book-1", page_count: 20 }));
     });
 
     test("a paid but still generating book cannot expose a print submission form", async () => {

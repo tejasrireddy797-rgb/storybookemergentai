@@ -71,7 +71,7 @@ def _require_webhook_secret(request: Request) -> None:
     if not configured:
         raise HTTPException(status_code=503, detail="RPI Print webhook secret is not configured")
     sent = (request.query_params.get("token") or request.headers.get("x-rpi-webhook-secret") or "").strip()
-    if not sent or not secrets.compare_digest(sent, configured):
+    if not sent or not secrets.compare_digest(sent.encode(), configured.encode()):
         raise HTTPException(status_code=401, detail="Invalid RPI Print webhook secret")
 
 
@@ -332,6 +332,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         rpi_resp = await asyncio.to_thread(rpiprint_service.create_order, rpi_payload)
     except RpiPrintRejected as exc:
         if exc.definitive:
+            await notify_order(inserted.inserted_id, "REJECTED")
             await db.print_orders.delete_one({"_id": inserted.inserted_id})
             await _release_claim(storybook["_id"], interior_path, cover_path)
             logger.warning("rpi print rejected print order %s: %s", order_id, exc)

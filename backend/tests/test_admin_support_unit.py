@@ -73,6 +73,12 @@ def test_configured_price_is_persistent_live_and_does_not_mutate_defaults(databa
         run(pricing.configured_tier_for_pages(10, database))
 
 
+def test_configured_price_does_not_hide_database_failure(database):
+    database.settings.find_one = AsyncMock(side_effect=RuntimeError("database unavailable"))
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        run(pricing.configured_pricing(database))
+
+
 @pytest.mark.parametrize("body", [
     {"print_amount": True}, {"print_amount": "3500"}, {"print_amount": 35.5},
     {"print_amount": 0}, {"print_amount": -1}, {"print_amount": 100001},
