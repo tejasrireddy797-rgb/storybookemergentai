@@ -22,6 +22,7 @@ export default function Create() {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const [loading, setLoading] = useState(false);
+    const [price, setPrice] = useState(STORYBOOK.price);
     const initialOccasion = OCCASIONS.includes(params.get("occasion")) ? params.get("occasion") : OCCASIONS[0];
     const [form, setForm] = useState({
         recipient_name: "",
@@ -44,6 +45,13 @@ export default function Create() {
     const [backCoverMessage, setBackCoverMessage] = useState("");
 
     useEffect(() => {
+        api.get("/pricing").then(({ data }) => {
+            const current = data?.tiers?.find((tier) => tier.id === STORYBOOK.id);
+            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK.price);
+        }).catch(() => {});
+    }, []);
+
+    useEffect(() => {
         setPhotoMetadataById((current) => prunePhotoMetadataByIds(current, photos));
         const covers = resolveCoverPhotoIds(photos, frontCoverPhotoId, backCoverPhotoId);
         if (covers.front !== frontCoverPhotoId) setFrontCoverPhotoId(covers.front);
@@ -54,7 +62,7 @@ export default function Create() {
     const toggleValue = (v) =>
         setValues((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
 
-    const total = STORYBOOK.price;
+    const total = price;
     const photoLabel = (photo, idx) => {
         const personName = String(photoMetadataById?.[photo.id]?.person_name || "").trim();
         return `Photo ${idx + 1}${personName ? ` — ${personName}` : photo.name ? ` — ${photo.name}` : ""}`;
@@ -184,7 +192,7 @@ export default function Create() {
                         <Label className="text-base">Your {STORYBOOK.name}</Label>
                         <p className="text-sm text-brand-ink2 mt-1">
                             Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated story pages, a front cover with your photo and their name,
-                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. The printed {STORYBOOK.name} is {money(STORYBOOK.price)} including standard shipping.
+                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. The printed {STORYBOOK.name} is {money(price)} including standard shipping.
                         </p>
                     </div>
 

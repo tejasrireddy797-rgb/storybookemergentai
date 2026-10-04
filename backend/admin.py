@@ -2,10 +2,12 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 
 import base64
+import math
 
 from auth import get_current_user
 from database import db
 from models import utcnow_iso
+from pricing import current_storybook_price, public_pricing_at
 from storage import get_object
 from story_service import regenerate_page_image
 
@@ -64,8 +66,39 @@ async def messages(_=Depends(require_admin)):
 async def mark_message(msg_id: str, body: dict, _=Depends(require_admin)):
     if not ObjectId.is_valid(msg_id):
         raise HTTPException(status_code=400, detail="Invalid id")
-    await db.contact_messages.update_one({"_id": ObjectId(msg_id)}, {"$set": {"read": bool(body.get("read", True))}})
+    update = {}
+    if "read" in body:
+        update["read"] = bool(body["read"])
+    if "resolved" in body:
+        update["resolved"] = bool(body["resolved"])
+        update["resolved_at"] = utcnow_iso() if body["resolved"] else None
+    if update:
+        await db.contact_messages.update_one({"_id": ObjectId(msg_id)}, {"$set": update})
     return {"ok": True}
+
+
+@admin_router.get("/pricing")
+async def admin_pricing(_=Depends(require_admin)):
+    return public_pricing_at(await current_storybook_price())
+
+
+@admin_router.put("/pricing")
+async def update_pricing(body: dict, _=Depends(require_admin)):
+    if isinstance(body.get("storybook_price"), bool):
+        raise HTTPException(status_code=422, detail="storybook_price must be a valid amount")
+    try:
+        price = float(body["storybook_price"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="storybook_price must be a valid amount")
+    if not math.isfinite(price) or price < 0.01 or price > 9999.99:
+        raise HTTPException(status_code=422, detail="storybook_price must be between 0.01 and 9999.99")
+    price = round(price, 2)
+    await db.app_settings.update_one(
+        {"_id": "pricing"},
+        {"$set": {"storybook_price": price, "updated_at": utcnow_iso()}},
+        upsert=True,
+    )
+    return public_pricing_at(price)
 
 
 @admin_router.get("/orders")

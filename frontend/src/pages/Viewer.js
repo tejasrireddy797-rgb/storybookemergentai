@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { bookPrice, money } from "@/lib/options";
+import { STORYBOOK_PRICE, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
 import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
@@ -19,6 +19,14 @@ export default function Viewer() {
     const [saving, setSaving] = useState(false);
     const [progress, setProgress] = useState([0, 0, ""]);
     const [tick, setTick] = useState(0);
+    const [price, setPrice] = useState(STORYBOOK_PRICE);
+
+    useEffect(() => {
+        api.get("/pricing").then(({ data }) => {
+            const current = data?.tiers?.[0];
+            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK_PRICE);
+        }).catch(() => {});
+    }, []);
 
     useEffect(() => {
         let timer;
@@ -138,7 +146,7 @@ export default function Viewer() {
             <div className="border-t border-white/10 bg-brand-sageDark px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white" data-testid="viewer-actionbar">
                 {locked ? (
                     <>
-                        <p className="text-sm text-white/80">{unsaved ? "Save your preview changes before payment." : `One printed copy with standard shipping for ${money(bookPrice(book))}.`}</p>
+                        <p className="text-sm text-white/80">{unsaved ? "Save your preview changes before payment." : `One printed copy with standard shipping for ${money(price)}.`}</p>
                         <Button disabled={Boolean(unsaved) || saving} onClick={() => navigate(`/checkout/${id}`)} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-11 px-6 gap-2" data-testid="viewer-pay-print">
                             <Printer className="w-4 h-4" /> Proceed to checkout
                         </Button>

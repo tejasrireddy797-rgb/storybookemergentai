@@ -47,6 +47,28 @@ Use the committed templates for setup:
 
 Do not commit live secrets to `.env` files.
 
+### Resend email notifications
+
+The backend uses Resend for support and order emails. Create an API token in the
+[Resend dashboard](https://resend.com/api-tokens), then set these variables in
+the backend deployment environment (never commit the token):
+
+```text
+RESEND_API_KEY=<your_resend_api_key>
+ADMIN_EMAIL_FOR_NOTIFICATIONS=storieswewrote777@gmail.com
+SMTP_FROM_EMAIL=storieswewrote777@gmail.com
+```
+
+Configure and verify the sender with Resend before enabling production email.
+Contact form submissions notify the admin after the message is saved. Paid
+orders notify both the admin and customer; shipment updates go to the customer,
+and print-order issues notify both parties. Email delivery failures are logged
+and do not discard contact messages or fail order processing. Without an API
+key, email notifications are skipped.
+
+The admin dashboard's Pricing tab persists the Storybook price and applies it
+to the public pricing page, Stripe checkout, and print-order totals.
+
 ### Stripe
 
 Required for real checkout:

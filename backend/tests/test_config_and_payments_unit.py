@@ -137,6 +137,10 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
         payment_transactions = _PaymentTransactions()
 
     monkeypatch.setattr(payments, "db", _DB())
+    async def current_price():
+        return 42.50
+
+    monkeypatch.setattr(payments, "current_storybook_price", current_price)
     monkeypatch.setattr(stripe, "api_key", "sk_test_123")
     monkeypatch.setattr(payments.stripe.Price, "list", lambda **_kwargs: type("Prices", (), {"data": []})())
     monkeypatch.setattr(payments.stripe.checkout.Session, "create", _create_session)
@@ -158,8 +162,8 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
     line_items = captured["checkout_kwargs"]["line_items"]
     assert len(line_items) == 1
     assert "Storybook (20 pages" in line_items[0]["price_data"]["product_data"]["name"]
-    assert line_items[0]["price_data"]["unit_amount"] == 3599
-    assert captured["order_doc"]["amount"] == 35.99
+    assert line_items[0]["price_data"]["unit_amount"] == 4250
+    assert captured["order_doc"]["amount"] == 42.5
     assert captured["order_doc"]["tier_id"] == "storybook"
     assert captured["order_doc"]["page_count"] == 20
     assert captured["order_doc"]["addons"] == []

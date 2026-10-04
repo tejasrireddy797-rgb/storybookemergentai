@@ -11,7 +11,8 @@ from auth import get_current_user
 from database import db
 from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE
+from email_service import send_order_issue_notification, send_shipment_notification
+from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE, current_storybook_price
 from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
 from storage import APP_NAME, get_object, put_object, scrub_object
 
@@ -38,14 +39,14 @@ def validate_shipping_address(address: ShippingAddress) -> None:
         raise ValueError("state_code is required for US addresses")
 
 
-def calculate_costs(page_count: int, quantity: int) -> dict:
+def calculate_costs(page_count: int, quantity: int, unit_price: float = STORYBOOK_RETAIL_PRICE) -> dict:
     if page_count not in ALLOWED_PAGE_COUNTS:
         raise ValueError(f"page_count must be {STORYBOOK_PAGE_COUNT}")
     if quantity < 1:
         raise ValueError("quantity must be at least 1")
     return {
-        "retail_unit_price": STORYBOOK_RETAIL_PRICE,
-        "retail_total": round(STORYBOOK_RETAIL_PRICE * quantity, 2),
+        "retail_unit_price": unit_price,
+        "retail_total": round(unit_price * quantity, 2),
     }
 
 
@@ -168,7 +169,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     spec = _require_rpi_configured()
     try:
         validate_shipping_address(body.shipping_address)
-        costs = calculate_costs(body.page_count, body.quantity)
+        calculate_costs(body.page_count, body.quantity)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -199,6 +200,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     email = body.contact_email or current.get("email") or ""
     if not email:
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
+    price = storybook.get("paid_amount")
+    if price is None:
+        price = await current_storybook_price()
+    costs = calculate_costs(body.page_count, body.quantity, float(price))
 
     owner_id = str(current["_id"])
     order_id = f"print-{uuid.uuid4().hex[:14]}"
@@ -302,6 +307,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         rpi_resp = await asyncio.to_thread(rpiprint_service.create_order, rpi_payload)
     except RpiPrintRejected as exc:
         if exc.definitive:
+            await asyncio.to_thread(send_order_issue_notification, email, order_id, str(exc))
             await db.print_orders.delete_one({"_id": inserted.inserted_id})
             await _release_claim(storybook["_id"], interior_path, cover_path)
             logger.warning("rpi print rejected print order %s: %s", order_id, exc)
@@ -313,13 +319,17 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
             {"_id": inserted.inserted_id},
             {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "Print service response was ambiguous", "updatedAt": utcnow_iso()}},
         )
+        await asyncio.to_thread(
+            send_order_issue_notification, email, order_id, "Print service response was ambiguous; support will review the order.",
+        )
         raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("failed to create rpi print order %s", order_id)
         await db.print_orders.update_one(
             {"_id": inserted.inserted_id},
             {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "No confirmation received from print service", "updatedAt": utcnow_iso()}},
         )
+        await asyncio.to_thread(send_order_issue_notification, email, order_id, str(exc))
         raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
 
     # A 2xx only means RPI received the order; it is validated asynchronously and may still
@@ -331,6 +341,13 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         {"_id": inserted.inserted_id},
         {"$set": {"rpiOrderId": rpi_order_id, "status": status, "statusMessage": snapshot.get("message", ""), "updatedAt": utcnow_iso()}},
     )
+    if status.upper() in {"FAILED", "REJECTED", "NEEDS_REVIEW", "CANCELLED"}:
+        await asyncio.to_thread(
+            send_order_issue_notification,
+            email,
+            order_id,
+            snapshot.get("message") or "Print service reported an order issue.",
+        )
     return {
         "id": str(inserted.inserted_id),
         "orderId": order_id,
@@ -388,6 +405,9 @@ async def rpiprint_webhook(request: Request):
     if not event.get("order_id"):
         raise HTTPException(status_code=400, detail="Webhook event missing order identifier")
 
+    existing = await db.print_orders.find_one(_provider_order_query(event["order_id"]))
+    if not existing:
+        raise HTTPException(status_code=404, detail="Print order not found for webhook event")
     update = {"updatedAt": utcnow_iso()}
     if event.get("status"):
         update["status"] = event["status"]
@@ -398,6 +418,22 @@ async def rpiprint_webhook(request: Request):
     result = await db.print_orders.update_one(_provider_order_query(event["order_id"]), {"$set": update})
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Print order not found for webhook event")
+    email = _field(existing, "email") or ""
+    order_id = _field(existing, "orderId", "order_id") or event["order_id"]
+    old_status = str(existing.get("status") or "").upper()
+    new_status = str(event.get("status") or "").upper()
+    tracking = event.get("tracking_info") or _field(existing, "trackingInfo", "tracking_info") or {}
+    if email and new_status in {"SHIPPED", "FULFILLED", "COMPLETE", "COMPLETED"} and (
+        old_status != new_status or tracking != (_field(existing, "trackingInfo", "tracking_info") or {})
+    ):
+        await asyncio.to_thread(send_shipment_notification, email, order_id, tracking)
+    if email and new_status in {"FAILED", "REJECTED", "NEEDS_REVIEW", "CANCELLED"} and old_status != new_status:
+        await asyncio.to_thread(
+            send_order_issue_notification,
+            email,
+            order_id,
+            event.get("message") or existing.get("statusMessage", ""),
+        )
     return {"ok": True}
 
 

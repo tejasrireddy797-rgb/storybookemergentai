@@ -4,13 +4,14 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw } from "lucide-react";
+import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw, Tag } from "lucide-react";
 import { toast } from "sonner";
 
 const TABS = [
     ["messages", "Contact messages", Mail],
     ["orders", "Orders", Receipt],
     ["flagged", "Flagged stories", ShieldAlert],
+    ["pricing", "Pricing", Tag],
 ];
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -51,11 +52,20 @@ function Messages({ items, reload }) {
                         <div>
                             <p className="font-medium">{m.name} <span className="text-brand-ink2 font-normal">· {m.email}</span></p>
                             {m.subject && <p className="font-serif text-xl mt-0.5">{m.subject}</p>}
+                            <span className={`inline-block mt-2 px-2 py-0.5 rounded-full text-xs ${m.resolved ? "bg-brand-sage/15 text-brand-sageDark" : "bg-brand-gold/25 text-brand-sandDark"}`}>
+                                {m.resolved ? "Resolved" : "Open"}
+                            </span>
                         </div>
-                        <div className="flex items-center gap-3 text-xs text-brand-ink2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-brand-ink2">
                             {fmt(m.created_at)}
                             <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => toggle(m)} data-testid={`admin-message-toggle-${m.id}`}>
                                 {m.read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />} {m.read ? "Mark unread" : "Mark read"}
+                            </Button>
+                            <Button size="sm" variant="outline" className="rounded-full h-8" onClick={async () => {
+                                await api.patch(`/admin/messages/${m.id}`, { resolved: !m.resolved });
+                                reload();
+                            }} data-testid={`admin-message-resolve-${m.id}`}>
+                                {m.resolved ? "Reopen ticket" : "Mark resolved"}
                             </Button>
                         </div>
                     </div>
@@ -63,6 +73,42 @@ function Messages({ items, reload }) {
                 </div>
             ))}
         </div>
+    );
+}
+
+function PricingEditor({ pricing, reload }) {
+    const [price, setPrice] = useState("");
+    const [saving, setSaving] = useState(false);
+    useEffect(() => {
+        setPrice(String(pricing?.tiers?.[0]?.price ?? ""));
+    }, [pricing]);
+    const save = async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        try {
+            await api.put("/admin/pricing", { storybook_price: Number(price) });
+            toast.success("Pricing updated.");
+            reload();
+        } catch (err) {
+            toast.error(formatApiErrorDetail(err.response?.data?.detail));
+        } finally {
+            setSaving(false);
+        }
+    };
+    return (
+        <form onSubmit={save} className="max-w-xl bg-white rounded-2xl border border-black/5 soft-shadow p-6" data-testid="admin-pricing-form">
+            <h2 className="font-serif text-2xl">Storybook price</h2>
+            <p className="text-sm text-brand-ink2 mt-1">This amount is used for public pricing, checkout, and print orders.</p>
+            <label htmlFor="admin-storybook-price" className="block text-sm font-medium mt-5">Price (USD)</label>
+            <div className="flex gap-3 mt-2">
+                <input id="admin-storybook-price" type="number" min="0.01" max="9999.99" step="0.01" required
+                    value={price} onChange={(event) => setPrice(event.target.value)}
+                    className="h-11 w-full rounded-xl border border-black/10 px-3" data-testid="admin-pricing-input" />
+                <Button type="submit" disabled={saving} className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="admin-pricing-save">
+                    {saving ? "Saving…" : "Save price"}
+                </Button>
+            </div>
+        </form>
     );
 }
 
@@ -158,14 +204,18 @@ export default function Admin() {
     const [tab, setTab] = useState("messages");
     const [stats, setStats] = useState(null);
     const [data, setData] = useState({});
+    const [pricing, setPricing] = useState(null);
     const [loading, setLoading] = useState(false);
 
     const load = async (which = tab) => {
         setLoading(true);
         try {
-            const [{ data: s }, { data: items }] = await Promise.all([api.get("/admin/stats"), api.get(`/admin/${which}`)]);
+            const requests = [api.get("/admin/stats")];
+            requests.push(which === "pricing" ? api.get("/admin/pricing") : api.get(`/admin/${which}`));
+            const [{ data: s }, { data: items }] = await Promise.all(requests);
             setStats(s);
-            setData((d) => ({ ...d, [which]: items }));
+            if (which === "pricing") setPricing(items);
+            else setData((d) => ({ ...d, [which]: items }));
         } catch (err) {
             toast.error(formatApiErrorDetail(err.response?.data?.detail));
         } finally {
@@ -177,7 +227,7 @@ export default function Admin() {
 
     const items = data[tab] || [];
     return (
-        <PageShell wide eyebrow="Admin" title="Stories We Wrote dashboard" intro="Contact messages, orders, and stories that need a human look." testId="admin-page">
+        <PageShell wide eyebrow="Admin" title="Stories We Wrote dashboard" intro="Support tickets, orders, pricing, and stories that need a human look." testId="admin-page">
             {stats && <Stats stats={stats} />}
             <div className="mt-10 flex flex-wrap gap-2 border-b border-black/5 pb-3" data-testid="admin-tabs">
                 {TABS.map(([id, label, Icon]) => (
@@ -189,10 +239,11 @@ export default function Admin() {
                 <Link to="/dashboard" className="ml-auto text-sm text-brand-ink2 hover:text-brand-ink self-center">My storybooks →</Link>
             </div>
             <div className="mt-6" data-testid={`admin-panel-${tab}`}>
-                {loading && !items.length ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
+                {loading && (tab === "pricing" ? !pricing : !items.length) ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
                     tab === "messages" ? <Messages items={items} reload={() => load("messages")} /> :
                     tab === "orders" ? <Orders items={items} /> :
-                    <Flagged items={items} reload={() => load("flagged")} />}
+                    tab === "flagged" ? <Flagged items={items} reload={() => load("flagged")} /> :
+                    <PricingEditor pricing={pricing} reload={() => load("pricing")} />}
             </div>
         </PageShell>
     );

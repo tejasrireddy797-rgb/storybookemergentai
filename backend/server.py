@@ -24,11 +24,12 @@ from admin import admin_router  # noqa: E402
 from auth import auth_router, get_current_user, seed_admin  # noqa: E402
 from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
+from email_service import send_contact_notification  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, PreviewEditInput, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
-from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
+from pricing import STORYBOOK_PAGE_COUNT, current_storybook_price, public_pricing_at, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
 from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook  # noqa: E402
@@ -153,7 +154,7 @@ async def root():
 
 @api_router.get("/pricing")
 async def pricing():
-    return public_pricing()
+    return public_pricing_at(await current_storybook_price())
 
 
 @api_router.get("/health")
@@ -170,6 +171,13 @@ async def contact(body: ContactInput, request: Request):
         raise HTTPException(status_code=429, detail="You've sent several messages recently. Please try again later.")
     doc = {**body.model_dump(), "ip": ip, "read": False, "created_at": utcnow_iso()}
     res = await db.contact_messages.insert_one(doc)
+    await asyncio.to_thread(
+        send_contact_notification,
+        body.name,
+        str(body.email),
+        body.subject,
+        body.message,
+    )
     return {"id": str(res.inserted_id), "ok": True}
 
 
