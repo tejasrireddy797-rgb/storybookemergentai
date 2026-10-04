@@ -74,4 +74,4 @@ async def current_storybook_price() -> float:
         price = float(settings.get("storybook_price")) if settings else STORYBOOK_RETAIL_PRICE
     except (TypeError, ValueError):
         return STORYBOOK_RETAIL_PRICE
-    return price if 0 < price <= 9999 else STORYBOOK_RETAIL_PRICE
+    return price if 0 < price <= 9999.99 else STORYBOOK_RETAIL_PRICE

@@ -42,6 +42,8 @@ def test_admin_price_updates_public_and_checkout_price(monkeypatch):
 
     assert result["tiers"][0]["price"] == 42.5
     assert asyncio.run(pricing.current_storybook_price()) == 42.5
+    asyncio.run(admin.update_pricing({"storybook_price": 9999.99}, _={}))
+    assert asyncio.run(pricing.current_storybook_price()) == 9999.99
 
 
 def test_admin_can_resolve_and_reopen_support_tickets(monkeypatch):
