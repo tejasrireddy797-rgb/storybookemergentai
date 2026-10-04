@@ -6,6 +6,7 @@ import base64
 from auth import get_current_user
 from database import db
 from models import utcnow_iso
+from pricing import configured_pricing, validate_print_amount
 from storage import get_object
 from story_service import regenerate_page_image
 
@@ -64,8 +65,85 @@ async def messages(_=Depends(require_admin)):
 async def mark_message(msg_id: str, body: dict, _=Depends(require_admin)):
     if not ObjectId.is_valid(msg_id):
         raise HTTPException(status_code=400, detail="Invalid id")
-    await db.contact_messages.update_one({"_id": ObjectId(msg_id)}, {"$set": {"read": bool(body.get("read", True))}})
+    if not body or set(body) - {"read", "resolved"} or any(type(v) is not bool for v in body.values()):
+        raise HTTPException(status_code=422, detail="Provide read or resolved as boolean values")
+    update = {**body, "updated_at": utcnow_iso()}
+    if "read" in body:
+        update["read_at"] = update["updated_at"] if body["read"] else None
+    if "resolved" in body:
+        update["resolved_at"] = update["updated_at"] if body["resolved"] else None
+    result = await db.contact_messages.update_one({"_id": ObjectId(msg_id)}, {"$set": update})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Message not found")
     return {"ok": True}
+
+
+@admin_router.post("/messages/{msg_id}/replies")
+async def reply_message(msg_id: str, body: dict, current=Depends(require_admin)):
+    if not ObjectId.is_valid(msg_id):
+        raise HTTPException(status_code=400, detail="Invalid id")
+    text = body.get("text")
+    subject = body.get("subject")
+    if set(body) - {"text", "subject"} or not isinstance(text, str) or not 1 <= len(text.strip()) <= 10000:
+        raise HTTPException(status_code=422, detail="Reply text must contain 1 to 10000 characters")
+    if subject is not None and (not isinstance(subject, str) or not 1 <= len(subject.strip()) <= 200 or "\r" in subject or "\n" in subject):
+        raise HTTPException(status_code=422, detail="Subject must contain 1 to 200 characters without line breaks")
+    message = await db.contact_messages.find_one({"_id": ObjectId(msg_id)})
+    if not message:
+        raise HTTPException(status_code=404, detail="Message not found")
+    subject = subject.strip() if subject is not None else f"Re: {message.get('subject') or 'Your support request'}"
+    subject = subject.replace("\r", " ").replace("\n", " ")[:200]
+    from email_service import send_email
+    try:
+        sent = await send_email(message["email"], subject, text.strip())
+    except Exception:
+        sent = False
+    if not sent:
+        raise HTTPException(status_code=502, detail="Reply could not be sent. No reply was saved.")
+    now = utcnow_iso()
+    reply = {"text": text.strip(), "subject": subject, "sent_at": now, "admin_id": str(current["_id"])}
+    await db.contact_messages.update_one(
+        {"_id": message["_id"]},
+        {"$push": {"replies": reply}, "$set": {"read": True, "replied_at": now, "updated_at": now}},
+    )
+    return {"ok": True, "reply": reply}
+
+
+@admin_router.get("/pricing")
+async def get_pricing(_=Depends(require_admin)):
+    return await configured_pricing(db)
+
+
+@admin_router.put("/pricing")
+async def update_pricing(body: dict, current=Depends(require_admin)):
+    if set(body) != {"print_amount"}:
+        raise HTTPException(status_code=422, detail="Only print_amount can be changed")
+    try:
+        amount = validate_print_amount(body["print_amount"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.settings.update_one(
+        {"_id": "pricing"},
+        {"$set": {"print_amount": amount, "updated_at": utcnow_iso(), "updated_by": str(current["_id"])}},
+        upsert=True,
+    )
+    return await configured_pricing(db)
+
+
+@admin_router.get("/print-orders")
+async def print_orders(_=Depends(require_admin)):
+    items = [_ser(d) async for d in db.print_orders.find(
+        {}, {key: 1 for key in (
+            "orderId", "order_id", "customerId", "customer_id", "storybookId", "storybook_id",
+            "email", "provider", "status", "statusMessage", "status_message", "rpiOrderId", "rpi_order_id",
+            "approved_for_print", "approved_at", "trackingInfo", "tracking_info",
+            "createdAt", "created_at", "updatedAt", "updated_at",
+        )},
+    ).sort("createdAt", -1).limit(300)]
+    users = await _user_map({o.get("customerId", o.get("customer_id")) for o in items if o.get("customerId", o.get("customer_id"))})
+    for order in items:
+        order["customer"] = users.get(order.get("customerId", order.get("customer_id")), {})
+    return items
 
 
 @admin_router.get("/orders")

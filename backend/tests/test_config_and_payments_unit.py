@@ -97,7 +97,8 @@ def test_payment_status_requires_stripe_configuration_for_pending_checkouts(monk
     assert exc.value.detail == "Payments are not configured. Set STRIPE_SECRET_KEY and redeploy."
 
 
-def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch):
+@pytest.mark.parametrize("configured_amount", [None, 4250])
+def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch, configured_amount):
     captured = {}
 
     def _create_session(**kwargs):
@@ -131,10 +132,16 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
         async def insert_one(self, doc):
             captured["payment_tx"] = doc
 
+    class _Settings:
+        async def find_one(self, query):
+            assert query == {"_id": "pricing"}
+            return {"print_amount": configured_amount} if configured_amount else None
+
     class _DB:
         storybooks = _Storybooks()
         orders = _Orders()
         payment_transactions = _PaymentTransactions()
+        settings = _Settings()
 
     monkeypatch.setattr(payments, "db", _DB())
     monkeypatch.setattr(stripe, "api_key", "sk_test_123")
@@ -158,8 +165,8 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
     line_items = captured["checkout_kwargs"]["line_items"]
     assert len(line_items) == 1
     assert "Storybook (20 pages" in line_items[0]["price_data"]["product_data"]["name"]
-    assert line_items[0]["price_data"]["unit_amount"] == 3599
-    assert captured["order_doc"]["amount"] == 35.99
+    assert line_items[0]["price_data"]["unit_amount"] == (configured_amount or 3599)
+    assert captured["order_doc"]["amount"] == (configured_amount or 3599) / 100
     assert captured["order_doc"]["tier_id"] == "storybook"
     assert captured["order_doc"]["page_count"] == 20
     assert captured["order_doc"]["addons"] == []

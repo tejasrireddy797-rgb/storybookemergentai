@@ -28,7 +28,7 @@ from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, Preview
 from payments import payments_router  # noqa: E402
 from pdf_service import build_pdf, build_zip  # noqa: E402
 from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
-from pricing import STORYBOOK_PAGE_COUNT, public_pricing, tier_for_pages  # noqa: E402
+from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
 from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook  # noqa: E402
@@ -80,6 +80,7 @@ def _health_payload() -> dict:
     stripe_webhook_configured = _env_is_configured("STRIPE_WEBHOOK_SECRET")
     rpi_problems = rpi_config_problems()
     rpi_webhook_missing_vars = rpi_webhook_missing()
+    from email_service import admin_email, is_configured as email_configured
 
     return {
         "status": "ok" if app.state.database_available else "degraded",
@@ -106,6 +107,14 @@ def _health_payload() -> dict:
                 "ready": not rpi_problems and not rpi_webhook_missing_vars,
                 "problems": rpi_problems,
                 "webhook_missing": rpi_webhook_missing_vars,
+            },
+            "rpi_print": {
+                "configured": not rpi_problems,
+                "ready": not rpi_problems and not rpi_webhook_missing_vars,
+            },
+            "resend": {
+                "configured": email_configured(),
+                "ready": email_configured() and bool(admin_email()),
             },
         },
     }
@@ -153,7 +162,7 @@ async def root():
 
 @api_router.get("/pricing")
 async def pricing():
-    return public_pricing()
+    return await configured_pricing(db) if app.state.database_available else public_pricing()
 
 
 @api_router.get("/health")
@@ -168,8 +177,10 @@ async def contact(body: ContactInput, request: Request):
     recent = await db.contact_messages.count_documents({"ip": ip, "created_at": {"$gte": since}})
     if recent >= MAX_CONTACT_PER_HOUR:
         raise HTTPException(status_code=429, detail="You've sent several messages recently. Please try again later.")
-    doc = {**body.model_dump(), "ip": ip, "read": False, "created_at": utcnow_iso()}
+    doc = {**body.model_dump(), "ip": ip, "read": False, "resolved": False, "created_at": utcnow_iso()}
     res = await db.contact_messages.insert_one(doc)
+    from email_service import notify_support
+    await notify_support(doc, str(res.inserted_id))
     return {"id": str(res.inserted_id), "ok": True}
 
 

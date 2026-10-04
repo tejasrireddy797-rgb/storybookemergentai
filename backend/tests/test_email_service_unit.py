@@ -1,0 +1,99 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+import requests
+
+import email_service
+
+
+def _configure(monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "Books <noreply@example.com>")
+    monkeypatch.setenv("ADMIN_NOTIFICATION_EMAIL", "admin@example.com")
+
+
+def test_email_not_configured_without_sender(monkeypatch):
+    _configure(monkeypatch)
+    monkeypatch.delenv("RESEND_FROM_EMAIL")
+    assert not email_service.is_configured()
+    assert not asyncio.run(email_service.send_email("customer@example.com", "Order", "Text"))
+
+
+def test_resend_request_uses_plain_text_and_idempotency_key(monkeypatch):
+    _configure(monkeypatch)
+    captured = {}
+
+    def post(url, **kwargs):
+        captured.update(url=url, **kwargs)
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(email_service.requests, "post", post)
+    assert asyncio.run(email_service.send_email(
+        "customer@example.com", "Support reply", "<script>untrusted text</script>",
+        idempotency_key="reply-123", reply_to="admin@example.com",
+    ))
+    assert captured["url"] == "https://api.resend.com/emails"
+    assert captured["headers"]["Authorization"].split() == ["Bearer", "test-resend-key"]
+    assert captured["headers"]["Idempotency-Key"] == "reply-123"
+    assert captured["json"]["text"] == "<script>untrusted text</script>"
+    assert "html" not in captured["json"]
+    assert captured["json"]["reply_to"] == "admin@example.com"
+    assert captured["timeout"] == 15
+
+
+@pytest.mark.parametrize("failure", [429, 500, requests.Timeout("timeout")])
+def test_email_provider_failure_is_nonfatal(monkeypatch, failure):
+    _configure(monkeypatch)
+
+    def post(*args, **kwargs):
+        if isinstance(failure, Exception):
+            raise failure
+        return SimpleNamespace(status_code=failure)
+
+    monkeypatch.setattr(email_service.requests, "post", post)
+    assert not asyncio.run(email_service.send_email("customer@example.com", "Order", "Text"))
+
+
+@pytest.mark.parametrize("status, audience", [
+    ("RECEIVED", ["customer", "admin"]),
+    ("SHIPPED", ["customer"]),
+    ("FAILED", ["customer", "admin"]),
+    ("NEEDS_REVIEW", ["customer", "admin"]),
+])
+def test_order_notifications_recipients_and_deduplication(monkeypatch, status, audience):
+    _configure(monkeypatch)
+    order = {
+        "_id": "order-1", "orderId": "print-1", "email": "customer@example.com",
+        "trackingInfo": {"tracking_number": "tracking-1", "carrier": "UPS"},
+        "email_notifications": {},
+    }
+
+    async def update(query, changes):
+        for key, value in changes["$set"].items():
+            order["email_notifications"][key.split(".", 1)[1]] = value
+
+    monkeypatch.setattr(email_service, "db", SimpleNamespace(print_orders=SimpleNamespace(
+        find_one=AsyncMock(return_value=order), update_one=update,
+    )))
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "send_email", send)
+    asyncio.run(email_service.notify_order("order-1", status))
+    assert [call.args[0] for call in send.await_args_list] == [
+        f"{person}@example.com" for person in audience
+    ]
+    assert all("tracking-1" in call.args[2] for call in send.await_args_list)
+    asyncio.run(email_service.notify_order("order-1", status))
+    assert send.await_count == len(audience)
+
+
+def test_support_notification_uses_customer_reply_to(monkeypatch):
+    _configure(monkeypatch)
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "send_email", send)
+    assert asyncio.run(email_service.notify_support({
+        "name": "Customer", "email": "customer@example.com", "subject": "Help", "message": "Question",
+    }, "message-1"))
+    assert send.await_args.args[0] == "admin@example.com"
+    assert send.await_args.kwargs["reply_to"] == "customer@example.com"

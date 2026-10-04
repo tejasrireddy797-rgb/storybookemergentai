@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from auth import get_current_user
 from database import db
-from models import CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
+from email_service import notify_order
+from models import CheckoutPayload, CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
 from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE
 from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
@@ -161,6 +162,22 @@ async def _release_claim(storybook_id, *paths: str) -> None:
         await asyncio.to_thread(scrub_object, path)
 
 
+@print_orders_router.post("/checkout", status_code=201)
+async def checkout_and_submit_to_print(body: CheckoutPayload, current=Depends(get_current_user)):
+    # Hosted Stripe checkout is reconciled by its signed webhook or authenticated status lookup.
+    # Never accept an arbitrary successful payment belonging to another customer or book.
+    if body.stripe_payment_id:
+        transaction = await db.payment_transactions.find_one({
+            "stripe_payment_intent_id": body.stripe_payment_id,
+            "user_id": str(current["_id"]),
+            "storybook_id": body.storybook_id,
+            "payment_status": "paid",
+        })
+        if not transaction:
+            raise HTTPException(status_code=402, detail="Payment not confirmed for this storybook")
+    return await create_print_order(body, current=current)
+
+
 @print_orders_router.post("/print-orders", status_code=201)
 async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_current_user)):
     if body.approved_for_print is not True:
@@ -181,6 +198,19 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=409, detail="Storybook is still being created")
     if not storybook.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment before placing a print order")
+    if storybook.get("order_id"):
+        payment_order = await db.orders.find_one({
+            "_id": ObjectId(storybook["order_id"]),
+            "user_id": str(current["_id"]),
+            "storybook_id": body.storybook_id,
+            "payment_status": "paid",
+        })
+        if not payment_order:
+            raise HTTPException(status_code=402, detail="Payment not confirmed for this storybook")
+        costs = {
+            "retail_unit_price": payment_order["amount"],
+            "retail_total": payment_order["amount"],
+        }
     if storybook.get("is_preview"):
         raise HTTPException(status_code=409, detail="Please wait for your paid storybook illustrations before approving print")
     if storybook.get("needs_review") or any(
@@ -313,6 +343,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
             {"_id": inserted.inserted_id},
             {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "Print service response was ambiguous", "updatedAt": utcnow_iso()}},
         )
+        await notify_order(inserted.inserted_id, "NEEDS_REVIEW")
         raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
     except Exception:  # noqa: BLE001
         logger.exception("failed to create rpi print order %s", order_id)
@@ -320,6 +351,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
             {"_id": inserted.inserted_id},
             {"$set": {"status": "NEEDS_REVIEW", "statusMessage": "No confirmation received from print service", "updatedAt": utcnow_iso()}},
         )
+        await notify_order(inserted.inserted_id, "NEEDS_REVIEW")
         raise HTTPException(status_code=502, detail=UNCONFIRMED_DETAIL)
 
     # A 2xx only means RPI received the order; it is validated asynchronously and may still
@@ -331,6 +363,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         {"_id": inserted.inserted_id},
         {"$set": {"rpiOrderId": rpi_order_id, "status": status, "statusMessage": snapshot.get("message", ""), "updatedAt": utcnow_iso()}},
     )
+    await notify_order(inserted.inserted_id, status)
     return {
         "id": str(inserted.inserted_id),
         "orderId": order_id,
@@ -361,6 +394,7 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
                     update["statusMessage"] = snapshot["message"]
                 await db.print_orders.update_one({"_id": doc["_id"]}, {"$set": update})
                 doc.update(update)
+                await notify_order(doc["_id"], update["status"])
         except Exception:  # noqa: BLE001
             logger.warning("could not refresh rpi print status for order %s", order_id)
     return _serialize(doc)
@@ -381,7 +415,12 @@ async def list_print_orders(storybook_id: str | None = None, current=Depends(get
 @print_orders_router.post("/webhooks/rpiprint")
 async def rpiprint_webhook(request: Request):
     _require_webhook_secret(request)
-    payload = await request.json()
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid webhook JSON")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
     event = rpiprint_service.parse_webhook(payload)
     if not event:
         return {"ok": True, "ignored": True}
@@ -398,6 +437,12 @@ async def rpiprint_webhook(request: Request):
     result = await db.print_orders.update_one(_provider_order_query(event["order_id"]), {"$set": update})
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Print order not found for webhook event")
+    if event.get("status"):
+        from email_service import is_configured
+        if is_configured():
+            order = await db.print_orders.find_one(_provider_order_query(event["order_id"]))
+            if order:
+                await notify_order(order["_id"], event["status"])
     return {"ok": True}
 
 

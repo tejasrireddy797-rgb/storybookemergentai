@@ -130,7 +130,7 @@ export default function PrintStorybook() {
         setOrdersError("");
         try {
             const payload = buildPrintOrderPayload(form, book);
-            const { data } = await api.post("/print-orders", payload);
+            const { data } = await api.post("/checkout", payload);
             setConfirmation(data);
             toast.success(`Print order ${data.orderId} created.`);
             const refreshed = await api.get("/print-orders", { params: { storybook_id: id } });

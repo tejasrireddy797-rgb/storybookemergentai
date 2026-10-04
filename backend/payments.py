@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from config import configured_frontend_origins
 from database import db
-from pricing import STORYBOOK_PAGE_COUNT, tier_for_pages
+from pricing import STORYBOOK_PAGE_COUNT, configured_tier_for_pages
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
         raise HTTPException(status_code=409, detail="This storybook has already been purchased")
 
     try:
-        tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
+        tier = await configured_tier_for_pages(book.get("page_count") or len(book.get("pages", [])), db)
     except ValueError:
         raise HTTPException(
             status_code=409,
