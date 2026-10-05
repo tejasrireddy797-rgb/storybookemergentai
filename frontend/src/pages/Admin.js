@@ -4,14 +4,15 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw, Tag } from "lucide-react";
+import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 const TABS = [
     ["messages", "Contact messages", Mail],
     ["orders", "Orders", Receipt],
+    ["print-orders", "Print fulfillment", BookOpen],
+    ["pricing", "Pricing", DollarSign],
     ["flagged", "Flagged stories", ShieldAlert],
-    ["pricing", "Pricing", Tag],
 ];
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -39,9 +40,23 @@ function Stats({ stats }) {
 }
 
 function Messages({ items, reload }) {
-    const toggle = async (m) => {
-        await api.patch(`/admin/messages/${m.id}`, { read: !m.read });
-        reload();
+    const [drafts, setDrafts] = useState({});
+    const [busy, setBusy] = useState("");
+    const update = async (m, body) => {
+        try {
+            await api.patch(`/admin/messages/${m.id}`, body);
+            reload();
+        } catch (err) { toast.error(formatApiErrorDetail(err)); }
+    };
+    const reply = async (m) => {
+        setBusy(m.id);
+        try {
+            await api.post(`/admin/messages/${m.id}/replies`, { text: drafts[m.id] });
+            setDrafts((d) => ({ ...d, [m.id]: "" }));
+            toast.success("Reply sent.");
+            reload();
+        } catch (err) { toast.error(formatApiErrorDetail(err)); }
+        finally { setBusy(""); }
     };
     if (!items.length) return <p className="text-brand-ink2 py-10 text-center" data-testid="admin-empty">No messages yet.</p>;
     return (
@@ -58,58 +73,75 @@ function Messages({ items, reload }) {
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-brand-ink2">
                             {fmt(m.created_at)}
-                            <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => toggle(m)} data-testid={`admin-message-toggle-${m.id}`}>
+                            <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => update(m, { read: !m.read })} data-testid={`admin-message-toggle-${m.id}`}>
                                 {m.read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />} {m.read ? "Mark unread" : "Mark read"}
                             </Button>
-                            <Button size="sm" variant="outline" className="rounded-full h-8" onClick={async () => {
-                                await api.patch(`/admin/messages/${m.id}`, { resolved: !m.resolved });
-                                reload();
-                            }} data-testid={`admin-message-resolve-${m.id}`}>
-                                {m.resolved ? "Reopen ticket" : "Mark resolved"}
+                            <Button size="sm" variant="outline" onClick={() => update(m, { resolved: !m.resolved })} data-testid={`admin-message-resolve-${m.id}`}>
+                                {m.resolved ? "Reopen" : "Resolve"}
                             </Button>
                         </div>
                     </div>
                     <p className="mt-3 text-sm text-brand-ink2 whitespace-pre-wrap leading-relaxed">{m.message}</p>
+                    <p className="mt-2 text-xs text-brand-sageDark">{m.resolved ? `Resolved · ${fmt(m.resolved_at)}` : "Open"}</p>
+                    {(m.replies || []).map((r, index) => (
+                        <div key={index} className="mt-3 border-l-2 border-brand-sage pl-3">
+                            <p className="text-xs text-brand-ink2">Sent reply · {fmt(r.sent_at)}</p>
+                            <p className="text-sm whitespace-pre-wrap">{r.text}</p>
+                        </div>
+                    ))}
+                    <label className="block mt-4 text-sm" htmlFor={`reply-${m.id}`}>Reply by email</label>
+                    <textarea id={`reply-${m.id}`} maxLength={10000} rows={3} className="mt-1 w-full rounded-xl border p-3 text-sm" value={drafts[m.id] || ""} onChange={(e) => setDrafts((d) => ({ ...d, [m.id]: e.target.value }))} />
+                    <Button className="mt-2" disabled={!!busy || !drafts[m.id]?.trim()} onClick={() => reply(m)} data-testid={`admin-message-reply-${m.id}`}>
+                        {busy === m.id ? "Sending…" : "Send reply"}
+                    </Button>
                 </div>
             ))}
         </div>
     );
 }
 
-function PricingEditor({ pricing, reload }) {
-    const [price, setPrice] = useState("");
-    const [saving, setSaving] = useState(false);
-    useEffect(() => {
-        setPrice(String(pricing?.tiers?.[0]?.price ?? ""));
-    }, [pricing]);
-    const save = async (event) => {
-        event.preventDefault();
-        setSaving(true);
-        try {
-            await api.put("/admin/pricing", { storybook_price: Number(price) });
-            toast.success("Pricing updated.");
-            reload();
-        } catch (err) {
-            toast.error(formatApiErrorDetail(err.response?.data?.detail));
-        } finally {
-            setSaving(false);
+function Pricing({ value, reload }) {
+    const [amount, setAmount] = useState("");
+    const [busy, setBusy] = useState(false);
+    useEffect(() => { setAmount(String(value?.tiers?.[0]?.print_amount ?? "")); }, [value]);
+    const save = async (e) => {
+        e.preventDefault();
+        const cents = Number(amount);
+        if (!/^\d+$/.test(amount) || !Number.isInteger(cents) || cents < 50 || cents > 999999) {
+            toast.error("Enter a whole number from 50 to 999999 cents.");
+            return;
         }
+        setBusy(true);
+        try {
+            await api.put("/admin/pricing", { print_amount: cents });
+            toast.success("Price updated for future checkouts.");
+            reload();
+        } catch (err) { toast.error(formatApiErrorDetail(err)); }
+        finally { setBusy(false); }
     };
     return (
-        <form onSubmit={save} className="max-w-xl bg-white rounded-2xl border border-black/5 soft-shadow p-6" data-testid="admin-pricing-form">
-            <h2 className="font-serif text-2xl">Storybook price</h2>
-            <p className="text-sm text-brand-ink2 mt-1">This amount is used for public pricing, checkout, and print orders.</p>
-            <label htmlFor="admin-storybook-price" className="block text-sm font-medium mt-5">Price (USD)</label>
-            <div className="flex gap-3 mt-2">
-                <input id="admin-storybook-price" type="number" min="0.01" max="9999.99" step="0.01" required
-                    value={price} onChange={(event) => setPrice(event.target.value)}
-                    className="h-11 w-full rounded-xl border border-black/10 px-3" data-testid="admin-pricing-input" />
-                <Button type="submit" disabled={saving} className="rounded-full bg-brand-sage text-white h-11 px-6" data-testid="admin-pricing-save">
-                    {saving ? "Saving…" : "Save price"}
-                </Button>
-            </div>
+        <form onSubmit={save} className="bg-white rounded-2xl border p-6 max-w-xl" data-testid="admin-pricing-form">
+            <h2 className="font-serif text-2xl">Storybook · 20 pages</h2>
+            <p className="mt-2 text-sm text-brand-ink2">Only the USD retail price is editable. One printed copy and standard shipping remain included; the page count and print SKU do not change.</p>
+            <label htmlFor="print-amount" className="block mt-5 text-sm">Shipping-inclusive price (USD cents)</label>
+            <input id="print-amount" type="number" min="50" max="999999" step="1" required className="mt-2 rounded-lg border p-3 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Button type="submit" disabled={busy || !value?.tiers} className="mt-4">{busy ? "Saving…" : "Save price"}</Button>
         </form>
     );
+}
+
+function PrintOrders({ items }) {
+    if (!items.length) return <p className="py-10 text-center text-brand-ink2">No print orders yet.</p>;
+    return <div className="space-y-3">{items.map((o) => (
+        <div key={o.id} className="bg-white rounded-2xl border p-5" data-testid={`admin-print-order-${o.id}`}>
+            <p className="font-medium">{o.orderId || o.order_id || o.id} · {o.status}</p>
+            <p className="mt-1 text-sm text-brand-ink2">{o.customer?.name} · {o.customer?.email || o.email} · {fmt(o.createdAt || o.created_at)}</p>
+            <p className="mt-2 text-sm">Provider: {o.provider || "—"} · Provider order: {o.rpiOrderId || o.rpi_order_id || "Pending"}</p>
+            <p className="text-sm">Print approval: {o.approved_for_print ? `Approved ${fmt(o.approved_at)}` : "Not approved"}</p>
+            <p className="mt-1 text-sm text-brand-ink2">{o.statusMessage || o.status_message}</p>
+            {Object.keys(o.trackingInfo || o.tracking_info || {}).length > 0 && <pre className="mt-2 text-xs whitespace-pre-wrap break-all">Tracking: {JSON.stringify(o.trackingInfo || o.tracking_info, null, 2)}</pre>}
+        </div>
+    ))}</div>;
 }
 
 function Orders({ items }) {
@@ -204,7 +236,6 @@ export default function Admin() {
     const [tab, setTab] = useState("messages");
     const [stats, setStats] = useState(null);
     const [data, setData] = useState({});
-    const [pricing, setPricing] = useState(null);
     const [loading, setLoading] = useState(false);
 
     const load = async (which = tab) => {
@@ -214,8 +245,7 @@ export default function Admin() {
             requests.push(which === "pricing" ? api.get("/admin/pricing") : api.get(`/admin/${which}`));
             const [{ data: s }, { data: items }] = await Promise.all(requests);
             setStats(s);
-            if (which === "pricing") setPricing(items);
-            else setData((d) => ({ ...d, [which]: items }));
+            setData((d) => ({ ...d, [which]: items }));
         } catch (err) {
             toast.error(formatApiErrorDetail(err.response?.data?.detail));
         } finally {
@@ -239,11 +269,12 @@ export default function Admin() {
                 <Link to="/dashboard" className="ml-auto text-sm text-brand-ink2 hover:text-brand-ink self-center">My storybooks →</Link>
             </div>
             <div className="mt-6" data-testid={`admin-panel-${tab}`}>
-                {loading && (tab === "pricing" ? !pricing : !items.length) ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
+                {loading && !data[tab] ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
                     tab === "messages" ? <Messages items={items} reload={() => load("messages")} /> :
                     tab === "orders" ? <Orders items={items} /> :
-                    tab === "flagged" ? <Flagged items={items} reload={() => load("flagged")} /> :
-                    <PricingEditor pricing={pricing} reload={() => load("pricing")} />}
+                    tab === "pricing" ? <Pricing value={data.pricing} reload={() => load("pricing")} /> :
+                    tab === "print-orders" ? <PrintOrders items={items} /> :
+                    <Flagged items={items} reload={() => load("flagged")} />}
             </div>
         </PageShell>
     );

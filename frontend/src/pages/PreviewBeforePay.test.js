@@ -13,6 +13,7 @@ jest.mock("@/lib/api", () => ({
     default: { get: jest.fn(), put: jest.fn(), post: jest.fn() },
     formatApiErrorDetail: (err) => typeof err === "string" ? err : err.response?.data?.detail || "Request failed",
 }), { virtual: true });
+jest.mock("../lib/api", () => require("@/lib/api"));
 jest.mock("@/lib/options", () => require("../lib/options"), { virtual: true });
 jest.mock("@/components/ui/button", () => ({ Button: (props) => <button {...props} /> }), { virtual: true });
 jest.mock("@/components/ui/input", () => ({ Input: (props) => <input {...props} /> }), { virtual: true });
@@ -59,7 +60,8 @@ describe("preview and final print review", () => {
         container = document.createElement("div");
         document.body.appendChild(container);
         root = createRoot(container);
-        api.get.mockResolvedValue({ data: book });
+        api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
+            ? { tiers: [{ id: "storybook", print_amount: 3599 }] } : book }));
     });
     afterEach(async () => {
         await act(async () => root.unmount());
@@ -116,6 +118,21 @@ describe("preview and final print review", () => {
         await act(async () => container.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
         expect(api.post).toHaveBeenCalledWith("/storybooks", expect.objectContaining({ recipient_name: "Grace", page_count: 20 }));
         expect(mockNavigate).toHaveBeenCalledWith("/preview/new-preview");
+    });
+
+    test("creation displays the configured price rather than the default", async () => {
+        api.get.mockResolvedValue({ data: { tiers: [{ id: "storybook", print_amount: 4200 }] } });
+        await render(<Create />);
+        expect(container.querySelector('[data-testid="create-total"]').textContent).toBe("$42.00");
+        expect(container.textContent).not.toContain("$35.99");
+    });
+
+    test("creation keeps free preview available without inventing a price when pricing fails", async () => {
+        api.get.mockRejectedValue(new Error("Unavailable"));
+        await render(<Create />);
+        expect(container.querySelector('[data-testid="create-total"]').textContent).toBe("Pricing unavailable");
+        expect(container.textContent).not.toContain("$35.99");
+        expect(container.querySelector('[data-testid="generate-button"]').disabled).toBe(false);
     });
 
     test("creation displays backend preview-limit errors without imposing a local limit", async () => {
@@ -234,6 +251,9 @@ describe("preview and final print review", () => {
         api.get.mockImplementation((path) => Promise.resolve({ data: path === "/print-orders" ? [] : { ...book, is_paid: true, is_preview: false } }));
         api.post.mockResolvedValue({ data: { orderId: "print-1", status: "submitted" } });
         await render(<PrintStorybook />);
+        const summary = container.querySelector('[data-testid="print-pricing-summary"]');
+        expect(summary.textContent).toContain("No payment due");
+        expect(summary.textContent).not.toContain("$35.99");
         const submit = container.querySelector('[data-testid="print-order-submit"]');
         const approval = container.querySelector('[data-testid="print-approval"]');
         expect(approval.checked).toBe(false);
@@ -244,7 +264,7 @@ describe("preview and final print review", () => {
         await act(async () => approval.click());
         expect(submit.disabled).toBe(false);
         await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-        expect(api.post).toHaveBeenCalledWith("/print-orders", expect.objectContaining({ approved_for_print: true, storybook_id: "book-1", page_count: 20 }));
+        expect(api.post).toHaveBeenCalledWith("/checkout", expect.objectContaining({ approved_for_print: true, storybook_id: "book-1", page_count: 20 }));
     });
 
     test("a paid but still generating book cannot expose a print submission form", async () => {

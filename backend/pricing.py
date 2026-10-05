@@ -1,7 +1,3 @@
-import logging
-
-logger = logging.getLogger(__name__)
-
 # Stories We Wrote sells exactly one product: the printed "Storybook".
 # 20 printed interior story pages, plus a separate wraparound hardcover with a
 # photo + recipient name on the front and a photo + occasion message on the back.
@@ -14,6 +10,7 @@ STORYBOOK_RETAIL_PRICE = 35.99
 PRINT_PROVIDER_BASE_PRICE = 13.00
 PRINT_SHIPPING_PRICE = 7.60
 STORYBOOK_PRINT_AMOUNT = int(round(STORYBOOK_RETAIL_PRICE * 100))
+MAX_PRINT_AMOUNT = 999999
 
 STORYBOOK = {
     "id": STORYBOOK_ID,
@@ -60,18 +57,45 @@ def public_pricing_at(price: float) -> dict:
     }
 
 
-async def current_storybook_price() -> float:
-    from database import db
+def validate_print_amount(value) -> int:
+    if type(value) is not int or not 50 <= value <= MAX_PRINT_AMOUNT:
+        raise ValueError(f"print_amount must be an integer between 50 and {MAX_PRINT_AMOUNT} cents")
+    return value
 
-    if db is None:
-        return STORYBOOK_RETAIL_PRICE
-    try:
-        settings = await db.app_settings.find_one({"_id": "pricing"})
-    except Exception:  # noqa: BLE001
-        logger.warning("could not load saved pricing; using the default price")
-        return STORYBOOK_RETAIL_PRICE
-    try:
-        price = float(settings.get("storybook_price")) if settings else STORYBOOK_RETAIL_PRICE
-    except (TypeError, ValueError):
-        return STORYBOOK_RETAIL_PRICE
-    return price if 0 < price <= 9999.99 else STORYBOOK_RETAIL_PRICE
+
+async def configured_pricing(database=None) -> dict:
+    """Read live retail pricing without changing the fixed Storybook product."""
+    if database is None:
+        from database import db
+        database = db
+    settings = await database.settings.find_one({"_id": "pricing"})
+    if settings is None:
+        legacy = await database.app_settings.find_one({"_id": "pricing"})
+        if legacy is not None:
+            amount = validate_print_amount(
+                legacy["print_amount"] if "print_amount" in legacy
+                else int(round(float(legacy["storybook_price"]) * 100))
+            )
+            # Never overwrite a canonical price saved during this migration.
+            await database.settings.update_one(
+                {"_id": "pricing"}, {"$setOnInsert": {"print_amount": amount}}, upsert=True,
+            )
+            settings = await database.settings.find_one({"_id": "pricing"})
+            if settings is None:
+                raise RuntimeError("Pricing migration did not persist")
+    amount = STORYBOOK_PRINT_AMOUNT
+    if settings:
+        amount = validate_print_amount(settings["print_amount"])
+    result = public_pricing()
+    result["tiers"][0].update(print_amount=amount, price=amount / 100, print_price=amount / 100)
+    return result
+
+
+async def configured_tier_for_pages(pages: int, database=None) -> dict:
+    tier_for_pages(pages)
+    return (await configured_pricing(database))["tiers"][0]
+
+
+async def current_storybook_price() -> float:
+    """Compatibility dollar API backed by the same persisted cents as checkout."""
+    return (await configured_pricing())["tiers"][0]["print_amount"] / 100

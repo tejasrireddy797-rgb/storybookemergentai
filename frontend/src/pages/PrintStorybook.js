@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { blankPrintOrderForm, buildPrintOrderPayload, matchesStorybookPrintOrder } from "@/pages/printOrder";
-import { money, STORYBOOK_PAGE_COUNT, STORYBOOK_PRICE, isCurrentStorybookFormat } from "@/lib/options";
+import { money, STORYBOOK_PAGE_COUNT, isCurrentStorybookFormat } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,14 +53,11 @@ export default function PrintStorybook() {
     const [submitting, setSubmitting] = useState(false);
     const [confirmation, setConfirmation] = useState(null);
     const [form, setForm] = useState(blankPrintOrderForm);
-    const [price, setPrice] = useState(STORYBOOK_PRICE);
 
     const storybookOrders = useMemo(
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
     );
-    const unitPrice = price;
-    const merchandiseTotal = unitPrice;
     const legacyFormat = Boolean(book) && !isCurrentStorybookFormat(book);
 
     useEffect(() => {
@@ -72,13 +69,6 @@ export default function PrintStorybook() {
         setConfirmation(null);
         setForm(blankPrintOrderForm);
     }, [id]);
-
-    useEffect(() => {
-        api.get("/pricing").then(({ data }) => {
-            const current = data?.tiers?.[0];
-            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK_PRICE);
-        }).catch(() => {});
-    }, []);
 
     useEffect(() => {
         let active = true;
@@ -138,7 +128,7 @@ export default function PrintStorybook() {
         setOrdersError("");
         try {
             const payload = buildPrintOrderPayload(form, book);
-            const { data } = await api.post("/print-orders", payload);
+            const { data } = await api.post("/checkout", payload);
             setConfirmation(data);
             toast.success(`Print order ${data.orderId} created.`);
             const refreshed = await api.get("/print-orders", { params: { storybook_id: id } });
@@ -300,11 +290,11 @@ export default function PrintStorybook() {
                         <div className="mt-6 rounded-2xl bg-brand-bgAlt border border-black/5 p-4 text-sm text-brand-ink2" data-testid="print-pricing-summary">
                             <div className="flex items-center justify-between gap-4">
                                 <span>Printed copy paid at checkout</span>
-                                <span className="font-medium text-brand-ink">{money(unitPrice)}</span>
+                                <span className="font-medium text-brand-ink">Paid</span>
                             </div>
                             <div className="flex items-center justify-between gap-4 mt-2">
                                 <span>Order total (already paid)</span>
-                                <span className="font-medium text-brand-ink">{money(merchandiseTotal)}</span>
+                                <span className="font-medium text-brand-ink">No payment due</span>
                             </div>
                             <p className="mt-2">Standard shipping is included. No additional payment is collected here.</p>
                         </div>

@@ -47,27 +47,8 @@ Use the committed templates for setup:
 
 Do not commit live secrets to `.env` files.
 
-### Resend email notifications
-
-The backend uses Resend for support and order emails. Create an API token in the
-[Resend dashboard](https://resend.com/api-tokens), then set these variables in
-the backend deployment environment (never commit the token):
-
-```text
-RESEND_API_KEY=<your_resend_api_key>
-ADMIN_EMAIL_FOR_NOTIFICATIONS=storieswewrote777@gmail.com
-SMTP_FROM_EMAIL=storieswewrote777@gmail.com
-```
-
-Configure and verify the sender with Resend before enabling production email.
-Contact form submissions notify the admin after the message is saved. Paid
-orders notify both the admin and customer; shipment updates go to the customer,
-and print-order issues notify both parties. Email delivery failures are logged
-and do not discard contact messages or fail order processing. Without an API
-key, email notifications are skipped.
-
-The admin dashboard's Pricing tab persists the Storybook price and applies it
-to the public pricing page, Stripe checkout, and print-order totals.
+See [Checkout, admin pricing, and Resend notifications](#checkout-admin-pricing-and-resend-notifications)
+for the shared pricing source, email environment variables, and delivery behavior.
 
 ### Stripe
 
@@ -87,7 +68,7 @@ Stories We Wrote offers exactly one product, the **Storybook**:
 - **20 printed interior pages** of story and illustration. New books are always created with `page_count: 20`, and the API rejects any other page count with `422`.
 - A **front cover** with the customer's chosen photo, recipient's name, and dedication. The text is typeset, not generated into the image.
 - A **back cover** with a photo, the customer's occasion message or wishes (up to 300 characters), and closing blessing. If no message is given, the blessing is used, or failing that a short occasion wish.
-- One price, **$35.99, including standard shipping** (`backend/pricing.py` and `frontend/src/lib/options.js`). There are no page-count tiers and no add-ons.
+- One shipping-inclusive price, **$35.99 by default**, configurable by admins. There are no page-count tiers and no add-ons.
 - Story text is normalized to **40–50 words per page**, with readable sans-serif PDF typography.
 
 ### Free preview and final review
@@ -136,13 +117,13 @@ All configuration comes from **backend environment variables** (see `backend/.en
 | --- | --- | --- |
 | `RPI_PRINT_API_KEY` | yes | RPI API key |
 | `RPI_PRINT_SHARED_SECRET` | yes | RPI shared secret (Basic auth password) |
-| `RPI_PRINT_PRODUCT_SKU` | yes | The 20-page Storybook SKU |
+| `RPI_PRINT_PRODUCT_SKU` | yes | `BKPH_HCIW_STD_8.000x8.000IN_80C_MT_40_100T_GLS_44` |
 | `RPI_PRINT_SKU_PAGE_COUNT` | yes | Must be `20`, confirming the template below is for 20 pages |
-| `RPI_PRINT_INTERIOR_WIDTH_IN` / `_HEIGHT_IN` | yes | Full interior page size **including** bleed, in inches |
-| `RPI_PRINT_INTERIOR_BLEED_IN` | yes | Interior bleed per edge |
-| `RPI_PRINT_COVER_WIDTH_IN` / `_HEIGHT_IN` | yes | Full wraparound cover size **including** wrap/bleed |
-| `RPI_PRINT_COVER_BLEED_IN` | yes | Cover wrap/bleed per outer edge |
-| `RPI_PRINT_SPINE_WIDTH_IN` | yes | Spine width for a 20-page book |
+| `RPI_PRINT_INTERIOR_WIDTH_IN` / `_HEIGHT_IN` | yes | `8.25` / `8.25` inches **including** bleed |
+| `RPI_PRINT_INTERIOR_BLEED_IN` | yes | `0.125` inches per edge |
+| `RPI_PRINT_COVER_WIDTH_IN` / `_HEIGHT_IN` | yes | `16.313` / `8.25` inches **including** bleed |
+| `RPI_PRINT_COVER_BLEED_IN` | yes | `0.125` inches per outer edge |
+| `RPI_PRINT_SPINE_WIDTH_IN` | yes | `0.063` inches for a 20-page book |
 | `RPI_PRINT_SAFE_MARGIN_IN` | no | Safe zone inside the trim for text and faces (default `0.5`) |
 | `RPI_PRINT_SHIPPING_CLASSIFICATION` | no | Default `standard` |
 | `RPI_PRINT_API_BASE_URL` | no | Default `https://open.api.rpiprint.com` |
@@ -154,11 +135,8 @@ All configuration comes from **backend environment variables** (see `backend/.en
 - the cover panels match the interior trim;
 - the sizes leave room for the safe zone.
 
-To get the values:
-
-1. Open the RPI product documentation for your SKU.
-2. Generate its template at **20 pages**.
-3. Copy the interior page size, bleed, cover size, wrap/bleed and spine width, converting to inches.
+The committed environment examples contain the confirmed 8×8 hardcover, 20-page template above.
+If you change the SKU, obtain its matching template from RPI and update all dimensions together.
 
 `GET /api/health` lists any configuration problems under `integrations.rpiprint.problems`. It never shows credential values.
 
@@ -178,7 +156,74 @@ To get the values:
 2. The backend sends `webhookUrl` (with `?token=<secret>`) on each order.
 3. `POST /api/webhooks/rpiprint` updates the order's status, message and tracking.
 
+Tokens are checked with a timing-safe comparison; absent configuration fails closed (`503`).
+Invalid tokens receive `401`, malformed payloads `400`, and unknown orders `404`.
+Callbacks match our `customerOrderId` as well as stored provider IDs, including legacy snake_case fields.
+Keep the callback token private and redact query strings from proxy/access logs.
+
 The old `/api/webhooks/printful`, `/printify` and `/prodigi` endpoints now return `410`.
+
+### Checkout, admin pricing, and Resend notifications
+
+The existing hosted Stripe flow remains: `POST /api/payments/checkout` creates a server-priced
+Checkout Session; its signed webhook or authenticated status lookup marks the book paid.
+After reviewing the completed book, the customer sends explicit print approval and a shipping
+address to `POST /api/checkout` (`/api/print-orders` remains compatible). This builds and uploads
+both PDFs, persists the order before submission, submits to RPI, and returns the order IDs/status.
+An optional `stripe_payment_id` must match a paid transaction for that customer and book.
+An arbitrary successful payment is not accepted as proof of purchase.
+
+Admins use the existing `/login` page with the account seeded by `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
+then open `/admin`. All admin APIs require an admin role. The dashboard includes retail pricing,
+support messages/replies/resolution, payment orders, and RPI fulfillment status/tracking.
+`PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 50–999999).
+Changes are persisted as integer `print_amount` in MongoDB `settings`, document `_id: "pricing"`.
+The legacy `storybook_price` dollar input is accepted with the same $0.50–$9999.99 bounds;
+Existing `settings.print_amount` always takes precedence. If it is absent, main's
+legacy `app_settings` price is migrated once with an insert-only write, so concurrent
+admin updates are never overwritten. Subsequent reads use only the canonical document.
+Legacy prices outside the supported $0.50–$9999.99 range are rejected, not silently reset;
+an admin must save an in-range canonical price before checkout can use those settings.
+Public pricing and checkout share this single source; database failures are not masked with a stale price.
+Changes apply to newly created Stripe sessions; existing payments
+retain their original amount. The SKU/page count stays fixed at 20; changing it requires a new
+RPI template, not just a pricing edit. The default price is $35.99 with standard shipping.
+Legacy paid books with neither a linked payment order nor a paid-amount snapshot use
+the configured retail price as a compatibility fallback; recorded payment amounts always win.
+
+Create an API token in the [Resend dashboard](https://resend.com/api-tokens), then
+set these backend variables to enable Resend (no additional SDK is required):
+
+```env
+RESEND_API_KEY=<Resend API key>
+RESEND_FROM_EMAIL=Stories We Wrote <noreply@storieswewrote.com>
+ADMIN_NOTIFICATION_EMAIL=storieswewrote777@gmail.com
+```
+
+Legacy `SMTP_FROM_EMAIL` and `ADMIN_EMAIL_FOR_NOTIFICATIONS` are accepted only when
+the corresponding canonical value is empty. The default admin recipient is
+`storieswewrote777@gmail.com`; there is no default sender. Without an API key and a
+configured sender, email notifications are skipped.
+
+Verify the sender domain in Resend before production use. A test/restricted Resend account may
+only deliver to verified recipients; use test orders and approved inboxes before enabling real
+customer delivery. RPI sandbox credentials and Stripe test keys must be used together for testing.
+
+- New support messages are saved in MongoDB and emailed to the admin, with the customer as Reply-To.
+- Admin replies are emailed to the customer and saved only after successful delivery.
+- Paid orders and submitted print orders are distinct events that notify the customer and admin;
+  shipped orders notify the customer.
+- Failed/rejected/cancelled orders and ambiguous submissions notify both.
+- Webhooks update order state even if email delivery fails. Notification content is saved before
+  sending and reused unchanged on retries; successful deliveries are recorded per order/event/recipient.
+  Resend idempotency keys suppress concurrent duplicate deliveries.
+  Failed print notifications can retry on a subsequent webhook. Payment confirmation is initiated
+  only by the atomic transition to paid, not repeated status lookups. Monitor Resend delivery logs.
+- Notifications and support replies are plain text, never executable HTML. Tracking links must
+  be HTTP(S). All delivery uses the same async Resend HTTP transport.
+
+`GET /api/health` reports RPI readiness under `integrations.rpiprint` (also `rpi_print`) and email
+configuration under `integrations.resend`, without exposing secret values.
 
 ### RPi Print (Node.js/Express)
 

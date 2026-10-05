@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 from datetime import datetime, timezone
@@ -12,8 +11,8 @@ from pydantic import BaseModel
 from auth import get_current_user
 from config import configured_frontend_origins
 from database import db
-from email_service import send_order_confirmation
-from pricing import STORYBOOK_PAGE_COUNT, current_storybook_price, tier_for_pages
+from email_service import notify_paid
+from pricing import STORYBOOK_PAGE_COUNT, configured_tier_for_pages
 
 logger = logging.getLogger(__name__)
 
@@ -99,15 +98,7 @@ async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
         }},
     )
     if payment_update.modified_count:
-        user_id = order.get("user_id", "")
-        user = await db.users.find_one({"_id": ObjectId(user_id)}) if ObjectId.is_valid(user_id) else None
-        if user and user.get("email"):
-            await asyncio.to_thread(
-                send_order_confirmation,
-                user["email"],
-                str(order["_id"]),
-                order.get("storybook_title", ""),
-            )
+        await notify_paid(order, db)
     # Import after startup: server mounts this router and owns background generation tasks.
     from server import schedule_paid_completion
     await schedule_paid_completion(ObjectId(order["storybook_id"]))
@@ -128,13 +119,12 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
         raise HTTPException(status_code=409, detail="This storybook has already been purchased")
 
     try:
-        tier = tier_for_pages(book.get("page_count") or len(book.get("pages", [])))
+        tier = await configured_tier_for_pages(book.get("page_count") or len(book.get("pages", [])), db)
     except ValueError:
         raise HTTPException(
             status_code=409,
             detail=f"This storybook was made in an earlier format. Please create a new {STORYBOOK_PAGE_COUNT}-page Storybook to order a printed copy.",
         )
-    tier = {**tier, "print_amount": int(round(await current_storybook_price() * 100))}
     addons: list[str] = []
     line_items = [{
         "price_data": {

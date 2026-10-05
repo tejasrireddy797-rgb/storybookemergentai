@@ -4,7 +4,8 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX, money } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX } from "@/lib/options";
+import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,6 @@ export default function Create() {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const [loading, setLoading] = useState(false);
-    const [price, setPrice] = useState(STORYBOOK.price);
     const initialOccasion = OCCASIONS.includes(params.get("occasion")) ? params.get("occasion") : OCCASIONS[0];
     const [form, setForm] = useState({
         recipient_name: "",
@@ -45,13 +45,6 @@ export default function Create() {
     const [backCoverMessage, setBackCoverMessage] = useState("");
 
     useEffect(() => {
-        api.get("/pricing").then(({ data }) => {
-            const current = data?.tiers?.find((tier) => tier.id === STORYBOOK.id);
-            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK.price);
-        }).catch(() => {});
-    }, []);
-
-    useEffect(() => {
         setPhotoMetadataById((current) => prunePhotoMetadataByIds(current, photos));
         const covers = resolveCoverPhotoIds(photos, frontCoverPhotoId, backCoverPhotoId);
         if (covers.front !== frontCoverPhotoId) setFrontCoverPhotoId(covers.front);
@@ -62,7 +55,7 @@ export default function Create() {
     const toggleValue = (v) =>
         setValues((cur) => (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]));
 
-    const total = price;
+    const { priceLabel } = useStorybookPricing();
     const photoLabel = (photo, idx) => {
         const personName = String(photoMetadataById?.[photo.id]?.person_name || "").trim();
         return `Photo ${idx + 1}${personName ? ` — ${personName}` : photo.name ? ` — ${photo.name}` : ""}`;
@@ -192,7 +185,7 @@ export default function Create() {
                         <Label className="text-base">Your {STORYBOOK.name}</Label>
                         <p className="text-sm text-brand-ink2 mt-1">
                             Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated story pages, a front cover with your photo and their name,
-                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. The printed {STORYBOOK.name} is {money(price)} including standard shipping.
+                            and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. Printed {STORYBOOK.name} price: {priceLabel}, including standard shipping.
                         </p>
                     </div>
 
@@ -274,7 +267,7 @@ export default function Create() {
 
                     <div className="flex items-center justify-between px-2 text-sm text-brand-ink2">
                         <span>One printed {STORYBOOK.name} · {STORYBOOK.pages} pages (pay after your free preview)</span>
-                        <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{money(total)}</span>
+                        <span className="font-serif text-2xl text-brand-ink" data-testid="create-total">{priceLabel}</span>
                     </div>
                     <p className="px-2 -mt-4 text-sm text-brand-ink2">
                         Includes standard shipping. Add your delivery address after payment.

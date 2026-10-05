@@ -426,7 +426,9 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
         calls.append(book_id)
 
     monkeypatch.setattr(server, "_run_paid_generation", complete)
-    monkeypatch.setattr(payments, "send_order_confirmation", lambda *args: email_calls.append(args))
+    async def notify(order, database):
+        email_calls.append((order["_id"], database))
+    monkeypatch.setattr(payments, "notify_paid", notify)
 
     async def run():
         await asyncio.gather(*[payments._mark_paid("cs_paid", "pi_paid") for _ in range(5)])
@@ -436,7 +438,8 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
 
     asyncio.run(run())
     assert calls == [BOOK_ID]
-    assert email_calls == [("jane@example.com", str(ORDER_ID), "Grace's story")]
+    assert len(email_calls) == 1
+    assert all(call == (ORDER_ID, db) for call in email_calls)
     book = db.storybooks.docs[0]
     assert book["is_paid"] is True and book["completion_started"] is True
     assert book["paid_amount"] == 42.5

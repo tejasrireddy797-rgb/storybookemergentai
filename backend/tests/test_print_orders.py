@@ -358,9 +358,23 @@ class _FakeDB:
             async def delete_one(self, query):
                 outer.deleted.append(query)
 
+        class _Settings:
+            doc = None
+
+            async def find_one(self, query):
+                assert query == {"_id": "pricing"}
+                return self.doc
+
+            async def update_one(self, query, update, upsert=False):
+                assert upsert is True
+                if self.doc is None:
+                    self.doc = {"_id": "pricing", **update["$setOnInsert"]}
+
         self.storybooks = _Storybooks()
         self.photos = _Photos()
         self.print_orders = _PrintOrders()
+        self.settings = _Settings()
+        self.app_settings = _Settings()
 
 
 def _patch_flow(monkeypatch, book, create_order):
@@ -439,6 +453,39 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
         asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
     assert exc.value.status_code == 409
     assert len(captured) == 1
+
+
+@pytest.mark.parametrize("payment_order,paid_amount,configured_price,expected", [
+    (True, 99, 1000.01, 42.5),
+    (False, 42.5, 1000.01, 42.5),
+    (False, None, None, 35.99),
+    (False, None, 1000.01, 1000.01),
+    (False, None, 9999.99, 9999.99),
+])
+def test_print_totals_prefer_recorded_payment_then_configured_legacy_price(monkeypatch, payment_order, paid_amount, configured_price, expected):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    book = _book(paid_amount=paid_amount)
+    if payment_order:
+        book["order_id"] = str(ObjectId())
+    captured = []
+    def create(payload):
+        captured.append(payload)
+        return {"status": "RECEIVED"}
+    fake, _, _ = _patch_flow(monkeypatch, book, create)
+    if configured_price is not None:
+        fake.app_settings.doc = {"_id": "pricing", "storybook_price": configured_price}
+    fake.orders = SimpleNamespace(find_one=AsyncMock(return_value={"amount": 42.5}))
+    asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
+    assert captured[0]["orderItems"][0]["retailPrice"] == f"{expected:.2f}"
+    if not payment_order and paid_amount is None and configured_price is not None:
+        assert fake.settings.doc["print_amount"] == int(round(configured_price * 100))
+    if payment_order:
+        query = fake.orders.find_one.await_args.args[0]
+        assert query["payment_status"] == "paid"
+        assert query["user_id"] == "u-1"
+        assert query["storybook_id"] == _body().storybook_id
 
 
 def test_print_claim_is_held_before_pdf_snapshot_is_built(monkeypatch):
@@ -589,22 +636,18 @@ def test_rpi_webhook_returns_404_when_order_missing(monkeypatch):
 def test_rpi_webhook_sends_customer_notifications(monkeypatch, event, notification):
     calls = []
     existing = {
-        "orderId": "print-abc", "email": "jane@example.com", "status": "SUBMITTED", "trackingInfo": {},
+        "_id": "print-id", "orderId": "print-abc", "email": "jane@example.com", "status": "SUBMITTED", "trackingInfo": {},
     }
     _webhook_db(monkeypatch, existing=existing)
     monkeypatch.setattr(print_orders.rpiprint_service, "parse_webhook", lambda _payload: event)
-    monkeypatch.setattr(
-        print_orders, "send_shipment_notification",
-        lambda *args: calls.append(("shipment", *args)),
-    )
-    monkeypatch.setattr(
-        print_orders, "send_order_issue_notification",
-        lambda *args: calls.append(("issue", *args)),
-    )
+    import email_service
+    monkeypatch.setattr(email_service, "is_configured", lambda: True)
+    async def notify(order_id, status):
+        calls.append((order_id, status))
+    monkeypatch.setattr(print_orders, "notify_order", notify)
 
     assert asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest({}))) == {"ok": True}
-    assert calls and calls[0][0] == notification
-    assert calls[0][1] == "jane@example.com"
+    assert calls == [("print-id", event["status"])]
 
 
 @pytest.mark.parametrize("handler", ["printful_webhook_alias", "printify_webhook_alias", "prodigi_webhook_alias"])

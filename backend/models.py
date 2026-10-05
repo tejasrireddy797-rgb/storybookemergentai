@@ -197,6 +197,10 @@ class CreatePrintOrderInput(BaseModel):
     shipping_level: str = "MAIL"
 
 
+class CheckoutPayload(CreatePrintOrderInput):
+    stripe_payment_id: str | None = Field(default=None, min_length=1, max_length=200)
+
+
 class PrintOrder(BaseDocument):
     order_id: str = Field(alias="orderId")
     storybook_id: str = Field(default="", alias="storybookId")
