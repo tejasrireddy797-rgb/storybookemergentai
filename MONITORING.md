@@ -24,7 +24,7 @@ The frontend check verifies HTTP 200, not page rendering or visual correctness.
 
 | Health field | Meaning / failure response |
 | --- | --- |
-| `database`, `integrations.mongodb.available` | Backend's database availability state, established by startup ping/initialization and changed on detected connection failures. Not a fresh ping per health request. Investigate Mongo connectivity, allowlist, credentials, and service logs. |
+| `database`, `integrations.mongodb.available` | Backend's database availability flag, set during startup ping/initialization. Not a fresh ping per health request or a continuously refreshed connection check. Investigate Mongo connectivity, allowlist, credentials, and service logs. |
 | `mongodb.configured` / `missing` | Either `MONGODB_URI` or `MONGO_URL` is present. Presence does not prove authentication. |
 | `openai.configured` / `missing` | `OPENAI_API_KEY` is present. Does not validate model access, quota, or successful generation. |
 | `stripe.configured`, `webhook_configured`, `ready`, `missing` | Secret key and webhook secret are present; `ready` requires both. Does not verify key mode, endpoint registration, or a payment. |
@@ -74,10 +74,14 @@ are documented in [TESTING.md](TESTING.md).
 - On a failed run, inspect the failed field names and Render service status first. Validate
   service origins before assuming a provider outage. A missing variable is a configuration
   failure, not proof the public website is down.
-- When the database is unavailable, database-dependent routes return safe 503 responses.
-  Public diagnostics/liveness and database-optional routes remain accessible; public pricing
-  can still fail when it needs the database. Do not bypass the guard or promise that checkout
+- When startup marks the database unavailable, database-dependent routes return safe 503 responses.
+  Public diagnostics/liveness and database-optional routes remain accessible; pricing uses
+  defaults when the availability flag is false, but can fail on a later outage while the flag
+  remains true. Do not bypass the guard or promise that checkout
   and generation continue working.
+- A database outage after successful startup does not automatically update the health flag
+  or activate that 503 guard. Health can still say `ok` while database-backed requests fail.
+  Check service errors and actual application behavior; this monitor alone cannot detect that case.
 - Fix credentials/configuration privately in Render, redeploy if required, then manually rerun
   the read-only monitor. A restored configuration flag is not sufficient to close a failed paid
   order: reconcile actual Stripe/RPI/Resend records as described in [SUPPORT.md](SUPPORT.md).

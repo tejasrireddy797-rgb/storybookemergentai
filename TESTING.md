@@ -89,6 +89,8 @@ production credentials into tests. Backend database initialization can seed an a
    father-child artwork appears, and the generated sample remains visible. On phones the
    sample flows below the artwork; on wider screens it overlays only the artwork's lower edge.
    Text must never intersect either image. Check image requests and keyboard navigation.
+   Known separate narrow-screen limitation: the existing navbar can overflow slightly at
+   320px; the hero itself remains contained. Track navigation overflow separately.
 3. Run the read-only monitor per [MONITORING.md](MONITORING.md). Do not start creation,
    checkout, or printing as part of uptime checks.
 
