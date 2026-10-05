@@ -4,7 +4,7 @@ import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
-import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw } from "lucide-react";
+import { Loader2, Mail, MailOpen, Receipt, ShieldAlert, Users, BookOpen, DollarSign, CheckCircle2, RefreshCw, Send, Check } from "lucide-react";
 import { toast } from "sonner";
 
 const TABS = [
@@ -49,11 +49,20 @@ function Messages({ items, reload }) {
         } catch (err) { toast.error(formatApiErrorDetail(err)); }
     };
     const reply = async (m) => {
-        setBusy(m.id);
+        setBusy(`reply-${m.id}`);
         try {
             await api.post(`/admin/messages/${m.id}/replies`, { text: drafts[m.id] });
             setDrafts((d) => ({ ...d, [m.id]: "" }));
-            toast.success("Reply sent and ticket resolved.");
+            toast.success("Reply sent to customer.");
+            reload();
+        } catch (err) { toast.error(formatApiErrorDetail(err)); }
+        finally { setBusy(""); }
+    };
+    const resolve = async (m) => {
+        setBusy(`resolve-${m.id}`);
+        try {
+            await api.patch(`/admin/messages/${m.id}`, { resolved: true });
+            toast.success("Ticket marked as resolved.");
             reload();
         } catch (err) { toast.error(formatApiErrorDetail(err)); }
         finally { setBusy(""); }
@@ -76,9 +85,6 @@ function Messages({ items, reload }) {
                             <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => update(m, { read: !m.read })} data-testid={`admin-message-toggle-${m.id}`}>
                                 {m.read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />} {m.read ? "Mark unread" : "Mark read"}
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => update(m, { resolved: !m.resolved })} data-testid={`admin-message-resolve-${m.id}`}>
-                                {m.resolved ? "Reopen" : "Resolve"}
-                            </Button>
                         </div>
                     </div>
                     <p className="mt-3 text-sm text-brand-ink2 whitespace-pre-wrap leading-relaxed">{m.message}</p>
@@ -89,11 +95,43 @@ function Messages({ items, reload }) {
                             <p className="text-sm whitespace-pre-wrap">{r.text}</p>
                         </div>
                     ))}
-                    <label className="block mt-4 text-sm" htmlFor={`reply-${m.id}`}>Reply by email</label>
-                    <textarea id={`reply-${m.id}`} maxLength={10000} rows={3} className="mt-1 w-full rounded-xl border p-3 text-sm" value={drafts[m.id] || ""} onChange={(e) => setDrafts((d) => ({ ...d, [m.id]: e.target.value }))} />
-                    <Button className="mt-2" disabled={!!busy || !drafts[m.id]?.trim()} onClick={() => reply(m)} data-testid={`admin-message-reply-${m.id}`}>
-                        {busy === m.id ? "Sending…" : "Send reply & resolve"}
-                    </Button>
+                    {!m.resolved && (
+                        <>
+                            <label className="block mt-4 text-sm font-medium" htmlFor={`reply-${m.id}`}>Reply by email</label>
+                            <textarea 
+                                id={`reply-${m.id}`} 
+                                maxLength={10000} 
+                                rows={3} 
+                                className="mt-1 w-full rounded-xl border p-3 text-sm" 
+                                value={drafts[m.id] || ""} 
+                                onChange={(e) => setDrafts((d) => ({ ...d, [m.id]: e.target.value }))}
+                                placeholder="Type your reply here..."
+                            />
+                            <div className="flex gap-2 mt-3">
+                                <Button 
+                                    size="sm"
+                                    className="bg-brand-sage text-white hover:bg-brand-sageDark rounded-full gap-1.5"
+                                    disabled={!!busy || !drafts[m.id]?.trim()} 
+                                    onClick={() => reply(m)} 
+                                    data-testid={`admin-message-reply-${m.id}`}
+                                >
+                                    {busy === `reply-${m.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                    Send reply
+                                </Button>
+                                <Button 
+                                    size="sm"
+                                    variant="outline"
+                                    className="rounded-full gap-1.5"
+                                    disabled={!!busy}
+                                    onClick={() => resolve(m)}
+                                    data-testid={`admin-message-resolve-${m.id}`}
+                                >
+                                    {busy === `resolve-${m.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    Resolve
+                                </Button>
+                            </div>
+                        </>
+                    )}
                 </div>
             ))}
         </div>
@@ -217,7 +255,7 @@ function Flagged({ items, reload }) {
                                         <div className="p-3">
                                             <p className="text-xs font-medium">{f.page === 0 ? "Cover" : `Page ${f.page}`}{f.regenerated ? " · auto-retried" : ""}</p>
                                             <p className="text-xs text-brand-ink2 mt-1">{(f.issues || []).join("; ")}</p>
-                                            <Button size="sm" className="mt-2 h-8 rounded-full bg-brand-sage text-white gap-1.5" disabled={!!busy} onClick={() => regen(b, f.page)} data-testid={`admin-regen-${b.id}-${f.page}`}>
+                                            <Button size="sm" className="mt-2 h-8 rounded-full bg-brand-sage text-white gap-1.5" disabled={!!busy} onClick={() => regen(b, f.page)} data-testid={`admin-flagged-regen-${b.id}-${f.page}`}>
                                                 {busy === `${b.id}-${f.page}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Regenerate
                                             </Button>
                                         </div>
@@ -262,7 +300,7 @@ export default function Admin() {
             <div className="mt-10 flex flex-wrap gap-2 border-b border-black/5 pb-3" data-testid="admin-tabs">
                 {TABS.map(([id, label, Icon]) => (
                     <button key={id} onClick={() => setTab(id)} data-testid={`admin-tab-${id}`}
-                        className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium transition-colors ${tab === id ? "bg-brand-sageDark text-white" : "text-brand-ink2 hover:bg-black/5"}`}>
+                        className={`inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm font-medium transition-colors ${tab === id ? "bg-brand-sageDark text-white" : "text-brand-ink2 hover:text-brand-ink"}`}>
                         <Icon className="w-4 h-4" /> {label}
                     </button>
                 ))}
