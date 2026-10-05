@@ -102,10 +102,14 @@ async def reply_message(msg_id: str, body: dict, current=Depends(require_admin))
     if not sent:
         raise HTTPException(status_code=502, detail="Reply could not be sent. No reply was saved.")
     now = utcnow_iso()
-    reply = {"text": text.strip(), "subject": subject, "sent_at": now, "admin_id": str(current["_id"])}
+    reply = {"text": text.strip(), "subject": subject, "sent_at": now, "admin_id": str(current["_id"]),
+             "admin_name": current.get("name") or "Admin", "admin_email": current.get("email")}
     await db.contact_messages.update_one(
         {"_id": message["_id"]},
-        {"$push": {"replies": reply}, "$set": {"read": True, "replied_at": now, "updated_at": now}},
+        {"$push": {"replies": reply}, "$set": {
+            "read": True, "resolved": True, "replied_at": now, "updated_at": now,
+            "resolved_at": now, "resolved_by": str(current["_id"]),
+        }},
     )
     return {"ok": True, "reply": reply}
 

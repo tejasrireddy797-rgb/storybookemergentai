@@ -53,7 +53,7 @@ function Messages({ items, reload }) {
         try {
             await api.post(`/admin/messages/${m.id}/replies`, { text: drafts[m.id] });
             setDrafts((d) => ({ ...d, [m.id]: "" }));
-            toast.success("Reply sent.");
+            toast.success("Reply sent and ticket resolved.");
             reload();
         } catch (err) { toast.error(formatApiErrorDetail(err)); }
         finally { setBusy(""); }
@@ -92,7 +92,7 @@ function Messages({ items, reload }) {
                     <label className="block mt-4 text-sm" htmlFor={`reply-${m.id}`}>Reply by email</label>
                     <textarea id={`reply-${m.id}`} maxLength={10000} rows={3} className="mt-1 w-full rounded-xl border p-3 text-sm" value={drafts[m.id] || ""} onChange={(e) => setDrafts((d) => ({ ...d, [m.id]: e.target.value }))} />
                     <Button className="mt-2" disabled={!!busy || !drafts[m.id]?.trim()} onClick={() => reply(m)} data-testid={`admin-message-reply-${m.id}`}>
-                        {busy === m.id ? "Sending…" : "Send reply"}
+                        {busy === m.id ? "Sending…" : "Send reply & resolve"}
                     </Button>
                 </div>
             ))}
