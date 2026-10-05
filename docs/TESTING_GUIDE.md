@@ -1,5 +1,7 @@
 # Testing and release verification
 
+See [TESTING.md](../TESTING.md) for the complete acceptance walkthrough and safety matrix.
+
 This guide describes checks for the current printed Storybook product. The automated checks below are local and use mocks; they do not create customer accounts, call OpenAI, charge cards, send print jobs, or prove that an external provider's credentials work.
 
 ## Local automated checks
@@ -58,4 +60,4 @@ Do not run these as routine smoke checks. Get explicit operator approval, use a 
 
 After review/merge, the operator must confirm whether Render auto-deploy is enabled or manually deploy the reviewed commit, then check the Render deployment/build status and the production smoke workflow. This change does not deploy the site. Preview the replacement SVG on the deployed page at mobile and desktop sizes and approve it before considering the visual change complete. If a later authorized raster replacement is preferred, replace the local asset only after the image is generated and approved; no paid image-generation request is part of this change.
 
-The committed landing art is original **AI-assisted vector artwork**, not an OpenAI-generated raster image. It is served locally from `frontend/public/storybook-father-child.svg`; it has no third-party image host dependency.
+The committed landing art is original **AI-assisted vector artwork**, not an OpenAI-generated raster image. It is served locally from `frontend/public/hero-illustration.svg`; it has no third-party image host dependency.
