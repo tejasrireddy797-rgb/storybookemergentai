@@ -48,7 +48,7 @@ COMPLETION_HEARTBEAT_SECONDS = 20
 _completion_recovery_task = None
 MAX_STORYBOOKS_PER_DAY = max(1, int(os.environ.get("MAX_STORYBOOKS_PER_DAY", "1")))
 MAX_CONTACT_PER_HOUR = 5
-DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/openapi.json"}
+DB_OPTIONAL_PATHS = {"/api", "/api/pricing", "/api/health", "/api/live", "/openapi.json"}
 FALLBACK_IMAGE_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Zk8kAAAAASUVORK5CYII="
 
 
@@ -168,6 +168,11 @@ async def pricing():
 @api_router.get("/health")
 async def health():
     return _health_payload()
+
+
+@api_router.get("/live")
+async def live():
+    return {"status": "ok"}
 
 
 @api_router.post("/contact", status_code=201)

@@ -5,6 +5,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 from pymongo.errors import ServerSelectionTimeoutError
+from fastapi.testclient import TestClient
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -244,6 +245,20 @@ def test_health_payload_reports_configured_integrations(monkeypatch):
         "webhook_missing": [],
     }
     assert "test-key" not in str(payload) and "test-secret" not in str(payload)
+
+
+def test_liveness_is_available_in_degraded_mode_without_changing_health_contract(monkeypatch):
+    monkeypatch.setattr(server.app.state, "database_available", False)
+
+    client = TestClient(server.app)
+    live_response = client.get("/api/live")
+    health_response = client.get("/api/health")
+
+    assert live_response.status_code == 200
+    assert live_response.json() == {"status": "ok"}
+    assert health_response.status_code == 200
+    assert health_response.json()["status"] == "degraded"
+    assert server._database_optional_path("/api/live")
 
 
 def test_health_payload_reports_rpi_print_not_ready_without_webhook_secret(monkeypatch):

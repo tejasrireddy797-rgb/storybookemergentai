@@ -1,5 +1,7 @@
 # Stories We Wrote — Deployment Notes
 
+Operational references: [testing and release verification](docs/TESTING_GUIDE.md), [production monitoring](docs/PRODUCTION_MONITORING.md), and [customer support](docs/CUSTOMER_SUPPORT.md).
+
 ## Frontend (Static Site)
 
 - **Root Directory:** `frontend`

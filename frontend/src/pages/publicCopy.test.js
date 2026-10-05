@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import fs from "fs";
+import path from "path";
 
 const mockNavigate = jest.fn();
 jest.mock("react-router-dom", () => ({
@@ -53,6 +55,17 @@ jest.mock("@/lib/options", () => ({
 }), { virtual: true });
 
 describe("public copy regressions", () => {
+    test("landing hero uses local father-child storybook artwork and keeps the generated sample", () => {
+        const Landing = require("./Landing").default;
+        const markup = renderToStaticMarkup(<Landing />);
+
+        expect(markup).toContain('src="/storybook-father-child.svg"');
+        expect(markup).toContain('alt="Illustrated father and child reading a storybook together"');
+        expect(markup).toContain('data-testid="hero-sample"');
+        expect(markup).not.toContain("images.unsplash.com/photo-1758687126981-417a59c589a9");
+        expect(fs.existsSync(path.resolve(__dirname, "../../public/storybook-father-child.svg"))).toBe(true);
+    });
+
     test("viewer generation step uses neutral language", () => {
         const { GEN_STEPS } = require("./Viewer");
         expect(GEN_STEPS[0]).toBe("Creating your story…");

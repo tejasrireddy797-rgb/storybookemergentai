@@ -69,9 +69,11 @@ export default function Landing() {
                     >
                         <div className="rounded-[2rem] overflow-hidden soft-shadow border border-black/5 rotate-1">
                             <img
-                                src="https://images.unsplash.com/photo-1758687126981-417a59c589a9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwzfHxmYW1pbHklMjByZWFkaW5nJTIwYm9vayUyMHRvZ2V0aGVyfGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85"
-                                alt="Family reading a storybook together"
-                                className="w-full h-[460px] object-cover"
+                                src="/storybook-father-child.svg"
+                                alt="Illustrated father and child reading a storybook together"
+                                width="1200"
+                                height="900"
+                                className="w-full h-[460px] object-cover object-center"
                             />
                         </div>
                         <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-5 soft-shadow border border-black/5 max-w-[220px] -rotate-2 hidden sm:block">
