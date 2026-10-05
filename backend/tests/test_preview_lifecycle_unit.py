@@ -408,15 +408,27 @@ def test_preview_last_page_failures_remain_failed(monkeypatch, image, review_fla
 def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
     db = fake_db(preview())
     db.payment_transactions = Collection({"session_id": "cs_paid", "payment_status": "pending"})
-    db.orders = Collection({"_id": ORDER_ID, "session_id": "cs_paid", "storybook_id": str(BOOK_ID)})
+    db.users = Collection({"_id": USER_ID, "email": "jane@example.com"})
+    db.orders = Collection({
+        "_id": ORDER_ID,
+        "session_id": "cs_paid",
+        "storybook_id": str(BOOK_ID),
+        "user_id": str(USER_ID),
+        "amount": 42.5,
+        "storybook_title": "Grace's story",
+    })
     monkeypatch.setattr(payments, "db", db)
     monkeypatch.setattr(server, "db", db)
     calls = []
+    email_calls = []
 
     async def complete(book_id, _token):
         calls.append(book_id)
 
     monkeypatch.setattr(server, "_run_paid_generation", complete)
+    async def notify(order, database):
+        email_calls.append((order["_id"], database))
+    monkeypatch.setattr(payments, "notify_paid", notify)
 
     async def run():
         await asyncio.gather(*[payments._mark_paid("cs_paid", "pi_paid") for _ in range(5)])
@@ -426,8 +438,11 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
 
     asyncio.run(run())
     assert calls == [BOOK_ID]
+    assert len(email_calls) == 1
+    assert all(call == (ORDER_ID, db) for call in email_calls)
     book = db.storybooks.docs[0]
     assert book["is_paid"] is True and book["completion_started"] is True
+    assert book["paid_amount"] == 42.5
     assert book["status"] == "generating"
     assert book["order_id"] == str(ORDER_ID)
 

@@ -137,11 +137,17 @@ def test_create_checkout_uses_stories_we_wrote_fallback_product_name(monkeypatch
             assert query == {"_id": "pricing"}
             return {"print_amount": configured_amount} if configured_amount else None
 
+    class _LegacySettings:
+        async def find_one(self, query):
+            assert query == {"_id": "pricing"}
+            return None
+
     class _DB:
         storybooks = _Storybooks()
         orders = _Orders()
         payment_transactions = _PaymentTransactions()
         settings = _Settings()
+        app_settings = _LegacySettings()
 
     monkeypatch.setattr(payments, "db", _DB())
     monkeypatch.setattr(stripe, "api_key", "sk_test_123")

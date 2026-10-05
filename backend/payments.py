@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from auth import get_current_user
 from config import configured_frontend_origins
 from database import db
+from email_service import notify_paid
 from pricing import STORYBOOK_PAGE_COUNT, configured_tier_for_pages
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,7 @@ def _create_session(kwargs: dict):
 
 
 async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
-    await db.payment_transactions.update_one(
+    payment_update = await db.payment_transactions.update_one(
         {"session_id": session_id, "payment_status": {"$ne": "paid"}},
         {"$set": {"status": "completed", "payment_status": "paid",
                   "stripe_payment_intent_id": payment_intent, "updated_at": _now()}},
@@ -89,8 +90,15 @@ async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
     )
     await db.storybooks.update_one(
         {"_id": ObjectId(order["storybook_id"])},
-        {"$set": {"is_paid": True, "paid_at": paid_at, "order_id": str(order["_id"])}},
+        {"$set": {
+            "is_paid": True,
+            "paid_at": paid_at,
+            "order_id": str(order["_id"]),
+            **({"paid_amount": order["amount"]} if order.get("amount") is not None else {}),
+        }},
     )
+    if payment_update.modified_count:
+        await notify_paid(order, db)
     # Import after startup: server mounts this router and owns background generation tasks.
     from server import schedule_paid_completion
     await schedule_paid_completion(ObjectId(order["storybook_id"]))

@@ -13,7 +13,7 @@ export default function useStorybookPricing(enabled = true) {
         setError(false);
         api.get("/pricing").then(({ data }) => {
             const tier = data.tiers?.find((item) => item.id === STORYBOOK.id);
-            if (!tier || !Number.isInteger(tier.print_amount) || tier.print_amount < 50 || tier.print_amount > 100000) {
+            if (!tier || !Number.isInteger(tier.print_amount) || tier.print_amount < 50 || tier.print_amount > 999999) {
                 throw new Error("Invalid price");
             }
             if (active) setPricing(tier);

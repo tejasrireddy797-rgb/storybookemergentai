@@ -122,6 +122,16 @@ describe("public copy regressions", () => {
             expect(api.get).toHaveBeenCalledWith("/pricing");
         });
 
+        test.each(["Landing", "Pricing", "Viewer", "Checkout"])("%s preserves the maximum legacy-compatible retail price", async (page) => {
+            api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
+                ? { tiers: [{ id: "storybook", print_amount: 999999 }] } : book }));
+            const Component = require(`./${page}`).default;
+            await act(async () => root.render(<Component />));
+            expect(container.textContent).toContain("$9999.99");
+            expect(container.textContent).not.toContain("Pricing unavailable");
+            if (page === "Checkout") expect(container.querySelector('[data-testid="pay-button"]').disabled).toBe(false);
+        });
+
         test("landing retains its original payment copy at the default configured price", async () => {
             const Landing = require("./Landing").default;
             await act(async () => root.render(<Landing />));

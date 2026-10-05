@@ -107,6 +107,7 @@ def _body(**overrides):
 def test_calculate_costs_only_supports_the_20_page_storybook():
     costs = calculate_costs(20, 1)
     assert costs == {"retail_unit_price": 35.99, "retail_total": 35.99}
+    assert calculate_costs(20, 1, 42.5) == {"retail_unit_price": 42.5, "retail_total": 42.5}
     for pages in (5, 10, 15, 21):
         with pytest.raises(ValueError):
             calculate_costs(pages, 1)
@@ -357,9 +358,23 @@ class _FakeDB:
             async def delete_one(self, query):
                 outer.deleted.append(query)
 
+        class _Settings:
+            doc = None
+
+            async def find_one(self, query):
+                assert query == {"_id": "pricing"}
+                return self.doc
+
+            async def update_one(self, query, update, upsert=False):
+                assert upsert is True
+                if self.doc is None:
+                    self.doc = {"_id": "pricing", **update["$setOnInsert"]}
+
         self.storybooks = _Storybooks()
         self.photos = _Photos()
         self.print_orders = _PrintOrders()
+        self.settings = _Settings()
+        self.app_settings = _Settings()
 
 
 def _patch_flow(monkeypatch, book, create_order):
@@ -438,6 +453,39 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
         asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
     assert exc.value.status_code == 409
     assert len(captured) == 1
+
+
+@pytest.mark.parametrize("payment_order,paid_amount,configured_price,expected", [
+    (True, 99, 1000.01, 42.5),
+    (False, 42.5, 1000.01, 42.5),
+    (False, None, None, 35.99),
+    (False, None, 1000.01, 1000.01),
+    (False, None, 9999.99, 9999.99),
+])
+def test_print_totals_prefer_recorded_payment_then_configured_legacy_price(monkeypatch, payment_order, paid_amount, configured_price, expected):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    book = _book(paid_amount=paid_amount)
+    if payment_order:
+        book["order_id"] = str(ObjectId())
+    captured = []
+    def create(payload):
+        captured.append(payload)
+        return {"status": "RECEIVED"}
+    fake, _, _ = _patch_flow(monkeypatch, book, create)
+    if configured_price is not None:
+        fake.app_settings.doc = {"_id": "pricing", "storybook_price": configured_price}
+    fake.orders = SimpleNamespace(find_one=AsyncMock(return_value={"amount": 42.5}))
+    asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
+    assert captured[0]["orderItems"][0]["retailPrice"] == f"{expected:.2f}"
+    if not payment_order and paid_amount is None and configured_price is not None:
+        assert fake.settings.doc["print_amount"] == int(round(configured_price * 100))
+    if payment_order:
+        query = fake.orders.find_one.await_args.args[0]
+        assert query["payment_status"] == "paid"
+        assert query["user_id"] == "u-1"
+        assert query["storybook_id"] == _body().storybook_id
 
 
 def test_print_claim_is_held_before_pdf_snapshot_is_built(monkeypatch):
@@ -528,10 +576,15 @@ class _WebhookRequest:
         return self._payload
 
 
-def _webhook_db(monkeypatch, matched=1):
+def _webhook_db(monkeypatch, matched=1, existing=None):
     updates = []
 
     class _PrintOrders:
+        async def find_one(self, _query):
+            if not matched:
+                return None
+            return existing or {"orderId": "print-abc", "email": "", "status": "SUBMITTED", "trackingInfo": {}}
+
         async def update_one(self, query, update):
             updates.append((query, update))
             return type("Res", (), {"matched_count": matched})()
@@ -568,6 +621,33 @@ def test_rpi_webhook_returns_404_when_order_missing(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest(payload)))
     assert exc.value.status_code == 404
+
+
+@pytest.mark.parametrize("event,notification", [
+    (
+        {"order_id": "print-abc", "status": "SHIPPED", "tracking_info": {"tracking_number": "T-123"}},
+        "shipment",
+    ),
+    (
+        {"order_id": "print-abc", "status": "FAILED", "message": "Print file rejected"},
+        "issue",
+    ),
+])
+def test_rpi_webhook_sends_customer_notifications(monkeypatch, event, notification):
+    calls = []
+    existing = {
+        "_id": "print-id", "orderId": "print-abc", "email": "jane@example.com", "status": "SUBMITTED", "trackingInfo": {},
+    }
+    _webhook_db(monkeypatch, existing=existing)
+    monkeypatch.setattr(print_orders.rpiprint_service, "parse_webhook", lambda _payload: event)
+    import email_service
+    monkeypatch.setattr(email_service, "is_configured", lambda: True)
+    async def notify(order_id, status):
+        calls.append((order_id, status))
+    monkeypatch.setattr(print_orders, "notify_order", notify)
+
+    assert asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest({}))) == {"ok": True}
+    assert calls == [("print-id", event["status"])]
 
 
 @pytest.mark.parametrize("handler", ["printful_webhook_alias", "printify_webhook_alias", "prodigi_webhook_alias"])

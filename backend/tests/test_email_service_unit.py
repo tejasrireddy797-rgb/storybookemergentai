@@ -183,3 +183,56 @@ def test_order_does_not_send_before_notification_payload_is_persisted(monkeypatc
     assert update.await_args.args[0] == {
         "_id": "order-1", "email_notification_payloads.shipped_customer": {"$exists": False},
     }
+
+
+def test_paid_notification_retries_only_failed_recipient_with_immutable_payload(monkeypatch):
+    from bson import ObjectId
+    _configure(monkeypatch)
+    order = {
+        "_id": ObjectId(), "user_id": str(ObjectId()), "storybook_title": "Original title", "amount": 42.5,
+    }
+    user = {"email": "customer@example.com"}
+
+    async def update(query, changes):
+        for key, value in changes["$set"].items():
+            collection, marker = key.split(".", 1)
+            if collection == "email_notification_payloads":
+                order.setdefault(collection, {}).setdefault(marker, value)
+            else:
+                order.setdefault(collection, {})[marker] = value
+
+    database = SimpleNamespace(
+        orders=SimpleNamespace(find_one=AsyncMock(return_value=order), update_one=update),
+        users=SimpleNamespace(find_one=AsyncMock(return_value=user)),
+    )
+    send = AsyncMock(side_effect=[False, True, True])
+    monkeypatch.setattr(email_service, "send_email", send)
+    asyncio.run(email_service.notify_paid(order, database))
+    assert order["email_notifications"] == {"paid_admin": True}
+    assert "Original title" in send.await_args_list[0].args[2]
+    assert "42.50" in send.await_args_list[0].args[2]
+    order["storybook_title"] = "Changed title"
+    order["amount"] = 50
+    user["email"] = "changed@example.com"
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "changed-sender@example.com")
+    asyncio.run(email_service.notify_paid(order, database))
+    assert send.await_args_list[0] == send.await_args_list[2]
+    assert send.await_args_list[0].kwargs["idempotency_key"].startswith("payment-")
+    assert order["email_notifications"] == {"paid_admin": True, "paid_customer": True}
+    asyncio.run(email_service.notify_paid(order, database))
+    assert send.await_count == 3
+
+
+def test_email_configuration_aliases_and_canonical_precedence(monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "test-key")
+    monkeypatch.delenv("RESEND_FROM_EMAIL", raising=False)
+    monkeypatch.delenv("ADMIN_NOTIFICATION_EMAIL", raising=False)
+    monkeypatch.setenv("SMTP_FROM_EMAIL", "legacy-sender@example.com")
+    monkeypatch.setenv("ADMIN_EMAIL_FOR_NOTIFICATIONS", "legacy-admin@example.com")
+    assert email_service.is_configured()
+    assert email_service.sender_email() == "legacy-sender@example.com"
+    assert email_service.admin_email() == "legacy-admin@example.com"
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "canonical-sender@example.com")
+    monkeypatch.setenv("ADMIN_NOTIFICATION_EMAIL", "canonical-admin@example.com")
+    assert email_service.sender_email() == "canonical-sender@example.com"
+    assert email_service.admin_email() == "canonical-admin@example.com"

@@ -2,11 +2,12 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 
 import base64
+import math
 
 from auth import get_current_user
 from database import db
 from models import utcnow_iso
-from pricing import configured_pricing, validate_print_amount
+from pricing import MAX_PRINT_AMOUNT, configured_pricing, validate_print_amount
 from storage import get_object
 from story_service import regenerate_page_image
 
@@ -116,15 +117,25 @@ async def get_pricing(_=Depends(require_admin)):
 
 @admin_router.put("/pricing")
 async def update_pricing(body: dict, current=Depends(require_admin)):
-    if set(body) != {"print_amount"}:
-        raise HTTPException(status_code=422, detail="Only print_amount can be changed")
+    if set(body) not in ({"print_amount"}, {"storybook_price"}):
+        raise HTTPException(status_code=422, detail="Provide only print_amount or storybook_price")
     try:
-        amount = validate_print_amount(body["print_amount"])
-    except ValueError as exc:
+        if "storybook_price" in body:
+            price = body["storybook_price"]
+            if isinstance(price, bool):
+                raise ValueError("storybook_price must be a valid amount")
+            price = float(price)
+            if not math.isfinite(price) or not 0.50 <= price <= MAX_PRINT_AMOUNT / 100:
+                raise ValueError("storybook_price must be between 0.50 and 9999.99 dollars")
+            amount = validate_print_amount(int(round(price * 100)))
+        else:
+            amount = validate_print_amount(body["print_amount"])
+    except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.settings.update_one(
         {"_id": "pricing"},
-        {"$set": {"print_amount": amount, "updated_at": utcnow_iso(), "updated_by": str(current["_id"])}},
+        {"$set": {"print_amount": amount, "updated_at": utcnow_iso(), "updated_by": str(current.get("_id", ""))},
+         "$unset": {"storybook_price": ""}},
         upsert=True,
     )
     return await configured_pricing(db)

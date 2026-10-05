@@ -47,6 +47,9 @@ Use the committed templates for setup:
 
 Do not commit live secrets to `.env` files.
 
+See [Checkout, admin pricing, and Resend notifications](#checkout-admin-pricing-and-resend-notifications)
+for the shared pricing source, email environment variables, and delivery behavior.
+
 ### Stripe
 
 Required for real checkout:
@@ -65,7 +68,7 @@ Stories We Wrote offers exactly one product, the **Storybook**:
 - **20 printed interior pages** of story and illustration. New books are always created with `page_count: 20`, and the API rejects any other page count with `422`.
 - A **front cover** with the customer's chosen photo, recipient's name, and dedication. The text is typeset, not generated into the image.
 - A **back cover** with a photo, the customer's occasion message or wishes (up to 300 characters), and closing blessing. If no message is given, the blessing is used, or failing that a short occasion wish.
-- One price, **$35.99, including standard shipping** (`backend/pricing.py` and `frontend/src/lib/options.js`). There are no page-count tiers and no add-ons.
+- One shipping-inclusive price, **$35.99 by default**, configurable by admins. There are no page-count tiers and no add-ons.
 - Story text is normalized to **40–50 words per page**, with readable sans-serif PDF typography.
 
 ### Free preview and final review
@@ -173,12 +176,23 @@ An arbitrary successful payment is not accepted as proof of purchase.
 Admins use the existing `/login` page with the account seeded by `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
 then open `/admin`. All admin APIs require an admin role. The dashboard includes retail pricing,
 support messages/replies/resolution, payment orders, and RPI fulfillment status/tracking.
-`PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 50–100000).
-Changes are persisted in MongoDB and apply to newly created Stripe sessions; existing payments
+`PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 50–999999).
+Changes are persisted as integer `print_amount` in MongoDB `settings`, document `_id: "pricing"`.
+The legacy `storybook_price` dollar input is accepted with the same $0.50–$9999.99 bounds;
+Existing `settings.print_amount` always takes precedence. If it is absent, main's
+legacy `app_settings` price is migrated once with an insert-only write, so concurrent
+admin updates are never overwritten. Subsequent reads use only the canonical document.
+Legacy prices outside the supported $0.50–$9999.99 range are rejected, not silently reset;
+an admin must save an in-range canonical price before checkout can use those settings.
+Public pricing and checkout share this single source; database failures are not masked with a stale price.
+Changes apply to newly created Stripe sessions; existing payments
 retain their original amount. The SKU/page count stays fixed at 20; changing it requires a new
 RPI template, not just a pricing edit. The default price is $35.99 with standard shipping.
+Legacy paid books with neither a linked payment order nor a paid-amount snapshot use
+the configured retail price as a compatibility fallback; recorded payment amounts always win.
 
-Set these backend variables to enable Resend (no additional SDK is required):
+Create an API token in the [Resend dashboard](https://resend.com/api-tokens), then
+set these backend variables to enable Resend (no additional SDK is required):
 
 ```env
 RESEND_API_KEY=<Resend API key>
@@ -186,19 +200,27 @@ RESEND_FROM_EMAIL=Stories We Wrote <noreply@storieswewrote.com>
 ADMIN_NOTIFICATION_EMAIL=storieswewrote777@gmail.com
 ```
 
+Legacy `SMTP_FROM_EMAIL` and `ADMIN_EMAIL_FOR_NOTIFICATIONS` are accepted only when
+the corresponding canonical value is empty. The default admin recipient is
+`storieswewrote777@gmail.com`; there is no default sender. Without an API key and a
+configured sender, email notifications are skipped.
+
 Verify the sender domain in Resend before production use. A test/restricted Resend account may
 only deliver to verified recipients; use test orders and approved inboxes before enabling real
 customer delivery. RPI sandbox credentials and Stripe test keys must be used together for testing.
 
 - New support messages are saved in MongoDB and emailed to the admin, with the customer as Reply-To.
 - Admin replies are emailed to the customer and saved only after successful delivery.
-- Submitted orders notify the customer and admin; shipped orders notify the customer.
+- Paid orders and submitted print orders are distinct events that notify the customer and admin;
+  shipped orders notify the customer.
 - Failed/rejected/cancelled orders and ambiguous submissions notify both.
 - Webhooks update order state even if email delivery fails. Notification content is saved before
   sending and reused unchanged on retries; successful deliveries are recorded per order/event/recipient.
   Resend idempotency keys suppress concurrent duplicate deliveries.
-  Failed order notifications can retry on a subsequent webhook; monitor Resend delivery logs.
-- Email content is plain text, and provider errors never include credentials or customer data in logs.
+  Failed print notifications can retry on a subsequent webhook. Payment confirmation is initiated
+  only by the atomic transition to paid, not repeated status lookups. Monitor Resend delivery logs.
+- Notifications and support replies are plain text, never executable HTML. Tracking links must
+  be HTTP(S). All delivery uses the same async Resend HTTP transport.
 
 `GET /api/health` reports RPI readiness under `integrations.rpiprint` (also `rpi_print`) and email
 configuration under `integrations.resend`, without exposing secret values.

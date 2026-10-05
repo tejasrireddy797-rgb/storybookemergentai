@@ -67,8 +67,11 @@ function Messages({ items, reload }) {
                         <div>
                             <p className="font-medium">{m.name} <span className="text-brand-ink2 font-normal">· {m.email}</span></p>
                             {m.subject && <p className="font-serif text-xl mt-0.5">{m.subject}</p>}
+                            <span className={`inline-block mt-2 px-2 py-0.5 rounded-full text-xs ${m.resolved ? "bg-brand-sage/15 text-brand-sageDark" : "bg-brand-gold/25 text-brand-sandDark"}`}>
+                                {m.resolved ? "Resolved" : "Open"}
+                            </span>
                         </div>
-                        <div className="flex items-center gap-3 text-xs text-brand-ink2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-brand-ink2">
                             {fmt(m.created_at)}
                             <Button size="sm" variant="outline" className="rounded-full h-8 gap-1.5" onClick={() => update(m, { read: !m.read })} data-testid={`admin-message-toggle-${m.id}`}>
                                 {m.read ? <Mail className="w-3.5 h-3.5" /> : <MailOpen className="w-3.5 h-3.5" />} {m.read ? "Mark unread" : "Mark read"}
@@ -104,8 +107,8 @@ function Pricing({ value, reload }) {
     const save = async (e) => {
         e.preventDefault();
         const cents = Number(amount);
-        if (!/^\d+$/.test(amount) || !Number.isInteger(cents) || cents < 50 || cents > 100000) {
-            toast.error("Enter a whole number from 50 to 100000 cents.");
+        if (!/^\d+$/.test(amount) || !Number.isInteger(cents) || cents < 50 || cents > 999999) {
+            toast.error("Enter a whole number from 50 to 999999 cents.");
             return;
         }
         setBusy(true);
@@ -121,7 +124,7 @@ function Pricing({ value, reload }) {
             <h2 className="font-serif text-2xl">Storybook · 20 pages</h2>
             <p className="mt-2 text-sm text-brand-ink2">Only the USD retail price is editable. One printed copy and standard shipping remain included; the page count and print SKU do not change.</p>
             <label htmlFor="print-amount" className="block mt-5 text-sm">Shipping-inclusive price (USD cents)</label>
-            <input id="print-amount" type="number" min="50" max="100000" step="1" required className="mt-2 rounded-lg border p-3 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input id="print-amount" type="number" min="50" max="999999" step="1" required className="mt-2 rounded-lg border p-3 w-full" value={amount} onChange={(e) => setAmount(e.target.value)} />
             <Button type="submit" disabled={busy || !value?.tiers} className="mt-4">{busy ? "Saving…" : "Save price"}</Button>
         </form>
     );
@@ -238,7 +241,9 @@ export default function Admin() {
     const load = async (which = tab) => {
         setLoading(true);
         try {
-            const [{ data: s }, { data: items }] = await Promise.all([api.get("/admin/stats"), api.get(`/admin/${which}`)]);
+            const requests = [api.get("/admin/stats")];
+            requests.push(which === "pricing" ? api.get("/admin/pricing") : api.get(`/admin/${which}`));
+            const [{ data: s }, { data: items }] = await Promise.all(requests);
             setStats(s);
             setData((d) => ({ ...d, [which]: items }));
         } catch (err) {
@@ -252,7 +257,7 @@ export default function Admin() {
 
     const items = data[tab] || [];
     return (
-        <PageShell wide eyebrow="Admin" title="Stories We Wrote dashboard" intro="Contact messages, orders, and stories that need a human look." testId="admin-page">
+        <PageShell wide eyebrow="Admin" title="Stories We Wrote dashboard" intro="Support tickets, orders, pricing, and stories that need a human look." testId="admin-page">
             {stats && <Stats stats={stats} />}
             <div className="mt-10 flex flex-wrap gap-2 border-b border-black/5 pb-3" data-testid="admin-tabs">
                 {TABS.map(([id, label, Icon]) => (

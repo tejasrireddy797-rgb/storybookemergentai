@@ -12,7 +12,7 @@ from database import db
 from email_service import notify_order
 from models import CheckoutPayload, CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE
+from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE, configured_pricing
 from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
 from storage import APP_NAME, get_object, put_object, scrub_object
 
@@ -39,14 +39,14 @@ def validate_shipping_address(address: ShippingAddress) -> None:
         raise ValueError("state_code is required for US addresses")
 
 
-def calculate_costs(page_count: int, quantity: int) -> dict:
+def calculate_costs(page_count: int, quantity: int, unit_price: float = STORYBOOK_RETAIL_PRICE) -> dict:
     if page_count not in ALLOWED_PAGE_COUNTS:
         raise ValueError(f"page_count must be {STORYBOOK_PAGE_COUNT}")
     if quantity < 1:
         raise ValueError("quantity must be at least 1")
     return {
-        "retail_unit_price": STORYBOOK_RETAIL_PRICE,
-        "retail_total": round(STORYBOOK_RETAIL_PRICE * quantity, 2),
+        "retail_unit_price": unit_price,
+        "retail_total": round(unit_price * quantity, 2),
     }
 
 
@@ -229,6 +229,11 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     email = body.contact_email or current.get("email") or ""
     if not email:
         raise HTTPException(status_code=422, detail="A contact email is required for print orders")
+    if not storybook.get("order_id"):
+        price = storybook.get("paid_amount")
+        if price is None:
+            price = (await configured_pricing(db))["tiers"][0]["print_amount"] / 100
+        costs = calculate_costs(body.page_count, body.quantity, float(price))
 
     owner_id = str(current["_id"])
     order_id = f"print-{uuid.uuid4().hex[:14]}"
@@ -428,6 +433,9 @@ async def rpiprint_webhook(request: Request):
     if not event.get("order_id"):
         raise HTTPException(status_code=400, detail="Webhook event missing order identifier")
 
+    existing = await db.print_orders.find_one(_provider_order_query(event["order_id"]))
+    if not existing:
+        raise HTTPException(status_code=404, detail="Print order not found for webhook event")
     update = {"updatedAt": utcnow_iso()}
     if event.get("status"):
         update["status"] = event["status"]

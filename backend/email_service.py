@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+from urllib.parse import urlsplit
 
 import requests
 
@@ -9,17 +10,29 @@ from database import db
 from rpiprint_service import FAILED_STATES
 
 logger = logging.getLogger(__name__)
+DEFAULT_ADMIN_EMAIL = "storieswewrote777@gmail.com"
 
 
 def is_configured() -> bool:
     return bool(
         (os.environ.get("RESEND_API_KEY") or "").strip()
-        and (os.environ.get("RESEND_FROM_EMAIL") or "").strip()
+        and sender_email()
     )
 
 
 def admin_email() -> str:
-    return (os.environ.get("ADMIN_NOTIFICATION_EMAIL") or "").strip()
+    return (
+        (os.environ.get("ADMIN_NOTIFICATION_EMAIL") or "").strip()
+        or (os.environ.get("ADMIN_EMAIL_FOR_NOTIFICATIONS") or "").strip()
+        or DEFAULT_ADMIN_EMAIL
+    )
+
+
+def sender_email() -> str:
+    return (
+        (os.environ.get("RESEND_FROM_EMAIL") or "").strip()
+        or (os.environ.get("SMTP_FROM_EMAIL") or "").strip()
+    )
 
 
 async def send_email(to: str, subject: str, text: str, *, idempotency_key=None, reply_to=None, sender=None) -> bool:
@@ -29,7 +42,7 @@ async def send_email(to: str, subject: str, text: str, *, idempotency_key=None, 
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     payload = {
-        "from": sender or os.environ["RESEND_FROM_EMAIL"].strip(),
+        "from": sender or sender_email(),
         "to": [to],
         "subject": subject,
         "text": text,
@@ -50,68 +63,96 @@ async def send_email(to: str, subject: str, text: str, *, idempotency_key=None, 
 
 
 async def notify_support(message: dict, message_id: str) -> bool:
+    subject = (message.get("subject") or "New message").replace("\r", " ").replace("\n", " ")
     return await send_email(
-        admin_email(), f"Support: {message.get('subject') or 'New message'}",
+        admin_email(), f"Support: {subject}",
         f"From: {message['name']} <{message['email']}>\n\n{message['message']}",
         idempotency_key=f"support-{message_id}", reply_to=message["email"],
     )
 
 
-async def notify_order(order_id, status: str) -> None:
+async def notify_order(order_id, status: str, *, collection=None, email=None) -> None:
     if not is_configured():
         return
     status = status.upper()
     if status in FAILED_STATES or status == "NEEDS_REVIEW":
         kind, subject = "issue", "Your storybook print order needs attention"
-    elif status in {"SHIPPED", "DISPATCHED", "IN_TRANSIT"}:
+    elif status in {"SHIPPED", "DISPATCHED", "IN_TRANSIT", "FULFILLED", "COMPLETE", "COMPLETED"}:
         kind, subject = "shipped", "Your storybook has shipped"
+    elif status == "PAID":
+        kind, subject = "paid", "Your storybook payment is confirmed"
     else:
         kind, subject = "placed", "Your storybook order was submitted"
     try:
-        order = await db.print_orders.find_one({"_id": order_id})
+        collection = collection if collection is not None else db.print_orders
+        order = await collection.find_one({"_id": order_id})
         if not order:
             return
         customer_order_id = order.get("orderId") or order.get("order_id") or str(order_id)
         text = f"Order: {customer_order_id}\nStatus: {status}\n"
         if kind == "placed":
             text += "Submitted to RPI Print. Print-file validation is still pending.\n"
+        elif kind == "paid":
+            text += f"Storybook: {order.get('storybook_title') or 'Your storybook'}\n"
+            if order.get("amount") is not None:
+                text += f"Paid: USD {order['amount']:.2f}\n"
+            text += "Review and approve your completed book before submitting it for print.\n"
         elif kind == "issue":
             text += "Please contact support; do not place a duplicate order.\n"
         tracking = order.get("trackingInfo") or order.get("tracking_info") or {}
-        if tracking.get("tracking_number"):
-            text += f"Tracking number: {tracking['tracking_number']}\n"
+        number = tracking.get("tracking_number") or tracking.get("number")
+        if number:
+            text += f"Tracking number: {number}\n"
+        tracking_url = str(tracking.get("tracking_url") or tracking.get("url") or "")
+        if urlsplit(tracking_url).scheme in {"http", "https"}:
+            text += f"Tracking URL: {tracking_url}\n"
         if tracking.get("carrier"):
             text += f"Carrier: {tracking['carrier']}\n"
-        recipients = {"customer": order.get("email", "")}
+        recipients = {"customer": email or order.get("email", "")}
         if kind != "shipped":
             recipients["admin"] = admin_email()
         for audience, recipient in recipients.items():
+            if audience == "admin" and recipient == recipients["customer"]:
+                continue
             marker = f"{kind}_{audience}"
             if not recipient or marker in order.get("email_notifications", {}):
                 continue
             payload = order.get("email_notification_payloads", {}).get(marker)
             if not payload:
                 field = f"email_notification_payloads.{marker}"
-                await db.print_orders.update_one(
+                await collection.update_one(
                     {"_id": order_id, field: {"$exists": False}},
                     {"$set": {field: {
                         "to": recipient, "subject": subject, "text": text,
-                        "sender": os.environ["RESEND_FROM_EMAIL"].strip(),
+                        "sender": sender_email(),
                     }}},
                 )
                 # Concurrent callbacks must reuse the first stored body for this key,
                 # even when status or tracking has changed after a delivery timeout.
-                saved = await db.print_orders.find_one({"_id": order_id})
+                saved = await collection.find_one({"_id": order_id})
                 if not saved or marker in saved.get("email_notifications", {}):
                     continue
                 payload = saved["email_notification_payloads"][marker]
             if await send_email(
                 payload["to"], payload["subject"], payload["text"], sender=payload["sender"],
-                idempotency_key=f"print-{order_id}-{marker}",
+                idempotency_key=f"{'payment' if kind == 'paid' else 'print'}-{order_id}-{marker}",
             ):
-                await db.print_orders.update_one(
+                await collection.update_one(
                     {"_id": order_id},
                     {"$set": {f"email_notifications.{marker}": True}},
                 )
     except Exception:  # noqa: BLE001
         logger.exception("Could not send print-order notification")
+
+
+async def notify_paid(order: dict, database) -> None:
+    if not is_configured():
+        return
+    try:
+        from bson import ObjectId
+        user_id = order.get("user_id", "")
+        user = await database.users.find_one({"_id": ObjectId(user_id)}) if ObjectId.is_valid(user_id) else None
+        if user and user.get("email"):
+            await notify_order(order["_id"], "PAID", collection=database.orders, email=user["email"])
+    except Exception:
+        logger.exception("Could not send payment notification")
