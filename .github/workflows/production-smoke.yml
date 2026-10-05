@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: production-smoke
+  cancel-in-progress: false
+
 jobs:
   smoke-check:
     runs-on: ubuntu-latest

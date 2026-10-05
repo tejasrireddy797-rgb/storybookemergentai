@@ -59,11 +59,22 @@ describe("public copy regressions", () => {
         const Landing = require("./Landing").default;
         const markup = renderToStaticMarkup(<Landing />);
 
-        expect(markup).toContain('src="/storybook-father-child.svg"');
+        expect(markup).toContain('src="/hero-illustration.svg"');
         expect(markup).toContain('alt="Illustrated father and child reading a storybook together"');
         expect(markup).toContain('data-testid="hero-sample"');
         expect(markup).not.toContain("images.unsplash.com/photo-1758687126981-417a59c589a9");
-        expect(fs.existsSync(path.resolve(__dirname, "../../public/storybook-father-child.svg"))).toBe(true);
+        expect(fs.existsSync(path.resolve(__dirname, "../../public/hero-illustration.svg"))).toBe(true);
+        const container = document.createElement("div");
+        container.innerHTML = markup;
+        const artwork = container.querySelector('[data-testid="hero-artwork"]');
+        const sample = artwork.querySelector('[data-testid="hero-sample"]');
+        expect(artwork.classList.contains("isolate")).toBe(true);
+        expect(artwork.classList.contains("sm:pb-64")).toBe(true);
+        expect(sample.classList.contains("relative")).toBe(true);
+        expect(sample.classList.contains("sm:absolute")).toBe(true);
+        expect(sample.classList.contains("sm:right-0")).toBe(true);
+        expect(sample.classList.contains("z-20")).toBe(true);
+        expect(sample.className).not.toMatch(/-right-|-left-/);
     });
 
     test("viewer generation step uses neutral language", () => {

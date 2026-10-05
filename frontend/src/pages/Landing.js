@@ -22,8 +22,8 @@ export default function Landing() {
 
             {/* Hero */}
             <section className="relative max-w-6xl mx-auto px-6 pt-16 pb-24">
-                <div className="grid lg:grid-cols-2 gap-12 items-center">
-                    <div>
+                <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+                    <div className="min-w-0">
                         <motion.p
                             variants={fadeUp} initial="hidden" animate="show"
                             className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-5"
@@ -65,24 +65,25 @@ export default function Landing() {
                     <motion.div
                         initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
                         transition={{ duration: 0.7, delay: 0.2 }}
-                        className="relative"
+                        className="relative isolate min-w-0 w-full max-w-xl mx-auto sm:pb-64"
+                        data-testid="hero-artwork"
                     >
-                        <div className="rounded-[2rem] overflow-hidden soft-shadow border border-black/5 rotate-1">
+                        <div className="relative z-0 rounded-[2rem] overflow-hidden soft-shadow border border-black/5">
                             <img
-                                src="/storybook-father-child.svg"
+                                src="/hero-illustration.svg"
                                 alt="Illustrated father and child reading a storybook together"
                                 width="1200"
                                 height="900"
-                                className="w-full h-[460px] object-cover object-center"
+                                className="w-full h-auto aspect-[4/3] object-contain"
                             />
                         </div>
-                        <div className="absolute -bottom-6 -left-6 bg-white rounded-2xl p-5 soft-shadow border border-black/5 max-w-[220px] -rotate-2 hidden sm:block">
+                        <div className="absolute bottom-16 left-0 z-10 bg-white rounded-2xl p-4 soft-shadow border border-black/5 max-w-[150px] hidden sm:block">
                             <Feather className="w-5 h-5 text-brand-gold mb-2" />
                             <p className="font-serif text-lg leading-snug">Where memories become stories.</p>
                         </div>
                         {/* Real generated sample */}
                         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.6 }}
-                            className="absolute -bottom-10 -right-4 sm:-right-8 w-[250px] sm:w-[290px] bg-[#fffdf9] rounded-2xl soft-shadow border border-black/5 overflow-hidden rotate-2"
+                            className="relative z-20 mt-6 ml-auto w-full max-w-[290px] sm:absolute sm:bottom-0 sm:right-0 sm:mt-0 bg-[#fffdf9] rounded-2xl soft-shadow border border-black/5 overflow-hidden"
                             data-testid="hero-sample">
                             <div className="relative">
                                 <img src="/samples/sample-illustration.jpg" alt="A real storybook page illustrated from a family photo" className="w-full h-40 sm:h-48 object-cover" />

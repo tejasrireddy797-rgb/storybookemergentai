@@ -67,6 +67,15 @@ def test_health_check_fails_for_degraded_database_or_unready_integration(health)
             production_smoke._check_health("https://api.example/api/health")
 
 
+@pytest.mark.parametrize("integration,field", production_smoke.REQUIRED_INTEGRATIONS)
+def test_health_check_requires_each_integration_flag(integration, field):
+    health = health_payload()
+    health["integrations"][integration][field] = False
+    with patch.object(production_smoke, "_get", return_value=health):
+        with pytest.raises(production_smoke.SmokeCheckError, match=f"{integration}.{field} is not ready"):
+            production_smoke._check_health("https://api.example/api/health")
+
+
 def test_health_check_does_not_log_response_payload_or_secrets(capsys):
     sensitive = "private-health-payload"
     with patch.object(production_smoke, "_get", return_value={
@@ -124,3 +133,6 @@ def test_render_and_actions_monitoring_use_the_bounded_smoke_check():
     assert "python backend/production_smoke.py" in workflow
     assert "vars.PRODUCTION_FRONTEND_URL" in workflow
     assert "vars.PRODUCTION_BACKEND_URL" in workflow
+    assert "timeout-minutes: 3" in workflow
+    assert "group: production-smoke" in workflow
+    assert "cancel-in-progress: false" in workflow
