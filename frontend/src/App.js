@@ -22,6 +22,7 @@ import Contact from "@/pages/Contact";
 import Legal from "@/pages/Legal";
 import Gift from "@/pages/Gift";
 import Admin from "@/pages/Admin";
+import AdminLogin from "@/pages/AdminLogin";
 import { useAuth } from "@/context/AuthContext";
 
 const guard = (el) => <ProtectedRoute>{el}</ProtectedRoute>;
@@ -35,7 +36,7 @@ function isAdminUser(user) {
 function AdminRoute({ children }) {
     const { user, ready } = useAuth();
     if (!ready) return null;
-    if (!user) return <Navigate to="/login" replace />;
+    if (!user) return <Navigate to="/admin/login" replace />;
     if (!isAdminUser(user)) return <Navigate to="/dashboard" replace />;
     return children;
 }
@@ -72,6 +73,7 @@ function App() {
                         <Route path="/download/:id" element={guard(<Download />)} />
                         <Route path="/keepsake/:id" element={guard(<Download />)} />
                         <Route path="/print/:id" element={guard(<PrintStorybook />)} />
+                        <Route path="/admin/login" element={<AdminLogin />} />
                         <Route path="/admin" element={<AdminRoute><Admin /></AdminRoute>} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>

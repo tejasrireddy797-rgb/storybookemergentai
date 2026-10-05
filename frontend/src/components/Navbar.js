@@ -29,7 +29,7 @@ export default function Navbar() {
                 </Link>
 
                 <div className="hidden md:flex items-center gap-7">
-                    {LINKS.map(([label, to]) => (
+                    {user?.role !== "admin" && LINKS.map(([label, to]) => (
                         <NavLink key={to} to={to} end={to === "/"} className={navClass}
                             data-testid={`nav-${label.toLowerCase()}`}>
                             {label}
@@ -38,7 +38,17 @@ export default function Navbar() {
                 </div>
 
                 <div className="flex items-center gap-2 sm:gap-4">
-                    {user ? (
+                    {user?.role === "admin" ? (
+                        <>
+                            <Link to="/admin" className="text-sm font-medium text-brand-gold hover:text-brand-sandDark transition-colors" data-testid="nav-admin">
+                                Admin
+                            </Link>
+                            <button onClick={logout} className="p-2 text-brand-ink2 hover:text-brand-ink transition-colors"
+                                data-testid="nav-logout" title="Sign out">
+                                <LogOut className="w-5 h-5" />
+                            </button>
+                        </>
+                    ) : user ? (
                         <>
                             <Link to="/dashboard" className="hidden sm:inline text-sm font-medium text-brand-ink2 hover:text-brand-ink transition-colors"
                                 data-testid="nav-library">
@@ -80,12 +90,12 @@ export default function Navbar() {
             </nav>
             {open && (
                 <div className="md:hidden border-t border-black/5 bg-brand-bg px-6 py-4 flex flex-col gap-3" data-testid="nav-mobile-menu">
-                    {LINKS.map(([label, to]) => (
+                    {user?.role !== "admin" && LINKS.map(([label, to]) => (
                         <NavLink key={to} to={to} end={to === "/"} className={navClass} onClick={() => setOpen(false)}>
                             {label}
                         </NavLink>
                     ))}
-                    {user && (
+                    {user && user.role !== "admin" && (
                         <>
                             <Link to="/dashboard" className="text-sm font-medium text-brand-ink2" onClick={() => setOpen(false)}>My Storybooks</Link>
                             <Link to="/orders" className="text-sm font-medium text-brand-ink2" onClick={() => setOpen(false)}>My Orders</Link>

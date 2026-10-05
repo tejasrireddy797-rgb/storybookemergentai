@@ -173,8 +173,8 @@ both PDFs, persists the order before submission, submits to RPI, and returns the
 An optional `stripe_payment_id` must match a paid transaction for that customer and book.
 An arbitrary successful payment is not accepted as proof of purchase.
 
-Admins use the existing `/login` page with the account seeded by `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
-then open `/admin`. All admin APIs require an admin role. The dashboard includes retail pricing,
+Admins sign in at `/admin/login` with the account seeded by `ADMIN_EMAIL`/`ADMIN_PASSWORD`,
+then land on the `/admin` dashboard (admin users see only admin navigation). All admin APIs require an admin role. The dashboard includes retail pricing,
 support messages/replies/resolution, payment orders, and RPI fulfillment status/tracking.
 `PUT /api/admin/pricing` accepts `{"print_amount": 3599}` (integer USD cents, 50–999999).
 Changes are persisted as integer `print_amount` in MongoDB `settings`, document `_id: "pricing"`.
@@ -210,7 +210,7 @@ only deliver to verified recipients; use test orders and approved inboxes before
 customer delivery. RPI sandbox credentials and Stripe test keys must be used together for testing.
 
 - New support messages are saved in MongoDB and emailed to the admin, with the customer as Reply-To.
-- Admin replies are emailed to the customer and saved only after successful delivery.
+- Admin replies are emailed to the customer and saved (with admin and timestamp) only after successful delivery; a reply also marks the ticket resolved.
 - Paid orders and submitted print orders are distinct events that notify the customer and admin;
   shipped orders notify the customer.
 - Failed/rejected/cancelled orders and ambiguous submissions notify both.
