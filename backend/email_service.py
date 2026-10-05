@@ -71,6 +71,58 @@ async def notify_support(message: dict, message_id: str) -> bool:
     )
 
 
+async def send_support_reply(
+    customer_email: str,
+    customer_name: str,
+    subject: str,
+    original_message: str,
+    reply_text: str,
+) -> bool:
+    """Send support reply email to customer with contact information."""
+    if not is_configured():
+        logger.warning("Email service not configured; skipping support reply")
+        return False
+    
+    text = f"""Hi {customer_name},
+
+Thank you for contacting Stories We Wrote! We've reviewed your message and have a response below.
+
+---
+
+YOUR MESSAGE
+Subject: {subject}
+{original_message}
+
+---
+
+OUR REPLY
+
+{reply_text}
+
+---
+
+NEED TO REACH US?
+
+⚠️ Please note: This email address does not receive replies. If you have any follow-up questions, please send an email directly to:
+
+📧 storieswewrote777@gmail.com
+
+We'll be happy to help!
+
+Best regards,
+Stories We Wrote Support Team
+storieswewrote.com
+"""
+    
+    return await send_email(
+        customer_email,
+        f"Re: {subject}",
+        text,
+        idempotency_key=f"reply-{customer_email}-{len(reply_text)}",
+        reply_to=admin_email(),
+    )
+
+
 async def notify_order(order_id, status: str, *, collection=None, email=None) -> None:
     if not is_configured():
         return
