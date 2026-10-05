@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { STORYBOOK, bookPrice, isCurrentStorybookFormat, money } from "@/lib/options";
+import { STORYBOOK, isCurrentStorybookFormat, money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Loader2, ShieldCheck, Printer } from "lucide-react";
 import { toast } from "sonner";
@@ -12,11 +12,19 @@ export default function Checkout() {
     const [params] = useSearchParams();
     const navigate = useNavigate();
     const [book, setBook] = useState(null);
+    const [price, setPrice] = useState(STORYBOOK.price);
     const [paying, setPaying] = useState(false);
 
     useEffect(() => {
         api.get(`/storybooks/${id}`).then(({ data }) => setBook(data)).catch(() => navigate("/dashboard"));
     }, [id, navigate]);
+
+    useEffect(() => {
+        api.get("/pricing").then(({ data }) => {
+            const current = data?.tiers?.find((tier) => tier.id === STORYBOOK.id);
+            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK.price);
+        }).catch(() => {});
+    }, []);
 
     useEffect(() => {
         if (params.get("cancelled")) toast.info("Payment cancelled — your storybook is still saved.");
@@ -48,7 +56,7 @@ export default function Checkout() {
         );
     }
 
-    const total = bookPrice(book);
+    const total = price;
     const legacyFormat = !isCurrentStorybookFormat(book);
 
     return (
@@ -78,7 +86,7 @@ export default function Checkout() {
                 <div className="bg-brand-sageDark text-white rounded-2xl p-7 soft-shadow" data-testid="order-summary">
                     <h2 className="font-serif text-2xl font-medium">Order summary</h2>
                     <dl className="mt-5 space-y-3 text-sm">
-                        <div className="flex justify-between"><dt>{STORYBOOK.name} · {STORYBOOK.pages} pages · one printed copy</dt><dd data-testid="summary-tier-price">{money(STORYBOOK.price)}</dd></div>
+                        <div className="flex justify-between"><dt>{STORYBOOK.name} · {STORYBOOK.pages} pages · one printed copy</dt><dd data-testid="summary-tier-price">{money(price)}</dd></div>
                         <div className="flex justify-between border-t border-white/15 pt-3 text-base font-semibold">
                             <dt>Pay now</dt><dd data-testid="summary-total">{money(total)}</dd>
                         </div>

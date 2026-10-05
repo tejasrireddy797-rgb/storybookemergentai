@@ -53,12 +53,13 @@ export default function PrintStorybook() {
     const [submitting, setSubmitting] = useState(false);
     const [confirmation, setConfirmation] = useState(null);
     const [form, setForm] = useState(blankPrintOrderForm);
+    const [price, setPrice] = useState(STORYBOOK_PRICE);
 
     const storybookOrders = useMemo(
         () => orders.filter((order) => matchesStorybookPrintOrder(order, id)),
         [orders, id],
     );
-    const unitPrice = STORYBOOK_PRICE;
+    const unitPrice = price;
     const merchandiseTotal = unitPrice;
     const legacyFormat = Boolean(book) && !isCurrentStorybookFormat(book);
 
@@ -71,6 +72,13 @@ export default function PrintStorybook() {
         setConfirmation(null);
         setForm(blankPrintOrderForm);
     }, [id]);
+
+    useEffect(() => {
+        api.get("/pricing").then(({ data }) => {
+            const current = data?.tiers?.[0];
+            if (current) setPrice(current.print_price ?? current.price ?? STORYBOOK_PRICE);
+        }).catch(() => {});
+    }, []);
 
     useEffect(() => {
         let active = true;

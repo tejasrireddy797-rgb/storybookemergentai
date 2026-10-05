@@ -107,6 +107,7 @@ def _body(**overrides):
 def test_calculate_costs_only_supports_the_20_page_storybook():
     costs = calculate_costs(20, 1)
     assert costs == {"retail_unit_price": 35.99, "retail_total": 35.99}
+    assert calculate_costs(20, 1, 42.5) == {"retail_unit_price": 42.5, "retail_total": 42.5}
     for pages in (5, 10, 15, 21):
         with pytest.raises(ValueError):
             calculate_costs(pages, 1)
@@ -528,10 +529,15 @@ class _WebhookRequest:
         return self._payload
 
 
-def _webhook_db(monkeypatch, matched=1):
+def _webhook_db(monkeypatch, matched=1, existing=None):
     updates = []
 
     class _PrintOrders:
+        async def find_one(self, _query):
+            if not matched:
+                return None
+            return existing or {"orderId": "print-abc", "email": "", "status": "SUBMITTED", "trackingInfo": {}}
+
         async def update_one(self, query, update):
             updates.append((query, update))
             return type("Res", (), {"matched_count": matched})()
@@ -568,6 +574,37 @@ def test_rpi_webhook_returns_404_when_order_missing(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest(payload)))
     assert exc.value.status_code == 404
+
+
+@pytest.mark.parametrize("event,notification", [
+    (
+        {"order_id": "print-abc", "status": "SHIPPED", "tracking_info": {"tracking_number": "T-123"}},
+        "shipment",
+    ),
+    (
+        {"order_id": "print-abc", "status": "FAILED", "message": "Print file rejected"},
+        "issue",
+    ),
+])
+def test_rpi_webhook_sends_customer_notifications(monkeypatch, event, notification):
+    calls = []
+    existing = {
+        "orderId": "print-abc", "email": "jane@example.com", "status": "SUBMITTED", "trackingInfo": {},
+    }
+    _webhook_db(monkeypatch, existing=existing)
+    monkeypatch.setattr(print_orders.rpiprint_service, "parse_webhook", lambda _payload: event)
+    monkeypatch.setattr(
+        print_orders, "send_shipment_notification",
+        lambda *args: calls.append(("shipment", *args)),
+    )
+    monkeypatch.setattr(
+        print_orders, "send_order_issue_notification",
+        lambda *args: calls.append(("issue", *args)),
+    )
+
+    assert asyncio.run(print_orders.rpiprint_webhook(_WebhookRequest({}))) == {"ok": True}
+    assert calls and calls[0][0] == notification
+    assert calls[0][1] == "jane@example.com"
 
 
 @pytest.mark.parametrize("handler", ["printful_webhook_alias", "printify_webhook_alias", "prodigi_webhook_alias"])

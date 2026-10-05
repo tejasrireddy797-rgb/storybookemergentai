@@ -19,7 +19,7 @@ export default function Pricing() {
 
     return (
         <PageShell wide eyebrow="Simple, honest pricing" title={`One ${STORYBOOK.name}. One price.`}
-            intro="Preview your complete 20-page storybook free. Edit basic cover details, then pay $35.99 to print."
+            intro={`Preview your complete 20-page storybook free. Edit basic cover details, then pay ${money(price)} to print.`}
             testId="pricing-page">
             <div className="max-w-xl mx-auto" data-testid="pricing-tiers">
                 <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}

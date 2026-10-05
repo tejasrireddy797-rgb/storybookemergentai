@@ -1,3 +1,7 @@
+import logging
+
+logger = logging.getLogger(__name__)
+
 # Stories We Wrote sells exactly one product: the printed "Storybook".
 # 20 printed interior story pages, plus a separate wraparound hardcover with a
 # photo + recipient name on the front and a photo + occasion message on the back.
@@ -35,13 +39,39 @@ def tier_for_pages(pages: int) -> dict:
 
 
 def public_pricing() -> dict:
+    return public_pricing_at(STORYBOOK_RETAIL_PRICE)
+
+
+def public_pricing_at(price: float) -> dict:
+    amount = int(round(float(price) * 100))
+    storybook = {
+        **STORYBOOK,
+        "print_amount": amount,
+    }
     return {
         "currency": "usd",
         "print_shipping_price": PRINT_SHIPPING_PRICE,
         "tiers": [{
-            **STORYBOOK,
-            "price": STORYBOOK_PRINT_AMOUNT / 100,
-            "print_price": STORYBOOK_PRINT_AMOUNT / 100,
+            **storybook,
+            "price": amount / 100,
+            "print_price": amount / 100,
         }],
         "addons": [],
     }
+
+
+async def current_storybook_price() -> float:
+    from database import db
+
+    if db is None:
+        return STORYBOOK_RETAIL_PRICE
+    try:
+        settings = await db.app_settings.find_one({"_id": "pricing"})
+    except Exception:  # noqa: BLE001
+        logger.warning("could not load saved pricing; using the default price")
+        return STORYBOOK_RETAIL_PRICE
+    try:
+        price = float(settings.get("storybook_price")) if settings else STORYBOOK_RETAIL_PRICE
+    except (TypeError, ValueError):
+        return STORYBOOK_RETAIL_PRICE
+    return price if 0 < price <= 9999.99 else STORYBOOK_RETAIL_PRICE
