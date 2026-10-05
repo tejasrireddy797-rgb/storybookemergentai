@@ -569,6 +569,29 @@ async def generate_storybook(
     }
 
 
+async def retry_failed_illustrations(
+    book: dict, data: CreateStoryInput, refs: list[str] | None, page_numbers: list[int],
+) -> dict:
+    """Re-illustrate only the given failed pages, keeping the story text and every other image."""
+    pages = [dict(p) for p in book.get("pages", [])]
+    targets = sorted({n for n in page_numbers if 1 <= n <= len(pages)})
+    if not targets:
+        raise ValueError("No failed illustrations to retry")
+    images, new_flags = await _illustrate_pages([pages[n - 1] for n in targets], data, refs, 0)
+    new_flags = [{**flag, "page": targets[flag["page"]]} for flag in new_flags]
+    for number, image in zip(targets, images):
+        pages[number - 1]["image_base64"] = image
+        pages[number - 1]["image_reviewed"] = bool(image) and not any(
+            f["page"] == number and not f["resolved"] for f in new_flags
+        )
+    flags = [f for f in book.get("review_flags", []) if f.get("page") not in targets] + new_flags
+    return {
+        "pages": pages,
+        "review_flags": flags,
+        "needs_review": any(not f.get("resolved", True) for f in flags),
+    }
+
+
 async def complete_storybook(
     book: dict, data: CreateStoryInput, refs: list[str] | None = None,
     *, on_page_ready: Callable[[int, dict, list[dict]], Awaitable[None]] | None = None,

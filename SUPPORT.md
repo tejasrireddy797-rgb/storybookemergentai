@@ -68,6 +68,7 @@ to the outbound sender will reach support. This change documents, rather than ch
 | Symptom | Check / safe next step |
 | --- | --- |
 | Generation stuck/failed or flagged | Book status, review flags, Render/OpenAI availability and quota. Preserve records; do not repeatedly regenerate at customer expense or expose photos/prompts. |
+| Unpaid preview shows "Illustration generation failed for page …" | The customer can click **Retry Illustration Generation** (`POST /api/storybooks/{id}/retry-generation`). It re-illustrates only the failed/flagged pages of the same book, keeps text and details, uses no daily preview, and can be repeated. Logs show `retry generation initiated for book {id}`. Paid books are not retried this way; use the admin regenerate flow. |
 | Payment cancelled/failed | Stripe event/session in the correct mode and account, book ownership, server price, signed webhook delivery. Do not treat the return URL as proof of payment or ask the customer to pay again until reconciled. |
 | Paid but printing blocked | Book must be ready, current 20-page format, paid, explicitly approved, and unclaimed. Check health `rpiprint.problems` and webhook fields. A configured flag does not validate credentials. |
 | RPI rejects a file/address | Compare webhook/local status and RPI record; verify the SKU-specific PDF dimensions/page count/bleed/spine and address. A later `FAILED` status is possible after initial acceptance. Escalate before reprinting. |

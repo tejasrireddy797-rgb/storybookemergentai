@@ -5,10 +5,11 @@ import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import BookReader from "@/components/BookReader";
 import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
-import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer } from "lucide-react";
+import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer, RefreshCw } from "lucide-react";
 
 export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
 const awaitingIllustrations = (book) => book.status === "generating" || (book.status === "ready" && book.is_paid && book.is_preview);
+const canRetryIllustrations = (book) => book.status === "failed" && Boolean(book.needs_review) && !book.is_paid;
 
 export default function Viewer() {
     const { id } = useParams();
@@ -20,14 +21,21 @@ export default function Viewer() {
     const [saving, setSaving] = useState(false);
     const [progress, setProgress] = useState([0, 0, ""]);
     const [tick, setTick] = useState(0);
+    const [reload, setReload] = useState(0);
+    const [retrying, setRetrying] = useState(false);
+    const [retryError, setRetryError] = useState("");
 
     useEffect(() => {
-        let timer;
-        let active = true;
         setBook(null);
         setDraft(null);
         setLoadError("");
         setTick(0);
+        setRetryError("");
+    }, [id]);
+
+    useEffect(() => {
+        let timer;
+        let active = true;
         const load = async () => {
             try {
                 const { data } = await api.get(`/storybooks/${id}`);
@@ -43,7 +51,22 @@ export default function Viewer() {
         };
         load();
         return () => { active = false; clearTimeout(timer); };
-    }, [id]);
+    }, [id, reload]);
+
+    const retryIllustrations = async () => {
+        setRetrying(true);
+        setRetryError("");
+        try {
+            const { data } = await api.post(`/storybooks/${id}/retry-generation`);
+            setBook(data);
+            setTick(0);
+            setReload((r) => r + 1);
+        } catch (err) {
+            setRetryError(formatApiErrorDetail(err));
+        } finally {
+            setRetrying(false);
+        }
+    };
 
     if (loadError)
         return (
@@ -89,6 +112,18 @@ export default function Viewer() {
                         <>
                             <p className="text-brand-ink2 mt-3">Your payment is recorded. Please contact support for help completing this storybook; you do not need to pay again or start a new preview.</p>
                             <Button onClick={() => navigate("/contact")} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6" data-testid="viewer-support">Contact support</Button>
+                        </>
+                    ) : canRetryIllustrations(book) ? (
+                        <>
+                            <p className="text-sm text-brand-ink2 mt-3">Retrying keeps your story, details, and photos. It's free and doesn&apos;t use another preview.</p>
+                            {retryError && <p role="alert" className="text-sm text-destructive mt-3" data-testid="viewer-retry-error">{retryError}</p>}
+                            <Button onClick={retryIllustrations} disabled={retrying} className="mt-6 rounded-full bg-brand-sand text-white h-11 px-6 gap-2" data-testid="viewer-retry-generation">
+                                {retrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Retry Illustration Generation
+                            </Button>
+                            <div className="mt-4 flex flex-wrap items-center justify-center gap-4 text-sm">
+                                <Link to="/contact" className="underline text-brand-ink2" data-testid="viewer-support">Contact support</Link>
+                                <button type="button" onClick={() => navigate("/create")} className="underline text-brand-ink2" data-testid="viewer-try-again">Start again (uses a new preview)</button>
+                            </div>
                         </>
                     ) : (
                         <>

@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook, retry_failed_illustrations  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -352,7 +352,7 @@ def _image_failure_error(missing_slots: list[int], paid: bool = False) -> str:
         targets = f"{', '.join(labels[:-1])}, and {labels[-1]}"
     next_step = (
         "Please contact support to complete your paid storybook; you do not need to create or purchase another book."
-        if paid else "Please retry creating this storybook."
+        if paid else "Please retry illustration generation; your story and details are kept, and no new preview is used."
     )
     return f"Illustration generation failed for {targets}. {next_step}"
 
@@ -479,6 +479,7 @@ async def _checkpoint_paid_page(book_id: ObjectId, token: str, number: int, page
 async def _run_generation(
     book_id: ObjectId, body: CreateStoryInput, user_id: str,
     paid_book: dict | None = None, completion_token: str | None = None,
+    retry_book: dict | None = None,
 ):
     if paid_book and not completion_token:
         return
@@ -489,9 +490,14 @@ async def _run_generation(
                 await _checkpoint_paid_page(book_id, completion_token, number, page, flags)
 
             generated = await complete_storybook(paid_book, body, refs, on_page_ready=checkpoint)
+        elif retry_book:
+            generated = await retry_failed_illustrations(retry_book, body, refs, _retryable_page_numbers(retry_book))
         else:
             generated = await generate_storybook(body, refs, preview_only=True)
-        generated.update(await _load_cover_images(body, user_id, refs))
+        covers = await _load_cover_images(body, user_id, refs)
+        if retry_book:
+            covers = {key: value or retry_book.get(key, "") for key, value in covers.items()}
+        generated.update(covers)
         missing_slots = _missing_image_slots({"generation_input": body.model_dump(), **(paid_book or {}), **generated})
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
@@ -514,7 +520,7 @@ async def _run_generation(
                     "error": (
                         "Illustration review is still pending for your paid storybook. Please contact support; no new purchase is needed."
                         if paid_book else
-                        "Illustration review is still pending for one or more images. Please retry creating this storybook."
+                        "Illustration review is still pending for one or more images. Please retry illustration generation; your story and details are kept, and no new preview is used."
                     ),
                 }, completion_token,
             )
@@ -532,6 +538,20 @@ async def _run_generation(
             if paid_book else "Our story engine is temporarily unavailable. Please try again a little later."
         )
         await _save_generation(book_id, {"status": "failed", "error": msg}, completion_token)
+
+
+def _retryable_page_numbers(book: dict) -> list[int]:
+    pages = book.get("pages") or []
+    numbers = {
+        idx for idx, page in enumerate(pages, start=1)
+        if (page.get("image_base64") or "").strip() in ("", FALLBACK_IMAGE_DATA_URL)
+    }
+    numbers.update(
+        flag["page"] for flag in (book.get("review_flags") or [])
+        if isinstance(flag, dict) and isinstance(flag.get("page"), int)
+        and 1 <= flag["page"] <= len(pages) and not flag.get("resolved", True)
+    )
+    return sorted(numbers)
 
 
 async def _completion_heartbeat(book_id: ObjectId, token: str, worker):
@@ -783,6 +803,35 @@ async def get_storybook(book_id: str, current=Depends(get_current_user)):
     doc = await _coerce_ready_without_images(doc)
     book = Storybook.from_mongo(doc)
     return book.model_dump(by_alias=False)
+
+
+@api_router.post("/storybooks/{book_id}/retry-generation", status_code=202)
+async def retry_storybook_generation(book_id: str, current=Depends(get_current_user)):
+    doc = await _owned_book(book_id, current)
+    uid = str(current["_id"])
+    if doc.get("is_paid"):
+        raise HTTPException(status_code=409, detail="Paid storybooks are completed by our support team. Please contact support; no new purchase is needed.")
+    if doc.get("status") != "failed" or not doc.get("needs_review"):
+        raise HTTPException(status_code=409, detail="Only storybooks with failed illustrations can be retried")
+    if not doc.get("generation_input") or not _retryable_page_numbers(doc):
+        raise HTTPException(status_code=409, detail="This storybook can't be retried. Please contact support for help.")
+    generating = await db.storybooks.count_documents({"user_id": uid, "status": "generating"})
+    if generating >= MAX_CONCURRENT_GENERATIONS:
+        raise HTTPException(status_code=429, detail="You already have storybooks being created. Please wait for them to finish.")
+    # Retries reuse the same book, so no preview quota is claimed and no payment is required.
+    claimed = await db.storybooks.find_one_and_update(
+        {"_id": doc["_id"], "user_id": uid, "status": "failed", "needs_review": True, "is_paid": {"$ne": True}},
+        {"$set": {"status": "generating", "error": ""}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not claimed:
+        raise HTTPException(status_code=409, detail="This storybook changed. Please refresh and try again.")
+    logger.info("retry generation initiated for book %s", book_id)
+    body = CreateStoryInput.model_validate(claimed["generation_input"])
+    task = asyncio.create_task(_run_generation(claimed["_id"], body, uid, retry_book=claimed))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return Storybook.from_mongo(claimed).model_dump(by_alias=False)
 
 
 @api_router.get("/storybooks/{book_id}/download")

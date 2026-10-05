@@ -247,6 +247,46 @@ describe("preview and final print review", () => {
         expect(mockNavigate).toHaveBeenCalledWith("/contact");
     });
 
+    test("failed preview illustrations offer a free retry that polls until the preview is ready", async () => {
+        jest.useFakeTimers();
+        const failed = { ...book, status: "failed", needs_review: true, error: "Illustration generation failed for page 4 and page 9." };
+        const states = [failed, { ...book, status: "generating" }, failed, { ...book, status: "generating" }, book];
+        api.get.mockImplementation((path) => Promise.resolve({ data: path === "/pricing"
+            ? { tiers: [{ id: "storybook", print_amount: 3599 }] } : states.shift() }));
+        api.post.mockResolvedValue({ data: { ...book, status: "generating" } });
+        await render(<PreviewBeforePay />);
+        expect(container.querySelector('[data-testid="viewer-error-message"]').textContent).toContain("page 4 and page 9");
+        expect(container.querySelector('[data-testid="viewer-support"]').getAttribute("href")).toBe("/contact");
+        expect(container.querySelector('[data-testid="viewer-try-again"]')).not.toBeNull();
+        await act(async () => container.querySelector('[data-testid="viewer-retry-generation"]').click());
+        expect(api.post).toHaveBeenCalledWith("/storybooks/book-1/retry-generation");
+        expect(container.querySelector('[data-testid="generating-overlay"]')).not.toBeNull();
+        await act(async () => jest.advanceTimersByTime(4000));
+        expect(container.querySelector('[data-testid="viewer-retry-generation"]')).not.toBeNull();
+        await act(async () => container.querySelector('[data-testid="viewer-retry-generation"]').click());
+        expect(api.post).toHaveBeenCalledTimes(2);
+        await act(async () => jest.advanceTimersByTime(4000));
+        expect(container.querySelector('[data-testid="reader"]')).not.toBeNull();
+        expect(mockNavigate).not.toHaveBeenCalledWith("/create");
+    });
+
+    test("retry errors are shown and the retry button stays available", async () => {
+        api.get.mockResolvedValue({ data: { ...book, status: "failed", needs_review: true, error: "Illustration generation failed for page 4." } });
+        api.post.mockRejectedValue({ response: { data: { detail: "You already have storybooks being created." } } });
+        await render(<PreviewBeforePay />);
+        await act(async () => container.querySelector('[data-testid="viewer-retry-generation"]').click());
+        expect(container.querySelector('[data-testid="viewer-retry-error"]').textContent).toBe("You already have storybooks being created.");
+        expect(container.querySelector('[data-testid="viewer-retry-generation"]').disabled).toBe(false);
+    });
+
+    test("failures without failed illustrations keep the start again flow", async () => {
+        api.get.mockResolvedValue({ data: { ...book, status: "failed", needs_review: false, error: "Our story engine is temporarily unavailable." } });
+        await render(<PreviewBeforePay />);
+        expect(container.querySelector('[data-testid="viewer-retry-generation"]')).toBeNull();
+        await act(async () => container.querySelector('[data-testid="viewer-try-again"]').click());
+        expect(mockNavigate).toHaveBeenCalledWith("/create");
+    });
+
     test("print approval is explicitly unchecked, blocks submission, and is included only after checking", async () => {
         api.get.mockImplementation((path) => Promise.resolve({ data: path === "/print-orders" ? [] : { ...book, is_paid: true, is_preview: false } }));
         api.post.mockResolvedValue({ data: { orderId: "print-1", status: "submitted" } });

@@ -1228,3 +1228,148 @@ def test_startup_recovery_loop_starts_once_and_scans_without_payment(monkeypatch
         await asyncio.gather(task, return_exceptions=True)
 
     asyncio.run(run())
+
+
+FALLBACK = server.FALLBACK_IMAGE_DATA_URL
+
+
+def failed_preview(**kwargs):
+    book = preview(is_preview=False, status="failed", needs_review=True,
+                   error="Illustration generation failed for page 4 and page 9. Please retry illustration generation; your story and details are kept, and no new preview is used.",
+                   review_flags=[
+                       {"page": 4, "issues": ["generation failed"], "regenerated": False, "resolved": False},
+                       {"page": 9, "issues": ["generation failed"], "regenerated": False, "resolved": False},
+                       {"page": 12, "issues": ["unsafe symbol"], "regenerated": False, "resolved": False},
+                       {"page": 2, "issues": ["old"], "regenerated": True, "resolved": True},
+                   ])
+    for page in book["pages"]:
+        page["image_base64"] = SAMPLE
+        page["image_reviewed"] = True
+    for number in (4, 9):
+        book["pages"][number - 1]["image_base64"] = FALLBACK
+        book["pages"][number - 1]["image_reviewed"] = False
+    book["pages"][11]["image_reviewed"] = False
+    book.update(kwargs)
+    return book
+
+
+def run_retry(db, book_id=str(BOOK_ID), user_id=USER_ID):
+    async def run():
+        result = await server.retry_storybook_generation(book_id, current={"_id": user_id})
+        await asyncio.gather(*list(server._bg_tasks))
+        return result
+    return asyncio.run(run())
+
+
+def test_retry_regenerates_only_failed_pages_without_quota_or_text_changes(monkeypatch, caplog):
+    db = fake_db(failed_preview())
+    monkeypatch.setattr(server, "db", db)
+    prompts = []
+
+    async def text(_body):
+        raise AssertionError("retry must not rewrite the story")
+
+    async def image(prompt, *_args):
+        prompts.append(prompt)
+        return "data:image/jpeg;base64,retried"
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    async def quota(_user_id):
+        raise AssertionError("retry must not claim preview quota")
+
+    monkeypatch.setattr(story_service, "_generate_story_json", text)
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    monkeypatch.setattr(server, "_claim_preview_quota", quota)
+    original_pages = deepcopy(db.storybooks.docs[0]["pages"])
+    with caplog.at_level("INFO", logger=server.logger.name):
+        result = run_retry(db)
+    assert result["status"] == "generating" and result["error"] == ""
+    assert f"retry generation initiated for book {BOOK_ID}" in caplog.text
+    assert prompts == ["Grace scene 4.", "Grace scene 9.", "Grace scene 12."]
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "ready" and stored["error"] == "" and stored["needs_review"] is False
+    assert stored["title"] == "Grace's day"
+    for idx, page in enumerate(stored["pages"]):
+        assert page["text"] == original_pages[idx]["text"]
+        expected = "data:image/jpeg;base64,retried" if idx + 1 in (4, 9, 12) else SAMPLE
+        assert page["image_base64"] == expected and page["image_reviewed"]
+    assert stored["review_flags"] == [{"page": 2, "issues": ["old"], "regenerated": True, "resolved": True}]
+    assert "preview_quota_claims" not in db.users.docs[0]
+    assert len(db.storybooks.docs) == 1
+
+
+def test_retry_that_fails_again_stays_retryable(monkeypatch):
+    db = fake_db(failed_preview())
+    monkeypatch.setattr(server, "db", db)
+    calls = []
+
+    async def image(prompt, *_args):
+        calls.append(prompt)
+        return "" if prompt == "Grace scene 9." else SAMPLE
+
+    async def review(_image):
+        return {"ok": True, "issues": []}
+
+    monkeypatch.setattr(story_service, "_generate_image", image)
+    monkeypatch.setattr(story_service, "review_image", review)
+    run_retry(db)
+    stored = db.storybooks.docs[0]
+    assert stored["status"] == "failed" and stored["needs_review"] is True
+    assert "page 9" in stored["error"] and "page 4" not in stored["error"]
+    assert stored["pages"][3]["image_base64"] == SAMPLE
+    assert stored["pages"][8]["image_base64"] == FALLBACK
+    assert [f["page"] for f in stored["review_flags"] if not f["resolved"]] == [9]
+
+    calls.clear()
+    monkeypatch.setattr(story_service, "_generate_image", lambda prompt, *_a: asyncio.sleep(0, SAMPLE))
+    run_retry(db)
+    assert db.storybooks.docs[0]["status"] == "ready"
+
+
+@pytest.mark.parametrize("overrides, status_code", [
+    ({"status": "ready"}, 409),
+    ({"status": "generating"}, 409),
+    ({"status": "refused"}, 409),
+    ({"needs_review": False}, 409),
+    ({"is_paid": True}, 409),
+    ({"generation_input": None}, 409),
+    ({"user_id": "someone-else"}, 404),
+])
+def test_retry_rejects_ineligible_or_unowned_books(monkeypatch, overrides, status_code):
+    db = fake_db(failed_preview(**overrides))
+    monkeypatch.setattr(server, "db", db)
+
+    async def generate(*_args, **_kwargs):
+        raise AssertionError("generation must not start")
+
+    monkeypatch.setattr(server, "_run_generation", generate)
+    with pytest.raises(HTTPException) as exc:
+        run_retry(db)
+    assert exc.value.status_code == status_code
+    assert db.storybooks.docs[0]["status"] == overrides.get("status", "failed")
+
+
+def test_concurrent_retries_start_only_one_generation(monkeypatch):
+    db = fake_db(failed_preview())
+    monkeypatch.setattr(server, "db", db)
+    calls = []
+
+    async def generate(*args, **kwargs):
+        calls.append(kwargs)
+
+    monkeypatch.setattr(server, "_run_generation", generate)
+
+    async def run():
+        results = await asyncio.gather(*[
+            server.retry_storybook_generation(str(BOOK_ID), current={"_id": USER_ID}) for _ in range(3)
+        ], return_exceptions=True)
+        await asyncio.sleep(0)
+        return results
+
+    results = asyncio.run(run())
+    assert len([r for r in results if isinstance(r, dict)]) == len(calls) == 1
+    assert all(r.status_code == 409 for r in results if isinstance(r, HTTPException))
+    assert calls[0]["retry_book"]["_id"] == BOOK_ID
