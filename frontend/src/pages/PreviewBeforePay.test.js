@@ -207,13 +207,17 @@ describe("preview and final print review", () => {
     test("paid generation polls until ready, then presents final review instead of preview editing", async () => {
         jest.useFakeTimers();
         api.get.mockResolvedValueOnce({ data: { ...book, is_paid: true, status: "generating" } })
+            .mockResolvedValueOnce({ data: { status: "ready", is_paid: true, is_preview: false } })
             .mockResolvedValueOnce({ data: { ...book, is_paid: true, is_preview: false } });
         await render(<PreviewBeforePay />);
         expect(container.querySelector('[data-testid="generating-overlay"]')).not.toBeNull();
         expect(container.textContent).toContain("Review the finished book before approving it for print");
         expect(container.querySelector('[data-testid="viewer-print"]')).toBeNull();
         await act(async () => jest.advanceTimersByTime(4000));
-        expect(api.get).toHaveBeenCalledTimes(2);
+        expect(api.get).toHaveBeenCalledTimes(3);
+        expect(api.get.mock.calls.map(([path]) => path)).toEqual([
+            "/storybooks/book-1/status", "/storybooks/book-1/status", "/storybooks/book-1",
+        ]);
         expect(container.querySelector('[data-testid="reader"]').dataset.locked).toBe("false");
         expect(container.querySelector('[data-testid="preview-edit-form"]')).toBeNull();
         expect(container.textContent).toContain("Explicit approval is required before printing");
@@ -230,6 +234,38 @@ describe("preview and final print review", () => {
         expect(container.querySelector('[data-testid="generating-overlay"]')).not.toBeNull();
         expect(container.querySelector('[data-testid="reader"]')).toBeNull();
         expect(container.querySelector('[data-testid="viewer-print"]')).toBeNull();
+        expect(api.get).toHaveBeenCalledWith("/storybooks/book-1/status");
+        expect(api.get).not.toHaveBeenCalledWith("/storybooks/book-1");
+    });
+
+    test("queued books wait on status without fetching the complete book", async () => {
+        jest.useFakeTimers();
+        api.get.mockResolvedValue({ data: { status: "queued", is_paid: true, page_count: 20 } });
+        await render(<PreviewBeforePay />);
+        expect(container.querySelector('[data-testid="generating-overlay"]').textContent).toContain("Your storybook is queued");
+        expect(api.get).toHaveBeenCalledWith("/storybooks/book-1/status");
+        expect(api.get).not.toHaveBeenCalledWith("/storybooks/book-1");
+        await act(async () => jest.advanceTimersByTime(4000));
+        expect(api.get.mock.calls.every(([path]) => path.endsWith("/status"))).toBe(true);
+    });
+
+    test("generation polls status without overlapping requests and loads the book only when ready", async () => {
+        jest.useFakeTimers();
+        let finish;
+        api.get.mockImplementation((path) => {
+            if (path === "/storybooks/book-1/status") return new Promise((resolve) => { finish = resolve; });
+            return Promise.resolve({ data: book });
+        });
+        await render(<PreviewBeforePay />);
+        await act(async () => jest.advanceTimersByTime(12000));
+        expect(api.get).toHaveBeenCalledTimes(1);
+        await act(async () => finish({ data: { status: "generating", page_count: 20, recipient_name: "Grace", is_paid: false } }));
+        expect(container.textContent).toContain("20-page story for Grace");
+        expect(api.get).not.toHaveBeenCalledWith("/storybooks/book-1");
+        await act(async () => jest.advanceTimersByTime(4000));
+        await act(async () => finish({ data: { status: "ready", is_paid: false, is_preview: true } }));
+        expect(api.get).toHaveBeenCalledWith("/storybooks/book-1");
+        expect(container.querySelector('[data-testid="reader"]')).not.toBeNull();
     });
 
     test("load errors preserve the backend error detail", async () => {
@@ -242,6 +278,7 @@ describe("preview and final print review", () => {
         api.get.mockResolvedValue({ data: { ...book, is_paid: true, status: "failed", error: "Illustrations could not be completed." } });
         await render(<PreviewBeforePay />);
         expect(container.textContent).toContain("Your payment is recorded");
+        expect(api.get).not.toHaveBeenCalledWith("/storybooks/book-1");
         expect(container.querySelector('[data-testid="viewer-try-again"]')).toBeNull();
         await act(async () => container.querySelector('[data-testid="viewer-support"]').click());
         expect(mockNavigate).toHaveBeenCalledWith("/contact");

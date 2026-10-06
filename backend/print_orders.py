@@ -5,16 +5,20 @@ import secrets
 import uuid
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pathlib import Path
+import hashlib
+from typing import Annotated
 
 from auth import get_current_user
 from database import db
 from email_service import notify_order
 from models import CheckoutPayload, CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
-from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
+from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum, output_directory, remove_output
 from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE, configured_pricing
 from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
-from storage import APP_NAME, get_object, put_object, scrub_object
+from storage import APP_NAME, get_object, put_object, put_file_object, scrub_object
+from resource_limits import budget, run_blocking
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +66,14 @@ def _asset_url(path: str, storage_result: dict) -> str:
 
 
 async def _upload_pdf(path: str, data: bytes) -> tuple[str, str]:
-    result = await asyncio.to_thread(put_object, path, data, "application/pdf")
+    if isinstance(data, Path):
+        result = await run_blocking(put_file_object, path, data, "application/pdf")
+        digest = hashlib.md5()  # noqa: S324
+        with data.open("rb") as source:
+            for chunk in iter(lambda: source.read(64 * 1024), b""):
+                digest.update(chunk)
+        return _asset_url(path, result), digest.hexdigest()
+    result = await run_blocking(put_object, path, data, "application/pdf")
     return _asset_url(path, result), pdf_md5sum(data)
 
 
@@ -146,7 +157,7 @@ async def _load_cover_photo(photo_id: str, owner_id: str) -> bytes:
     if not doc:
         return b""
     try:
-        data, _ = await asyncio.to_thread(get_object, doc["storage_path"])
+        data, _ = await run_blocking(get_object, doc["storage_path"])
         return data or b""
     except Exception:  # noqa: BLE001
         logger.warning("could not load cover photo %s", photo_id)
@@ -191,6 +202,11 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
 
     if not ObjectId.is_valid(body.storybook_id):
         raise HTTPException(status_code=400, detail="Invalid storybook id")
+    async with budget(db, "pdf"):
+        return await _create_print_order(body, current, spec, costs)
+
+
+async def _create_print_order(body, current, spec, costs):
     storybook = await db.storybooks.find_one({"_id": ObjectId(body.storybook_id)})
     if not storybook or storybook.get("user_id") != str(current["_id"]):
         raise HTTPException(status_code=404, detail="Storybook not found")
@@ -249,24 +265,29 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
     if not reserved.modified_count:
         raise HTTPException(status_code=409, detail="This storybook changed or a print order has already been placed. Please refresh.")
     front_id, back_id = _cover_photo_ids(storybook)
-    try:
-        front_photo = await _load_cover_photo(front_id, owner_id)
-        back_photo = front_photo if back_id == front_id else await _load_cover_photo(back_id, owner_id)
-        interior_pdf = await asyncio.to_thread(build_print_interior_pdf, storybook, spec)
-        cover_pdf = await asyncio.to_thread(build_print_cover_pdf, storybook, spec, front_photo, back_photo)
-    except Exception:  # noqa: BLE001
-        logger.exception("failed to build print PDFs")
-        await _release_claim(storybook["_id"])
-        raise HTTPException(status_code=502, detail="Could not prepare print files")
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
+    directory = None
     try:
+        directory = output_directory()
+        front_photo = await _load_cover_photo(front_id, owner_id)
+        back_photo = front_photo if back_id == front_id else await _load_cover_photo(back_id, owner_id)
+        interior_pdf = directory / "interior.pdf"
+        cover_pdf = directory / "cover.pdf"
+        await run_blocking(build_print_interior_pdf, storybook, spec, interior_pdf)
+        await run_blocking(build_print_cover_pdf, storybook, spec, front_photo, back_photo, cover_pdf)
         interior_url, interior_md5 = await _upload_pdf(interior_path, interior_pdf)
         cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf)
+    except HTTPException:
+        await _release_claim(storybook["_id"])
+        raise
     except Exception:  # noqa: BLE001
-        logger.exception("failed to upload print PDFs")
+        logger.warning("print PDF preparation unavailable")
         await _release_claim(storybook["_id"], interior_path, cover_path)
         raise HTTPException(status_code=502, detail="Could not prepare print files")
+    finally:
+        if directory:
+            remove_output(directory)
 
     line_item = PrintOrderLineItem(
         external_id=f"{order_id}-item-1",
@@ -407,11 +428,12 @@ async def get_print_order(order_id: str, current=Depends(get_current_user)):
 
 
 @print_orders_router.get("/print-orders")
-async def list_print_orders(storybook_id: str | None = None, current=Depends(get_current_user)):
+async def list_print_orders(storybook_id: str | None = None, current=Depends(get_current_user),
+                            limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
     query = _orders_by_owner_query(str(current["_id"]))
     if storybook_id:
         query = {"$and": [query, _storybook_query(storybook_id)]}
-    cursor = db.print_orders.find(query).sort("createdAt", -1)
+    cursor = db.print_orders.find(query).sort("createdAt", -1).skip(offset).limit(limit)
     items = []
     async for doc in cursor:
         items.append(_serialize(doc))

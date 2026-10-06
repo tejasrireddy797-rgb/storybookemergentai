@@ -1,1 +1,1 @@
-web: cd backend && pip install -r requirements.txt && gunicorn -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:$PORT server:app
+web: cd backend && python -m uvicorn server:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 32 --backlog 64

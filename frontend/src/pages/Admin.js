@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import PageShell from "@/components/PageShell";
+import StorybookImage from "../components/StorybookImage";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ const TABS = [
     ["pricing", "Pricing", DollarSign],
     ["flagged", "Flagged stories", ShieldAlert],
 ];
+const ADMIN_PAGE_SIZE = 100;
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -209,6 +211,7 @@ function Orders({ items }) {
 
 function Flagged({ items, reload }) {
     const [busy, setBusy] = useState("");
+    const [imageRevisions, setImageRevisions] = useState({});
     const review = async (b) => {
         await api.patch(`/admin/flagged/${b.id}`, { reviewed: !b.reviewed });
         reload();
@@ -217,6 +220,8 @@ function Flagged({ items, reload }) {
         setBusy(`${b.id}-${page}`);
         try {
             const { data } = await api.post(`/admin/flagged/${b.id}/regenerate/${page}`, {}, { timeout: 180000 });
+            const imageKey = `${b.id}-${page}`;
+            setImageRevisions((current) => ({ ...current, [imageKey]: (current[imageKey] || 0) + 1 }));
             toast[data.review?.ok ? "success" : "warning"](data.review?.ok ? "Illustration regenerated and passed review." : `Regenerated but still flagged: ${(data.review?.issues || []).join(", ")}`);
             reload();
         } catch (err) {
@@ -251,7 +256,7 @@ function Flagged({ items, reload }) {
                             <div className="mt-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid={`admin-flag-list-${b.id}`}>
                                 {openFlags.map((f) => (
                                     <div key={f.page} className="rounded-xl border border-black/5 overflow-hidden bg-brand-bgAlt">
-                                        {b.flagged_images?.[String(f.page)] && <img src={b.flagged_images[String(f.page)]} alt="" className="w-full h-36 object-cover" />}
+                                        {b.flagged_images?.[String(f.page)] && <StorybookImage key={imageRevisions[`${b.id}-${f.page}`] || 0} src={b.flagged_images[String(f.page)]} alt="" className="w-full h-36 object-cover" />}
                                         <div className="p-3">
                                             <p className="text-xs font-medium">{f.page === 0 ? "Cover" : `Page ${f.page}`}{f.regenerated ? " · auto-retried" : ""}</p>
                                             <p className="text-xs text-brand-ink2 mt-1">{(f.issues || []).join("; ")}</p>
@@ -274,20 +279,52 @@ export default function Admin() {
     const [tab, setTab] = useState("messages");
     const [stats, setStats] = useState(null);
     const [data, setData] = useState({});
-    const [loading, setLoading] = useState(false);
+    const [pages, setPages] = useState({});
+    const offsets = useRef({});
+    const busy = useRef(new Set());
 
-    const load = async (which = tab) => {
-        setLoading(true);
+    const load = async (which = tab, append = false) => {
+        if (busy.current.has(which)) return;
+        busy.current.add(which);
+        setPages((current) => ({ ...current, [which]: { ...current[which], loading: true, error: "" } }));
         try {
-            const requests = [api.get("/admin/stats")];
-            requests.push(which === "pricing" ? api.get("/admin/pricing") : api.get(`/admin/${which}`));
-            const [{ data: s }, { data: items }] = await Promise.all(requests);
-            setStats(s);
-            setData((d) => ({ ...d, [which]: items }));
+            const getItems = async () => {
+                if (which === "pricing") return (await api.get("/admin/pricing")).data;
+                const items = [];
+                let offset = append ? offsets.current[which] || 0 : 0;
+                const target = append ? offset + ADMIN_PAGE_SIZE : Math.max(ADMIN_PAGE_SIZE, offsets.current[which] || 0);
+                let hasMore;
+                do {
+                    const { data: batch } = await api.get(`/admin/${which}`, { params: { limit: ADMIN_PAGE_SIZE, offset } });
+                    items.push(...batch);
+                    offset += batch.length;
+                    hasMore = batch.length === ADMIN_PAGE_SIZE;
+                } while (!append && hasMore && offset < target);
+                offsets.current[which] = offset;
+                setPages((current) => ({ ...current, [which]: { ...current[which], hasMore } }));
+                return items;
+            };
+            const [items, summary] = await Promise.all([
+                getItems(),
+                append ? Promise.resolve(null) : api.get("/admin/stats").catch((err) => {
+                    toast.error(formatApiErrorDetail(err));
+                    return null;
+                }),
+            ]);
+            if (summary) setStats(summary.data);
+            setData((current) => {
+                const value = append
+                    ? [...new Map([...(current[which] || []), ...items].map((item) => [item.id, item])).values()]
+                    : items;
+                return { ...current, [which]: value };
+            });
         } catch (err) {
-            toast.error(formatApiErrorDetail(err.response?.data?.detail));
+            const error = formatApiErrorDetail(err);
+            setPages((current) => ({ ...current, [which]: { ...current[which], error } }));
+            toast.error(error);
         } finally {
-            setLoading(false);
+            busy.current.delete(which);
+            setPages((current) => ({ ...current, [which]: { ...current[which], loading: false } }));
         }
     };
 
@@ -307,12 +344,18 @@ export default function Admin() {
                 <Link to="/dashboard" className="ml-auto text-sm text-brand-ink2 hover:text-brand-ink self-center">My storybooks →</Link>
             </div>
             <div className="mt-6" data-testid={`admin-panel-${tab}`}>
-                {loading && !data[tab] ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
+                {pages[tab]?.loading && !data[tab] ? <Loader2 className="w-6 h-6 animate-spin text-brand-sand" /> :
                     tab === "messages" ? <Messages items={items} reload={() => load("messages")} /> :
                     tab === "orders" ? <Orders items={items} /> :
                     tab === "pricing" ? <Pricing value={data.pricing} reload={() => load("pricing")} /> :
                     tab === "print-orders" ? <PrintOrders items={items} /> :
                     <Flagged items={items} reload={() => load("flagged")} />}
+                {pages[tab]?.error && <p role="alert" className="mt-6 text-destructive">{pages[tab].error}</p>}
+                {tab !== "pricing" && (pages[tab]?.hasMore || pages[tab]?.error) && (
+                    <Button onClick={() => load(tab, true)} disabled={pages[tab]?.loading} variant="outline" className="mt-6 rounded-full" data-testid={`admin-load-more-${tab}`}>
+                        {pages[tab]?.loading ? "Loading…" : pages[tab]?.error ? "Retry loading" : "Load more"}
+                    </Button>
+                )}
             </div>
         </PageShell>
     );

@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import api from "@/lib/api";
+import StorybookImage from "../components/StorybookImage";
+import usePaginatedList from "../hooks/usePaginatedList";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,34 +17,40 @@ import { toast } from "sonner";
 export default function Dashboard() {
     const { user } = useAuth();
     const navigate = useNavigate();
-    const [books, setBooks] = useState(null);
+    const { items: books, setItems: setBooks, hasMore, loading, error, loadMore, removeItem } = usePaginatedList("/storybooks");
     const [toDelete, setToDelete] = useState(null);
+    const booksRef = useRef(books);
+    booksRef.current = books;
 
-    const load = async () => {
-        try {
-            const { data } = await api.get("/storybooks");
-            setBooks(data);
-        } catch (_) {
-            setBooks([]);
-        }
-    };
     useEffect(() => {
-        load();
-        const t = setInterval(() => {
-            setBooks((b) => {
-                if (b && b.some((x) => x.status === "generating")) load();
-                return b;
-            });
-        }, 6000);
-        return () => clearInterval(t);
-    }, []);
+        let active = true;
+        let timer;
+        const poll = async () => {
+            for (const book of booksRef.current || []) {
+                if (!active) return;
+                if (!["queued", "generating"].includes(book.status) && !(book.is_paid && book.is_preview && book.status === "ready")) continue;
+                try {
+                    const { data } = await api.get(`/storybooks/${book.id}/status`);
+                    if (!active) return;
+                    let updated = data;
+                    if (data.status === "ready" && !(data.is_paid && data.is_preview)) {
+                        updated = (await api.get(`/storybooks/${book.id}`)).data;
+                    }
+                    if (active) setBooks((current) => current.map((item) => item.id === book.id ? { ...item, ...updated } : item));
+                } catch (_) { /* Retry this book on the next lightweight poll. */ }
+            }
+            if (active) timer = setTimeout(poll, 6000);
+        };
+        timer = setTimeout(poll, 6000);
+        return () => { active = false; clearTimeout(timer); };
+    }, [setBooks]);
 
     const remove = async () => {
         const id = toDelete;
         setToDelete(null);
         try {
             await api.delete(`/storybooks/${id}`);
-            setBooks((b) => b.filter((x) => x.id !== id));
+            removeItem(id);
             toast.success("Storybook removed.");
         } catch (_) {
             toast.error("Could not delete storybook.");
@@ -96,17 +104,23 @@ export default function Dashboard() {
                                     className="block rounded-xl overflow-hidden border border-black/5 bg-white soft-shadow transition-transform duration-200 hover:-translate-y-1">
                                     <div className="aspect-[3/4] bg-brand-bgAlt overflow-hidden relative">
                                         {b.cover_image ? (
-                                            <img src={b.cover_image} alt={b.title}
+                                            <StorybookImage src={b.cover_image} alt={b.title}
                                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
                                         ) : (
                                             <div className="w-full h-full flex items-center justify-center">
-                                                {b.status === "generating" ? <Loader2 className="w-8 h-8 text-brand-sand animate-spin" /> : <BookOpen className="w-10 h-10 text-brand-sandLight" />}
+                                                {["queued", "generating"].includes(b.status) ? <Loader2 className="w-8 h-8 text-brand-sand animate-spin" /> : <BookOpen className="w-10 h-10 text-brand-sandLight" />}
                                             </div>
                                         )}
+                                        {error && <p role="alert" className="mt-6 text-destructive">{error}</p>}
+                                        {books !== null && (hasMore || error) && (
+                                            <Button onClick={loadMore} disabled={loading} variant="outline" className="mt-6 rounded-full" data-testid="dashboard-load-more">
+                                                {loading ? "Loading…" : error ? "Retry loading" : "Load more storybooks"}
+                                            </Button>
+                                        )}
                                         <span className={`absolute bottom-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide ${
-                                            b.is_paid ? "bg-brand-sage text-white" : b.status === "generating" ? "bg-brand-gold text-brand-ink" : b.status === "ready" ? "bg-white/90 text-brand-ink2" : "bg-destructive/90 text-white"
+                                            b.is_paid ? "bg-brand-sage text-white" : ["queued", "generating"].includes(b.status) ? "bg-brand-gold text-brand-ink" : b.status === "ready" ? "bg-white/90 text-brand-ink2" : "bg-destructive/90 text-white"
                                         }`} data-testid={`book-status-${b.id}`}>
-                                            {b.status === "generating" ? (b.is_paid ? "Finishing illustrations…" : "Creating preview…") : b.is_paid ? "Purchased" : b.status === "ready" ? "Preview" : b.status === "refused" ? "Declined" : "Failed"}
+                                            {b.status === "queued" ? "Queued…" : b.status === "generating" ? (b.is_paid ? "Finishing illustrations…" : "Creating preview…") : b.is_paid ? "Purchased" : b.status === "ready" ? "Preview" : b.status === "refused" ? "Declined" : "Failed"}
                                         </span>
                                     </div>
                                     <div className="p-4">

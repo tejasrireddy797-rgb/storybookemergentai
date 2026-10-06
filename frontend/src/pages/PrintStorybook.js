@@ -1,3 +1,4 @@
+import StorybookImage from "../components/StorybookImage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { formatApiErrorDetail } from "@/lib/api";
@@ -176,7 +177,7 @@ export default function PrintStorybook() {
     if (book.status !== "ready" || book.is_preview === true) {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center bg-brand-bg px-6 text-center gap-4" data-testid="print-not-ready">
-                <p className="font-serif text-2xl">{book.status === "generating" || book.is_preview === true ? "Your storybook is being prepared." : "Your storybook is not ready to print."}</p>
+                <p className="font-serif text-2xl">{["queued", "generating"].includes(book.status) || book.is_preview === true ? "Your storybook is being prepared." : "Your storybook is not ready to print."}</p>
                 <p>Review the finished book before approving it for print.</p>
                 <Link to={`/book/${id}`}><Button className="rounded-full bg-brand-sand text-white">Review storybook</Button></Link>
             </div>
@@ -304,7 +305,7 @@ export default function PrintStorybook() {
                         <div className="bg-white rounded-3xl border border-black/5 soft-shadow overflow-hidden">
                             <div className="grid sm:grid-cols-[180px_1fr]">
                                 <div className="bg-brand-bgAlt aspect-[3/4] sm:aspect-auto">
-                                    {book.cover_image && <img src={book.cover_image} alt={`${book.title} cover`} className="w-full h-full object-cover" />}
+                                    {book.cover_image && <StorybookImage src={book.cover_image} alt={`${book.title} cover`} className="w-full h-full object-cover" />}
                                 </div>
                                 <div className="p-6">
                                     <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{book.occasion}</p>

@@ -88,6 +88,14 @@ def test_list_print_orders_filters_by_storybook(monkeypatch):
         def sort(self, *_args, **_kwargs):
             return self
 
+        def skip(self, value):
+            captured["offset"] = value
+            return self
+
+        def limit(self, value):
+            captured["limit"] = value
+            return self
+
         def __aiter__(self):
             async def _iterate():
                 if False:

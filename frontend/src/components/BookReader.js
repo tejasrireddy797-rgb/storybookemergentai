@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookHeart, ChevronLeft, ChevronRight } from "lucide-react";
+import StorybookImage from "./StorybookImage";
 
 export const buildSlides = (book, locked = false) => {
     if (!book) return [];
@@ -14,12 +15,12 @@ export const buildSlides = (book, locked = false) => {
     return arr;
 };
 
-function Slide({ book, slide }) {
+function Slide({ book, slide, shareToken }) {
     if (slide.type === "cover")
         return (
             <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2">
                 <div className="relative bg-brand-bgAlt overflow-hidden">
-                    {book.cover_image && <img src={book.cover_image} alt="Front cover photo" className="w-full h-full object-cover" />}
+                    {book.cover_image && <StorybookImage src={book.cover_image} shareToken={shareToken} alt="Front cover photo" className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex flex-col justify-center p-8 sm:p-12 text-center overflow-y-auto page-text">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">{book.occasion}</p>
@@ -35,7 +36,7 @@ function Slide({ book, slide }) {
             <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2">
                 <div className="relative bg-brand-bgAlt overflow-hidden">
                     {slide.image_base64 ? (
-                        <img src={slide.image_base64} alt={`Page ${slide.page_number}`} className="w-full h-full object-cover" />
+                        <StorybookImage src={slide.image_base64} shareToken={shareToken} alt={`Page ${slide.page_number}`} className="w-full h-full object-cover" />
                     ) : (
                         <div className="w-full h-full flex items-center justify-center text-brand-sandLight"><BookHeart className="w-10 h-10" /></div>
                     )}
@@ -64,7 +65,7 @@ function Slide({ book, slide }) {
         return (
             <div className="w-full h-full grid grid-rows-[38%_1fr] sm:grid-rows-1 sm:grid-cols-2" data-testid="slide-back-cover">
                 <div className="relative bg-brand-bgAlt overflow-hidden">
-                    {(book.back_cover_image || book.cover_image) && <img src={book.back_cover_image || book.cover_image} alt="Back cover photo" className="w-full h-full object-cover" />}
+                    {(book.back_cover_image || book.cover_image) && <StorybookImage src={book.back_cover_image || book.cover_image} shareToken={shareToken} alt="Back cover photo" className="w-full h-full object-cover" />}
                 </div>
                 <div className="flex flex-col items-center justify-center text-center p-8 sm:p-10 overflow-y-auto page-text">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium">For {book.recipient_name}</p>
@@ -89,7 +90,7 @@ function Slide({ book, slide }) {
     );
 }
 
-export default function BookReader({ book, locked = false, onIndexChange }) {
+export default function BookReader({ book, locked = false, onIndexChange, shareToken }) {
     const [index, setIndex] = useState(0);
     const [dir, setDir] = useState(1);
     const slides = useMemo(() => buildSlides(book, locked), [book, locked]);
@@ -131,7 +132,7 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
                     transition={{ duration: 0.4, ease: "easeInOut" }}
                     className={`absolute inset-0 rounded-2xl overflow-hidden soft-shadow book-page ${preview ? "watermarked" : ""}`}
                     data-testid={`slide-${index}`}>
-                    <Slide book={book} slide={slide} />
+                    <Slide book={book} slide={slide} shareToken={shareToken} />
                 </motion.div>
             </AnimatePresence>
             {index > 0 && (

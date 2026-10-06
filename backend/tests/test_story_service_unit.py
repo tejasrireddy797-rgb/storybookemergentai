@@ -71,7 +71,14 @@ def test_openai_image_uses_url_fallback(monkeypatch):
         def raise_for_status(self):
             return None
 
-    def _fake_get(url, timeout):
+        def iter_content(self, _size):
+            yield self.content
+
+        def close(self):
+            pass
+
+    def _fake_get(url, timeout, stream):
+        assert stream is True
         requested["url"] = url
         requested["timeout"] = timeout
         return _Response()
@@ -239,7 +246,7 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
     assert book["review_flags"][0]["resolved"] is True
     assert book["review_flags"][0]["page"] == 1
     assert book["cover_image"] == ""
-    assert book["pages"][0]["image_base64"].endswith("image21")
+    assert book["pages"][0]["image_base64"].endswith("image2")
     assert all(page["image_base64"] for page in book["pages"])
     for page in book["pages"]:
         _assert_page_sized(page["text"])

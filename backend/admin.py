@@ -1,8 +1,11 @@
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 import base64
 import math
+import asyncio
+import io
+from typing import Annotated
 
 from auth import get_current_user
 from database import db
@@ -10,6 +13,8 @@ from models import utcnow_iso
 from pricing import MAX_PRINT_AMOUNT, configured_pricing, validate_print_amount
 from storage import get_object
 from story_service import regenerate_page_image
+from image_assets import checked_image, decode_image, persist_image
+from resource_limits import budget, run_blocking
 
 FLAG_QUERY = {"$or": [{"status": {"$in": ["refused", "failed"]}}, {"needs_review": True}]}
 
@@ -57,8 +62,8 @@ async def stats(_=Depends(require_admin)):
 
 
 @admin_router.get("/messages")
-async def messages(_=Depends(require_admin)):
-    items = [_ser(d) async for d in db.contact_messages.find({}, {"ip": 0}).sort("created_at", -1).limit(200)]
+async def messages(_=Depends(require_admin), limit: Annotated[int, Query(ge=1, le=100)] = 100, offset: Annotated[int, Query(ge=0)] = 0):
+    items = [_ser(d) async for d in db.contact_messages.find({}, {"ip": 0}).sort("created_at", -1).skip(offset).limit(limit)]
     return items
 
 
@@ -146,7 +151,7 @@ async def update_pricing(body: dict, current=Depends(require_admin)):
 
 
 @admin_router.get("/print-orders")
-async def print_orders(_=Depends(require_admin)):
+async def print_orders(_=Depends(require_admin), limit: Annotated[int, Query(ge=1, le=100)] = 100, offset: Annotated[int, Query(ge=0)] = 0):
     items = [_ser(d) async for d in db.print_orders.find(
         {}, {key: 1 for key in (
             "orderId", "order_id", "customerId", "customer_id", "storybookId", "storybook_id",
@@ -154,7 +159,7 @@ async def print_orders(_=Depends(require_admin)):
             "approved_for_print", "approved_at", "trackingInfo", "tracking_info",
             "createdAt", "created_at", "updatedAt", "updated_at",
         )},
-    ).sort("createdAt", -1).limit(300)]
+    ).sort("createdAt", -1).skip(offset).limit(limit)]
     users = await _user_map({o.get("customerId", o.get("customer_id")) for o in items if o.get("customerId", o.get("customer_id"))})
     for order in items:
         order["customer"] = users.get(order.get("customerId", order.get("customer_id")), {})
@@ -162,8 +167,8 @@ async def print_orders(_=Depends(require_admin)):
 
 
 @admin_router.get("/orders")
-async def orders(_=Depends(require_admin)):
-    items = [_ser(d) async for d in db.orders.find({}).sort("created_at", -1).limit(300)]
+async def orders(_=Depends(require_admin), limit: Annotated[int, Query(ge=1, le=100)] = 100, offset: Annotated[int, Query(ge=0)] = 0):
+    items = [_ser(d) async for d in db.orders.find({}).sort("created_at", -1).skip(offset).limit(limit)]
     users = await _user_map({o["user_id"] for o in items})
     for o in items:
         o["customer"] = users.get(o["user_id"], {})
@@ -171,16 +176,15 @@ async def orders(_=Depends(require_admin)):
 
 
 @admin_router.get("/flagged")
-async def flagged(_=Depends(require_admin)):
-    cursor = db.storybooks.find(FLAG_QUERY, {"pages.image_base64": 0}).sort("created_at", -1).limit(200)
+async def flagged(_=Depends(require_admin), limit: Annotated[int, Query(ge=1, le=100)] = 100, offset: Annotated[int, Query(ge=0)] = 0):
+    cursor = db.storybooks.find(FLAG_QUERY, {"pages.image_base64": 0, "cover_image": 0, "back_cover_image": 0,
+                                          "generation_input": 0, "generation_admission": 0, "completion_token": 0}).sort("created_at", -1).skip(offset).limit(limit)
     items = []
     async for d in cursor:
         flagged_idx = [f["page"] for f in d.get("review_flags", []) if not f.get("resolved")]
         thumbs = {}
-        if flagged_idx:
-            full = await db.storybooks.find_one({"_id": d["_id"]}, {"cover_image": 1, "pages.image_base64": 1})
-            for i in flagged_idx:
-                thumbs[str(i)] = full.get("cover_image", "") if i == 0 else (full["pages"][i - 1].get("image_base64", "") if i - 1 < len(full.get("pages", [])) else "")
+        for i in flagged_idx:
+            thumbs[str(i)] = f"/api/admin/flagged/{d['_id']}/thumbnail/{i}"
         d["flagged_images"] = thumbs
         d.pop("cover_image", None)
         items.append(_ser(d))
@@ -190,8 +194,45 @@ async def flagged(_=Depends(require_admin)):
     return items
 
 
+def _thumbnail(value):
+    raw = decode_image(value)
+    with checked_image(raw) as source:
+        source.thumbnail((240, 240))
+        with source.convert("RGB") as image:
+            output = io.BytesIO()
+            image.save(output, "JPEG", quality=65)
+            return output.getvalue()
+
+
+@admin_router.get("/flagged/{book_id}/thumbnail/{page_index}")
+async def flagged_thumbnail(book_id: str, page_index: int, _=Depends(require_admin)):
+    if not ObjectId.is_valid(book_id) or not 0 <= page_index <= 20:
+        raise HTTPException(404, "Image not found")
+    async with budget(db, "upload"):
+        return await _flagged_thumbnail(book_id, page_index)
+
+
+async def _flagged_thumbnail(book_id, page_index):
+    projection = {"cover_image": 1} if page_index == 0 else {"status": 1, "pages": {"$slice": [page_index - 1, 1]}}
+    doc = await db.storybooks.find_one({"_id": ObjectId(book_id)}, projection)
+    if not doc:
+        raise HTTPException(404, "Image not found")
+    value = doc.get("cover_image", "") if page_index == 0 else (doc.get("pages") or [{}])[0].get("image_base64", "")
+    try:
+        data = await run_blocking(_thumbnail, value)
+    except Exception:
+        raise HTTPException(404, "Image not found")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
+
+
 @admin_router.post("/flagged/{book_id}/regenerate/{page_index}")
 async def regenerate_flagged_page(book_id: str, page_index: int, _=Depends(require_admin)):
+    async with budget(db, "admission"):
+        async with budget(db, "generation"):
+            return await _regenerate_flagged_page(book_id, page_index)
+
+
+async def _regenerate_flagged_page(book_id, page_index):
     if not ObjectId.is_valid(book_id):
         raise HTTPException(status_code=400, detail="Invalid id")
     book = await db.storybooks.find_one({"_id": ObjectId(book_id)})
@@ -203,7 +244,7 @@ async def regenerate_flagged_page(book_id: str, page_index: int, _=Depends(requi
     if book.get("photo_ids") and not book.get("photos_deleted_at"):
         async for ph in db.photos.find({"_id": {"$in": [ObjectId(p) for p in book["photo_ids"] if ObjectId.is_valid(p)]}, "is_deleted": False}):
             try:
-                data, _ = get_object(ph["storage_path"])
+                data, _ = await run_blocking(get_object, ph["storage_path"])
                 if data:
                     refs.append(base64.b64encode(data).decode())
             except Exception:  # noqa: BLE001
@@ -211,6 +252,7 @@ async def regenerate_flagged_page(book_id: str, page_index: int, _=Depends(requi
     img, rev = await regenerate_page_image(book, page_index, refs)
     if not img:
         raise HTTPException(status_code=502, detail="Illustration could not be regenerated. Please try again.")
+    img = await persist_image(book["_id"], img, str(page_index))
     flags = [f for f in book.get("review_flags", []) if f.get("page") != page_index]
     if not rev.get("ok", True):
         flags.append({"page": page_index, "issues": rev.get("issues", []), "regenerated": True, "resolved": False})
@@ -219,8 +261,10 @@ async def regenerate_flagged_page(book_id: str, page_index: int, _=Depends(requi
         update["cover_image"] = img
     else:
         update[f"pages.{page_index - 1}.image_base64"] = img
+        update[f"pages.{page_index - 1}.image_reviewed"] = rev.get("ok") is True
     await db.storybooks.update_one({"_id": book["_id"]}, {"$set": update})
-    return {"ok": True, "page": page_index, "review": rev, "image": img, "needs_review": update["needs_review"]}
+    return {"ok": True, "page": page_index, "review": rev,
+            "image": f"/api/admin/flagged/{book_id}/thumbnail/{page_index}", "needs_review": update["needs_review"]}
 
 
 @admin_router.patch("/flagged/{book_id}")

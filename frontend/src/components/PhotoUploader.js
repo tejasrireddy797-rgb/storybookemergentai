@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import api, { formatApiErrorDetail } from "@/lib/api";
+import { useRef, useState } from "react";
+import api, { API, formatApiErrorDetail } from "@/lib/api";
+import StorybookImage from "./StorybookImage";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ImagePlus, Loader2, X, ShieldCheck } from "lucide-react";
@@ -10,16 +11,6 @@ export const MAX_PHOTOS = 5;
 export default function PhotoUploader({ photos, onChange, photoMetadata, onPhotoMetadataChange, notes, onNotes, consent, onConsent }) {
     const inputRef = useRef(null);
     const [uploading, setUploading] = useState(false);
-    const [urls, setUrls] = useState({});
-
-    useEffect(() => {
-        photos.forEach((p) => {
-            if (urls[p.id]) return;
-            api.get(`/photos/${p.id}`, { responseType: "blob" })
-                .then((res) => setUrls((u) => ({ ...u, [p.id]: URL.createObjectURL(res.data) })))
-                .catch(() => {});
-        });
-    }, [photos]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const pick = async (e) => {
         const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - photos.length);
@@ -60,7 +51,7 @@ export default function PhotoUploader({ photos, onChange, photoMetadata, onPhoto
             <div className="mt-5 grid grid-cols-3 sm:grid-cols-6 gap-3">
                 {photos.map((p) => (
                     <div key={p.id} className="relative aspect-square rounded-xl overflow-hidden bg-brand-bgAlt border border-black/5" data-testid={`photo-thumb-${p.id}`}>
-                        {urls[p.id] ? <img src={urls[p.id]} alt={p.name} className="w-full h-full object-cover" /> : <Loader2 className="w-5 h-5 animate-spin text-brand-sand absolute inset-0 m-auto" />}
+                        <StorybookImage src={`${API}/photos/${encodeURIComponent(p.id)}`} alt={p.name} className="w-full h-full object-cover" />
                         <button type="button" onClick={() => remove(p)} className="absolute top-1 right-1 p-1 rounded-full bg-white/90 text-brand-ink hover:bg-white" data-testid={`photo-remove-${p.id}`} aria-label="Remove photo">
                             <X className="w-3.5 h-3.5" />
                         </button>

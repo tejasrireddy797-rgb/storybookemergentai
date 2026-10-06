@@ -216,7 +216,11 @@ def test_print_fulfillment_list_uses_safe_projection(database, monkeypatch):
             return self
 
         def limit(self, value):
-            assert value == 300
+            assert value == 100
+            return self
+
+        def skip(self, value):
+            assert value == 0
             return self
 
         def __aiter__(self):

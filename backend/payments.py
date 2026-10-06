@@ -1,11 +1,11 @@
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Annotated, Optional
 
 import stripe
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from auth import get_current_user
@@ -230,8 +230,8 @@ async def stripe_webhook(request: Request):
 
 
 @payments_router.get("/orders")
-async def list_orders(current=Depends(get_current_user)):
-    cursor = db.orders.find({"user_id": str(current["_id"])}).sort("created_at", -1)
+async def list_orders(current=Depends(get_current_user), limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
+    cursor = db.orders.find({"user_id": str(current["_id"])}).sort("created_at", -1).skip(offset).limit(limit)
     items = []
     async for doc in cursor:
         doc["id"] = str(doc.pop("_id"))

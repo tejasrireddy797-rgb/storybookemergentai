@@ -90,6 +90,59 @@ are documented in [TESTING.md](TESTING.md).
   and use separately authorized staging end-to-end tests. Never turn a failed monitor into a
   live generation, charge, email, or print test.
 
+## Memory-budget verification
+
+The committed start commands use one Uvicorn worker, a concurrency limit of 32,
+and a listen backlog of 64. These are containment defaults, not proof that a
+particular instance has enough RAM. Check the deployed revision, actual dashboard
+start command, instance memory allocation, worker/replica count, and platform
+OOM/restart events before attributing failures to a leaking Python object.
+
+Measure in an **operator-authorized staging environment** with synthetic photos,
+disposable accounts, approved OpenAI spending, Stripe test keys, and RPI sandbox
+configuration. Do not initiate any of these operations from the uptime monitor.
+
+1. Record container memory and per-process RSS at idle after startup. Record both
+   current and high-water memory; a historical peak is not the current footprint.
+2. Generate one 20-page book with reference photos, then record peak memory and
+   memory after the job completes and the service is idle again. Verify every
+   illustration passes review before the book becomes ready.
+3. Repeat with overlapping accounts and a legacy paid-preview recovery backlog.
+   Confirm admission stays bounded, excess requests fail clearly, queued jobs
+   eventually progress, and a restart resumes persisted work without duplicate
+   payment or printing.
+4. Exercise boundary-size/pixel uploads, book/status reads, admin thumbnails,
+   PDF/ZIP downloads, and sandbox print rendering. Verify rejected oversized inputs
+   do not produce a large allocation spike and temporary files are cleaned up.
+5. Repeat the same workload several times. Compare current/post-idle RSS, active
+   jobs, waiting work, and latency. A rising Python heap after each cycle suggests
+   retention; stable heap with high RSS may instead reflect native image/PDF
+   allocations or allocator reuse. Use Python heap profiling alongside platform
+   memory metrics when investigating, not RSS alone.
+
+Correlate memory peaks with operation timings, encoded asset sizes, decoded pixel
+counts, PDF/archive sizes, HTTP 413/429/503 rates, and queue/lease activity. Record
+only sanitized identifiers and numeric metrics, never images/base64, tokens,
+credentials, or customer payloads. Configure platform alerts for low memory
+headroom, OOM restarts, sustained backlog, and excessive latency; the repository's
+health endpoints and scheduled smoke checks do not provide those alerts.
+
+The recovery loop emits numeric resource summaries every 20 seconds after
+successful recovery: local background tasks, durable queued/active jobs, configured
+capacity, and `peak_rss_kib` (Linux process high-water RSS). This peak never falls
+when allocations are freed and is not container-total or current memory. Use Render
+metrics alongside it; missing summaries can indicate database/recovery failures.
+
+Choose instance RAM from measured worst-case permitted overlap plus a safety margin.
+Increasing RAM alone does not bound a queue. Increasing workers/replicas multiplies
+idle process overhead and the runtime's connection/task limit even when expensive
+operations use shared budgets.
+If throughput requires separate durable workers, explicitly provision their own
+budgets and monitoring rather than removing admission limits.
+
+No deployment, real provider workload, or production memory measurement is
+performed by local mocked regression tests.
+
 ## Safe logging and rollback
 
 The smoke script reports service origin/path, HTTP status, exception type, and known failed

@@ -12,8 +12,14 @@ from PIL import Image
 import requests
 
 from models import CreateStoryInput
+from image_assets import checked_image
+from storage import MAX_OBJECT_BYTES, fetch_image
 
-IMAGE_CONCURRENCY = asyncio.Semaphore(6)
+IMAGE_BATCH_SIZE = max(1, min(4, int(os.getenv("IMAGE_BATCH_SIZE", "1"))))
+IMAGE_CONCURRENCY = asyncio.Semaphore(IMAGE_BATCH_SIZE)
+REVIEW_CONCURRENCY = asyncio.Semaphore(max(1, int(os.getenv("REVIEW_ACTIVE_LIMIT", "2"))))
+_shared_client = None
+_review_database = None
 logger = logging.getLogger(__name__)
 RETRY_EMPHASIS = (
     "IMPORTANT: the previous attempt contained inappropriate elements. Render a plain unmarked forehead, "
@@ -42,19 +48,32 @@ MAX_PAGE_WORDS = 50
 
 
 def _openai_client():
+    global _shared_client
     from openai import AsyncOpenAI
-    return AsyncOpenAI(api_key=OPENAI_KEY, timeout=180.0, max_retries=1)
+    if _shared_client is None:
+        _shared_client = AsyncOpenAI(api_key=OPENAI_KEY, timeout=180.0, max_retries=1)
+    return _shared_client
+
+
+async def close_openai_client():
+    global _shared_client
+    if _shared_client is not None:
+        await _shared_client.close()
+        _shared_client = None
 
 
 def _compress(mime: str, b64: str) -> str:
     try:
-        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
-        img.thumbnail((1024, 1024))
-        out = io.BytesIO()
-        img.save(out, format="JPEG", quality=86, optimize=True)
-        return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+        if len(b64) > MAX_OBJECT_BYTES * 4 // 3 + 4:
+            raise ValueError("Image exceeds byte limit")
+        with checked_image(base64.b64decode(b64, validate=True)) as source:
+            source.thumbnail((1024, 1024))
+            with source.convert("RGB") as img:
+                out = io.BytesIO()
+                img.save(out, format="JPEG", quality=86, optimize=True)
+                return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
     except Exception:  # noqa: BLE001
-        return f"data:{mime};base64,{b64}"
+        return ""
 
 CONTENT_POLICY = (
     "You are a Christian faith-based personalized storybook generator. "
@@ -208,6 +227,8 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
         decoded: list[io.BytesIO] = []
         for idx, ref in enumerate(refs or [], start=1):
             try:
+                if len(ref) > MAX_OBJECT_BYTES * 4 // 3 + 4:
+                    raise ValueError("Reference exceeds byte limit")
                 payload = base64.b64decode(ref, validate=True)
             except Exception:  # noqa: BLE001
                 logger.warning("[image_gen] skipped invalid reference image payload at index %s", idx)
@@ -233,7 +254,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
                         response_format="b64_json",
                     )
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("[image_gen] b64 edit request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                    logger.warning("[image_gen] b64 edit request failed for model %s: %s", OPENAI_IMAGE_MODEL, type(exc).__name__)
                     try:
                         res = await client.images.edit(
                             **edit_req,
@@ -241,28 +262,28 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
                             input_fidelity="high",
                         )
                     except Exception as retry_exc:  # noqa: BLE001
-                        logger.warning("[image_gen] openai image edit failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                        logger.warning("[image_gen] openai image edit failed for model %s: %s", OPENAI_IMAGE_MODEL, type(retry_exc).__name__)
                         return ""
             else:
                 logger.warning("[image_gen] no usable reference image payloads; falling back to text-only image generation")
                 try:
                     res = await client.images.generate(**req, response_format="b64_json")
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                    logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, type(exc).__name__)
                     try:
                         res = await client.images.generate(**req)
                     except Exception as retry_exc:  # noqa: BLE001
-                        logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                        logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, type(retry_exc).__name__)
                         return ""
         else:
             try:
                 res = await client.images.generate(**req, response_format="b64_json")
             except Exception as exc:  # noqa: BLE001
-                logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+                logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, type(exc).__name__)
                 try:
                     res = await client.images.generate(**req)
                 except Exception as retry_exc:  # noqa: BLE001
-                    logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
+                    logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, type(retry_exc).__name__)
                     return ""
     items = getattr(res, "data", None) or []
     if not items:
@@ -273,6 +294,8 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     b64_json = item.get("b64_json") if isinstance(item, dict) else getattr(item, "b64_json", None)
     if b64_json:
         try:
+            if len(b64_json) > MAX_OBJECT_BYTES * 4 // 3 + 4:
+                raise ValueError("Image exceeds byte limit")
             base64.b64decode(b64_json, validate=True)
             return _compress("image/jpeg", b64_json)
         except Exception:  # noqa: BLE001
@@ -284,15 +307,10 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
             logger.warning("[image_gen] rejected non-http image url payload")
             return ""
         try:
-            fetched = await asyncio.to_thread(requests.get, image_url, timeout=60)
-            fetched.raise_for_status()
-            mime = (fetched.headers.get("content-type") or "image/jpeg").split(";", 1)[0].strip().lower()
-            if not mime.startswith("image/"):
-                logger.warning("[image_gen] openai image url returned non-image content-type: %s", mime)
-                return ""
-            return _compress(mime, base64.b64encode(fetched.content).decode())
+            payload, mime = await asyncio.to_thread(fetch_image, image_url)
+            return await asyncio.to_thread(_compress, mime, base64.b64encode(payload).decode())
         except Exception as exc:  # noqa: BLE001
-            logger.warning("[image_gen] failed to fetch openai image url: %s", str(exc)[:180])
+            logger.warning("[image_gen] failed to fetch openai image url: %s", type(exc).__name__)
             return ""
 
     logger.warning("[image_gen] openai returned unusable image payload for model %s", OPENAI_IMAGE_MODEL)
@@ -415,11 +433,20 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
         normalized.append({"text": text, "illustration_prompt": illustration_prompt})
         prior_text = text
     if changed:
-        print(f"[story_gen] normalized pages to requested_count={data.page_count}")
+        logger.info("normalized story pages requested_count=%d", data.page_count)
     return normalized
 
 
 async def review_image(data_url: str) -> dict:
+    async with REVIEW_CONCURRENCY:
+        if _review_database is not None:
+            from resource_limits import budget
+            async with budget(_review_database, "review"):
+                return await _review_image(data_url)
+        return await _review_image(data_url)
+
+
+async def _review_image(data_url: str) -> dict:
     if not data_url:
         return {"ok": True, "issues": []}
     try:
@@ -432,10 +459,10 @@ async def review_image(data_url: str) -> dict:
             response_format={"type": "json_object"},
         )
         out = _parse_json(r.choices[0].message.content or "{}")
-        return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
+        return {"ok": out.get("ok") is True, "issues": [str(i) for i in out.get("issues", [])][:6]}
     except Exception as exc:  # noqa: BLE001
-        print(f"[review] openai failed: {str(exc)[:120]}")
-        return {"ok": True, "issues": [], "error": "review unavailable"}
+        logger.warning("illustration review unavailable (%s)", type(exc).__name__)
+        return {"ok": False, "issues": ["review unavailable"], "error": "review unavailable"}
 
 
 async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | None = None) -> tuple[str, dict]:
@@ -488,11 +515,27 @@ async def _generate_image(
     try:
         return await _openai_image(full_prompt, refs)
     except Exception as exc:  # noqa: BLE001
-        logger.warning("[image_gen] openai failed: %s", str(exc)[:120])
+        logger.warning("[image_gen] openai failed: %s", type(exc).__name__)
     return ""
 
 
-async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: list[str] | None, first_page: int) -> tuple[list[str], list[dict]]:
+async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: list[str] | None, first_page: int, on_page_ready=None) -> tuple[list[str], list[dict]]:
+    images, flags = [], []
+    for offset in range(0, len(pages), IMAGE_BATCH_SIZE):
+        batch = pages[offset:offset + IMAGE_BATCH_SIZE]
+        batch_images, batch_flags = await _illustrate_batch(batch, data, refs, first_page + offset)
+        for index, image in enumerate(batch_images):
+            number = first_page + offset + index
+            page = {**batch[index], "page_number": number, "image_base64": image,
+                    "image_reviewed": bool(image) and not any(f["page"] == number and not f["resolved"] for f in batch_flags)}
+            if on_page_ready:
+                await on_page_ready(number, page, [f for f in batch_flags if f["page"] == number])
+            images.append(page["image_base64"])
+        flags.extend(batch_flags)
+    return images, flags
+
+
+async def _illustrate_batch(pages, data, refs, first_page):
     art_style = data.art_style or "Soft Watercolor"
     prompts = [p.get("illustration_prompt", "") for p in pages]
     images = list(await asyncio.gather(*[
@@ -522,19 +565,36 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
 
 async def generate_storybook(
     data: CreateStoryInput, refs: list[str] | None = None, *, preview_only: bool = False,
+    on_story_ready=None, on_page_ready=None, resume_book=None,
 ) -> dict:
     """Generate every story illustration, using photo covers for free previews."""
-    story = await _generate_story_json(data)
+    story = resume_book if resume_book else await _generate_story_json(data)
     if not story.get("allowed", True):
         raise RefusalError(
             story.get("refusal_message")
             or "This request can't be fulfilled. Try a wholesome, uplifting theme instead."
         )
-    pages = _normalize_story_pages(story, data)
+    pages = [dict(p) for p in story["pages"]] if resume_book else _normalize_story_pages(story, data)
     cover_prompt = story.get("cover_illustration_prompt", story.get("title", ""))
     cover_image = ""
+    if on_story_ready and not resume_book:
+        await on_story_ready({
+            "title": story.get("title", f"A Story for {data.recipient_name}"),
+            "subtitle": story.get("subtitle", ""),
+            "dedication": _bounded_edit_text(story.get("dedication", "")),
+            "closing_blessing": _bounded_edit_text(story.get("closing_blessing", "")),
+            "pages": [{**p, "page_number": i + 1, "image_base64": "", "image_reviewed": False} for i, p in enumerate(pages)],
+            "text_checkpoint": True,
+        })
     if preview_only:
-        page_images, review_flags = await _illustrate_pages(pages, data, refs, 1)
+        page_images, review_flags = [], list(story.get("review_flags", [])) if resume_book else []
+        for index, page in enumerate(pages):
+            if page.get("image_base64") and page.get("image_reviewed"):
+                page_images.append(page["image_base64"])
+                continue
+            images, flags = await _illustrate_pages([page], data, refs, index + 1, on_page_ready)
+            page_images.extend(images)
+            review_flags = [f for f in review_flags if f["page"] != index + 1] + flags
     else:
         images, review_flags = await _illustrate_pages(
             [{"illustration_prompt": cover_prompt}] + pages, data, refs, 0,
@@ -589,18 +649,10 @@ async def complete_storybook(
             await on_page_ready(index + 1, pages[index], flags)
         return flags
 
-    tasks = [
-        asyncio.create_task(illustrate(index))
-        for index in range(1, len(pages))
-        if not (pages[index].get("image_base64") or "").strip()
-    ]
-    try:
-        completed_flags = await asyncio.gather(*tasks)
-    except BaseException:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
+    completed_flags = []
+    for index in range(1, len(pages)):
+        if not (pages[index].get("image_base64") or "").strip():
+            completed_flags.append(await illustrate(index))
     flags = list(book.get("review_flags", [])) + [flag for result in completed_flags for flag in result]
     return {
         "pages": pages,

@@ -8,7 +8,7 @@ import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
 import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer } from "lucide-react";
 
 export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
-const awaitingIllustrations = (book) => book.status === "generating" || (book.status === "ready" && book.is_paid && book.is_preview);
+const awaitingIllustrations = (book) => ["queued", "generating"].includes(book.status) || (book.status === "ready" && book.is_paid && book.is_preview);
 
 export default function Viewer() {
     const { id } = useParams();
@@ -30,12 +30,19 @@ export default function Viewer() {
         setTick(0);
         const load = async () => {
             try {
-                const { data } = await api.get(`/storybooks/${id}`);
+                const { data } = await api.get(`/storybooks/${id}/status`);
                 if (!active) return;
-                setBook(data);
                 if (awaitingIllustrations(data)) {
+                    setBook(data);
                     setTick((t) => t + 1);
                     timer = setTimeout(load, 4000);
+                } else if (data.status === "failed" || data.status === "refused") {
+                    setBook(data);
+                } else {
+                    const { data: complete } = await api.get(`/storybooks/${id}`);
+                    if (!active) return;
+                    setBook(complete);
+                    if (awaitingIllustrations(complete)) timer = setTimeout(load, 4000);
                 }
             } catch (err) {
                 if (active) setLoadError(formatApiErrorDetail(err));
@@ -65,7 +72,7 @@ export default function Viewer() {
             <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid="generating-overlay">
                 <div className="text-center max-w-md">
                     <BookHeart className="w-12 h-12 text-brand-sand mx-auto animate-pulse" strokeWidth={1.5} />
-                    <p className="font-serif text-3xl sm:text-4xl mt-6">{GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
+                    <p className="font-serif text-3xl sm:text-4xl mt-6">{book.status === "queued" ? "Your storybook is queued…" : GEN_STEPS[Math.min(Math.floor(tick / 4), GEN_STEPS.length - 1)]}</p>
                     <p className="text-brand-ink2 mt-3 leading-relaxed">
                         {book.is_paid
                             ? `Payment confirmed. We're preparing your ${book.page_count}-page storybook. Review the finished book before approving it for print.`

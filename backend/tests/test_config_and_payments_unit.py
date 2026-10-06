@@ -722,6 +722,12 @@ def test_create_storybook_defaults_to_20_pages_and_stores_cover_choices(monkeypa
 
     monkeypatch.setattr(server, "db", _create_story_db(captured))
     monkeypatch.setattr(server, "_run_generation", _fake_generation)
+    async def acquire(_db, _resource):
+        return {"_id": "admission:0", "token": "test"}
+    monkeypatch.setattr(server, "acquire", acquire)
+    async def recover(_book_id):
+        pass
+    monkeypatch.setattr(server, "recover_new_generations", recover)
 
     async def _run():
         out = await server.create_storybook(_story_input(), current={"_id": "u-1"})
@@ -736,8 +742,10 @@ def test_create_storybook_defaults_to_20_pages_and_stores_cover_choices(monkeypa
     assert book["back_cover_photo_id"] == "507f1f77bcf86cd7994390bb"
     assert book["back_cover_message"] == "Happy birthday, Grace!"
     assert book["custom_prayer_request"] == ""
-    assert generation["body"].page_count == 20
-    assert generation["body"].custom_prayer_request == ""
+    assert book["generation_input"]["page_count"] == 20
+    assert book["generation_input"]["custom_prayer_request"] == ""
+    assert book["generation_state"] == "queued"
+    assert not generation
     assert out["page_count"] == 20
 
 

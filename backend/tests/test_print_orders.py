@@ -16,6 +16,7 @@ from pdf_service import back_cover_message, build_print_cover_pdf, build_print_i
 from print_orders import calculate_costs, validate_shipping_address
 from pricing import public_pricing
 from rpiprint_service import RpiConfigError, RpiPrintRejected, RpiPrintService, load_product_spec
+from test_preview_lifecycle_unit import Collection
 
 BOOK_ID = "507f1f77bcf86cd799439011"
 FRONT_PHOTO_ID = "507f1f77bcf86cd7994390aa"
@@ -375,6 +376,7 @@ class _FakeDB:
         self.print_orders = _PrintOrders()
         self.settings = _Settings()
         self.app_settings = _Settings()
+        self.resource_slots = Collection()
 
 
 def _patch_flow(monkeypatch, book, create_order):
@@ -386,12 +388,18 @@ def _patch_flow(monkeypatch, book, create_order):
     class _UUID:
         hex = "abc123abc123abc123abc123abc123ab"
 
-    def _cover(book_arg, spec, front, back):
+    def _cover(book_arg, spec, front, back, output_path=None):
         built["cover"] = (spec.sku, front, back)
+        if output_path:
+            output_path.write_bytes(b"%PDF cover")
+            return b""
         return b"%PDF cover"
 
-    def _interior(book_arg, spec):
+    def _interior(book_arg, spec, output_path=None):
         built["interior"] = spec.page_count
+        if output_path:
+            output_path.write_bytes(b"%PDF interior")
+            return b""
         return b"%PDF interior"
 
     monkeypatch.setattr(print_orders, "db", fake)
@@ -400,6 +408,7 @@ def _patch_flow(monkeypatch, book, create_order):
     monkeypatch.setattr(print_orders, "build_print_cover_pdf", _cover)
     monkeypatch.setattr(print_orders, "get_object", lambda path: (path.encode(), "image/jpeg"))
     monkeypatch.setattr(print_orders, "put_object", lambda path, *_a, **_k: {"url": f"https://cdn.example.com/{path}"})
+    monkeypatch.setattr(print_orders, "put_file_object", lambda path, *_a, **_k: {"url": f"https://cdn.example.com/{path}"})
     monkeypatch.setattr(print_orders, "scrub_object", scrubbed.append)
     monkeypatch.setattr(print_orders.rpiprint_service, "create_order", create_order)
     return fake, scrubbed, built
@@ -491,9 +500,11 @@ def test_print_totals_prefer_recorded_payment_then_configured_legacy_price(monke
 def test_print_claim_is_held_before_pdf_snapshot_is_built(monkeypatch):
     fake, _, _ = _patch_flow(monkeypatch, _book(), lambda payload: {"status": "RECEIVED"})
 
-    def interior(book, spec):
+    def interior(book, spec, output_path=None):
         assert fake.placed is True
         assert fake.storybook_updates[0]["$set"]["approved_for_print"] is True
+        if output_path:
+            output_path.write_bytes(b"%PDF interior")
         return b"%PDF interior"
 
     monkeypatch.setattr(print_orders, "build_print_interior_pdf", interior)

@@ -60,6 +60,8 @@ def matches(doc, query):
                     return False
                 if op == "$in" and actual not in value:
                     return False
+                if op == "$nin" and actual in value:
+                    return False
                 if op == "$lt" and (actual is None or actual >= value):
                     return False
                 if op == "$lte" and (actual is None or actual > value):
@@ -76,16 +78,19 @@ class Collection:
         self.docs = deepcopy(list(docs))
         self.updates = []
 
-    async def find_one(self, query):
+    async def find_one(self, query, projection=None):
         return next((deepcopy(doc) for doc in self.docs if matches(doc, query)), None)
 
-    async def update_one(self, query, update):
+    async def update_one(self, query, update, upsert=False):
         self.updates.append((deepcopy(query), deepcopy(update)))
         for doc in self.docs:
             if matches(doc, query):
                 old = deepcopy(doc)
                 self.apply_update(doc, update)
                 return SimpleNamespace(matched_count=1, modified_count=int(doc != old))
+        if upsert:
+            self.docs.append({**deepcopy(query), **deepcopy(update.get("$setOnInsert", {}))})
+            return SimpleNamespace(matched_count=0, modified_count=0)
         return SimpleNamespace(matched_count=0, modified_count=0)
 
     @staticmethod
@@ -95,7 +100,7 @@ class Collection:
             parent = doc
             for part in parts[:-1]:
                 parent = parent[int(part)] if isinstance(parent, list) else parent[part]
-            parent[parts[-1]] = deepcopy(value)
+            parent[int(parts[-1]) if isinstance(parent, list) else parts[-1]] = deepcopy(value)
         for key, increment in update.get("$inc", {}).items():
             doc[key] = doc.get(key, 0) + increment
         for key in update.get("$unset", {}):
@@ -121,10 +126,17 @@ class Collection:
     async def count_documents(self, query):
         return sum(matches(doc, query) for doc in self.docs)
 
-    def find(self, query):
+    def find(self, query, projection=None):
         docs = [deepcopy(doc) for doc in self.docs if matches(doc, query)]
 
         class Cursor:
+            def sort(self, *_args):
+                return self
+
+            def skip(self, count):
+                del docs[:count]
+                return self
+
             def limit(self, count):
                 del docs[count:]
                 return self
@@ -155,7 +167,26 @@ def fake_db(book=None):
     return SimpleNamespace(
         storybooks=Collection(book) if book else Collection(), users=Collection({"_id": USER_ID}),
         photos=Collection(), orders=Collection(), payment_transactions=Collection(),
+        resource_slots=Collection(),
     )
+
+
+@pytest.fixture(autouse=True)
+def mocked_asset_storage(monkeypatch):
+    async def persist(_book_id, value, _slot):
+        return value
+    monkeypatch.setattr(server, "persist_image", persist)
+
+
+@pytest.fixture
+def concurrent_reader_capacity(monkeypatch):
+    import resource_limits
+    # These tests isolate payment/worker races, not reader admission (covered separately).
+    monkeypatch.setitem(resource_limits.LIMITS, "upload", 8)
+
+
+def reader_pages(pages):
+    return server.asset_urls({"pages": pages}, f"/api/storybooks/{BOOK_ID}")["pages"]
 
 
 def EditRequest(body):
@@ -184,10 +215,10 @@ def test_free_preview_generates_text_once_and_all_20_images_with_safety_retry(mo
     assert calls["text"] == 1
     assert len(calls["images"]) == 21
     assert calls["reviews"] == [f"image-{i}" for i in range(1, 22)]
-    assert story_service.RETRY_EMPHASIS in calls["images"][-1]
+    assert story_service.RETRY_EMPHASIS in calls["images"][1]
     assert book["is_preview"] is False and book["cover_image"] == ""
     assert len(book["pages"]) == 20
-    assert book["pages"][0]["image_base64"] == "image-21"
+    assert book["pages"][0]["image_base64"] == "image-2"
     assert all(p["image_base64"] and p["image_reviewed"] for p in book["pages"])
     assert all(40 <= story_service._count_words(p["text"]) <= 50 for p in book["pages"])
     assert book["review_flags"] == [
@@ -273,7 +304,8 @@ def test_generated_editable_text_is_bounded_and_unchanged_all_field_save_succeed
     edits = {field: book[field] for field in fields}
     result = asyncio.run(server.edit_preview(str(BOOK_ID), EditRequest(edits), current={"_id": USER_ID}))
     assert all(result[field] == book[field] for field in fields)
-    assert result["pages"] == generated["pages"]
+    assert result["pages"] == reader_pages(generated["pages"])
+    assert db.storybooks.docs[0]["pages"] == generated["pages"]
 
 
 def test_generation_prompt_requests_editable_text_character_limits():
@@ -422,7 +454,7 @@ def test_paid_payment_races_atomically_schedule_one_completion(monkeypatch):
     calls = []
     email_calls = []
 
-    async def complete(book_id, _token):
+    async def complete(book_id, _token, _active_lease=None, _admission_lease=None):
         calls.append(book_id)
 
     monkeypatch.setattr(server, "_run_paid_generation", complete)
@@ -574,7 +606,7 @@ def test_preview_edits_are_literal_and_sync_input_without_regeneration(monkeypat
     assert result["recipient_name"] == "Hope"
     assert result["title"] == "Hope is loved"
     assert result["pages"][0]["text"] == "Hope is joyful, not GraceXYZ. " + " ".join(["word"] * 35)
-    assert result["pages"][0]["image_base64"] == SAMPLE
+    assert result["pages"][0]["image_base64"] == f"/api/storybooks/{BOOK_ID}/assets/1"
     assert result["dedication"] == "For you"
     assert result["closing_blessing"] == "Peace be with you"
     assert result["back_cover_message"] == "Well done!"
@@ -629,7 +661,7 @@ def test_longer_name_edit_preserves_story_if_literal_replacement_would_overflow(
     assert result["title"] == "Grace Marie's day"
     assert result["dedication"] == "For Grace Marie"
     assert result["generation_input"]["recipient_name"] == "Grace Marie"
-    assert result["pages"] == book["pages"]
+    assert result["pages"] == reader_pages(book["pages"])
     assert all(story_service._count_words(page["text"]) == 50 for page in result["pages"])
 
 
@@ -642,7 +674,7 @@ def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_40
         {"recipient_name": "Grace"}), current={"_id": USER_ID}))
     assert result["recipient_name"] == "Grace"
     assert result["title"] == "Grace's day"
-    assert result["pages"] == book["pages"]
+    assert result["pages"] == reader_pages(book["pages"])
     assert all(story_service._count_words(page["text"]) == 40 for page in result["pages"])
 
 
@@ -659,8 +691,8 @@ def test_occasion_edit_updates_back_cover_message_unless_explicit_or_unchanged(m
     assert result["back_cover_message"] == expected_message
     if edits["occasion"] != book["occasion"]:
         assert result["generation_input"]["back_cover_message"] == expected_message
-    assert result["cover_image"] == book["cover_image"]
-    assert result["back_cover_image"] == book["back_cover_image"]
+    assert result["cover_image"] == f"/api/storybooks/{BOOK_ID}/assets/cover"
+    assert result["back_cover_image"] == f"/api/storybooks/{BOOK_ID}/assets/back-cover"
 
 
 def test_name_only_four_field_save_preserves_custom_wishes(monkeypatch):
@@ -738,7 +770,7 @@ def test_concurrent_creation_claims_only_one_daily_preview(monkeypatch):
     monkeypatch.setattr(server, "MAX_STORYBOOKS_PER_DAY", 1)
     calls = []
 
-    async def generate(*args):
+    async def generate(*args, **_kwargs):
         calls.append(args)
 
     monkeypatch.setattr(server, "_run_generation", generate)
@@ -753,7 +785,8 @@ def test_concurrent_creation_claims_only_one_daily_preview(monkeypatch):
     results = asyncio.run(run())
     assert len([r for r in results if isinstance(r, dict)]) == 1
     assert all(r.status_code == 429 for r in results if isinstance(r, HTTPException))
-    assert len(db.storybooks.docs) == len(calls) == 1
+    assert len(db.storybooks.docs) == 1
+    assert len(calls) == 1
     assert db.storybooks.docs[0]["is_preview"] is False
     assert db.storybooks.docs[0]["generation_input"]["page_count"] == 20
     assert len(db.users.docs[0]["preview_quota_claims"]) == 1
@@ -865,14 +898,20 @@ def test_generation_input_is_not_exposed_in_public_gift():
 def test_download_preserves_uploaded_photos_for_reader_and_print_covers(monkeypatch):
     db = fake_db(preview(is_preview=False, is_paid=True, pages=[{"image_base64": SAMPLE}] * 20))
     monkeypatch.setattr(server, "db", db)
-    monkeypatch.setattr(server, "build_pdf", lambda _book: b"%PDF book")
+    def build_files(_book, directory, _zipped):
+        path = directory / "storybook.pdf"
+        path.write_bytes(b"%PDF book")
+        return path
+    monkeypatch.setattr(server, "build_download_files", build_files)
 
     async def forbidden(_book):
         raise AssertionError("Downloading must not delete the permanent cover photos")
 
     monkeypatch.setattr(server, "_delete_book_photos", forbidden)
     response = asyncio.run(server.download_storybook(str(BOOK_ID), current={"_id": USER_ID}))
-    assert response.body == b"%PDF book"
+    from pathlib import Path
+    assert Path(response.path).read_bytes() == b"%PDF book"
+    asyncio.run(response.background())
     assert response.media_type == "application/pdf"
     assert not db.photos.updates
 
@@ -978,8 +1017,8 @@ def test_preview_uses_selected_uploaded_photos_as_both_cover_data_urls(monkeypat
     model = Storybook.from_mongo(stored).model_dump()
     assert model["back_cover_image"] == stored["back_cover_image"]
     fetched = asyncio.run(server.get_storybook(str(BOOK_ID), current={"_id": USER_ID}))
-    assert fetched["cover_image"] == stored["cover_image"]
-    assert fetched["back_cover_image"] == stored["back_cover_image"]
+    assert fetched["cover_image"] == f"/api/storybooks/{BOOK_ID}/assets/cover"
+    assert fetched["back_cover_image"] == f"/api/storybooks/{BOOK_ID}/assets/back-cover"
 
 
 def test_cover_ref_selection_does_not_shift_when_an_upload_is_missing(monkeypatch):
@@ -999,7 +1038,7 @@ def test_cover_ref_selection_does_not_shift_when_an_upload_is_missing(monkeypatc
 
 
 @pytest.mark.parametrize("lease", ["expired", "missing"])
-def test_owned_polls_recover_interrupted_claim_once_without_another_payment(monkeypatch, lease):
+def test_owned_polls_recover_interrupted_claim_once_without_another_payment(monkeypatch, lease, concurrent_reader_capacity):
     book = preview(is_paid=True, status="generating", completion_started=True, completion_token="dead-worker")
     if lease == "expired":
         book["completion_lease_until"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
@@ -1007,7 +1046,7 @@ def test_owned_polls_recover_interrupted_claim_once_without_another_payment(monk
     monkeypatch.setattr(server, "db", db)
     started = []
 
-    async def worker(book_id, token):
+    async def worker(book_id, token, _active_lease=None, _admission_lease=None):
         started.append((book_id, token))
 
     monkeypatch.setattr(server, "_run_paid_generation", worker)
@@ -1133,7 +1172,7 @@ def test_stale_or_expired_worker_cannot_checkpoint_or_finalize(monkeypatch, reas
     assert db.storybooks.docs[0] == before
 
 
-def test_heartbeat_keeps_slow_alive_worker_from_being_reclaimed(monkeypatch):
+def test_heartbeat_keeps_slow_alive_worker_from_being_reclaimed(monkeypatch, concurrent_reader_capacity):
     now = {"value": datetime.now(timezone.utc), "ticks": 0}
 
     class Clock:

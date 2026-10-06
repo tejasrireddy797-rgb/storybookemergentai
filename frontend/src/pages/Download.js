@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import StorybookImage from "../components/StorybookImage";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
@@ -78,7 +79,7 @@ export default function Download() {
             testId="keepsake-page">
             <div className="grid md:grid-cols-[260px_1fr] gap-8 items-start">
                 <div className="rounded-2xl overflow-hidden soft-shadow border border-black/5 bg-brand-bgAlt aspect-[3/4]">
-                    {book.cover_image && <img src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
+                    {book.cover_image && <StorybookImage src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
                 </div>
                 <div className="space-y-4">
                     <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6">

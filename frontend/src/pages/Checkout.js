@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import StorybookImage from "../components/StorybookImage";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import PageShell from "@/components/PageShell";
 import api, { formatApiErrorDetail } from "@/lib/api";
@@ -62,7 +63,7 @@ export default function Checkout() {
                 <div className="bg-white rounded-2xl border border-black/5 soft-shadow overflow-hidden">
                     <div className="grid sm:grid-cols-[180px_1fr]">
                         <div className="bg-brand-bgAlt aspect-[3/4] sm:aspect-auto">
-                            {book.cover_image && <img src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
+                            {book.cover_image && <StorybookImage src={book.cover_image} alt="cover" className="w-full h-full object-cover" />}
                         </div>
                         <div className="p-6">
                             <p className="text-xs tracking-[0.2em] uppercase text-brand-sage font-medium">{book.occasion}</p>

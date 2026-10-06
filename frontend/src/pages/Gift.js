@@ -67,7 +67,7 @@ export default function Gift() {
                 <span className="text-sm tabular-nums text-white/70" data-testid="gift-progress">{progress[2]}</span>
             </div>
             <div className="flex-1 flex items-center justify-center px-4 pb-6 overflow-hidden">
-                <BookReader book={book} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
+                <BookReader book={book} shareToken={token} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
             <div className="border-t border-white/10 px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
                 <p className="text-sm text-white/80">Made with Stories We Wrote — personalized Christian storybooks.</p>

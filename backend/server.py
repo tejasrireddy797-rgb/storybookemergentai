@@ -6,17 +6,21 @@ import os
 import re
 import secrets
 import uuid
+from typing import Annotated
+from pathlib import Path
+import tempfile
 
 from bson import ObjectId
 from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image, ImageOps
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 from starlette.middleware.cors import CORSMiddleware
+from starlette.background import BackgroundTask
 
 load_dotenv()
 
@@ -26,15 +30,21 @@ from config import configured_frontend_origins  # noqa: E402
 from database import client, db  # noqa: E402
 from models import ContactInput, CreateStoryInput, Photo, PhotoMetadata, PreviewEditInput, ShareInput, Storybook, utcnow_iso  # noqa: E402
 from payments import payments_router  # noqa: E402
-from pdf_service import build_pdf, build_zip  # noqa: E402
+from pdf_service import build_pdf, build_zip, build_download_files, output_directory, remove_output  # noqa: E402
 from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, close_openai_client, complete_storybook, generate_storybook  # noqa: E402
+from image_assets import asset_urls, checked_image, decode_image, persist_image  # noqa: E402
+from resource_limits import BodyLimitMiddleware, LIMITS, acquire, budget, heartbeat, release, renew, run_blocking  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+_runtime_directory = Path(__file__).resolve().parent / ".runtime"
+_runtime_directory.mkdir(exist_ok=True, mode=0o700)
+# Multipart's rolled-over SpooledTemporaryFiles must stay on application storage.
+tempfile.tempdir = str(_runtime_directory)
 
 app = FastAPI(title="Stories We Wrote API")
 app.state.database_available = True
@@ -129,6 +139,7 @@ async def _initialize_database():
     await db.storybooks.create_index([
         ("is_paid", 1), ("is_preview", 1), ("status", 1), ("completion_lease_until", 1),
     ])
+    await db.storybooks.create_index([("status", 1), ("generation_state", 1), ("completion_lease_until", 1)])
     await db.print_orders.create_index("orderId", unique=True)
     await db.print_orders.create_index("order_id", unique=True, sparse=True)
     await db.print_orders.create_index("customerId")
@@ -191,33 +202,40 @@ async def contact(body: ContactInput, request: Request):
 
 # ---------- Photos ----------
 def _shrink_photo(data: bytes) -> bytes:
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-    # Photos are also printed on the Storybook covers, so keep enough resolution for print.
-    img.thumbnail((2048, 2048))
-    out = io.BytesIO()
-    img.save(out, format="JPEG", quality=85, optimize=True)
-    return out.getvalue()
+    with checked_image(data) as source:
+        source.thumbnail((2048, 2048))
+        with ImageOps.exif_transpose(source).convert("RGB") as img:
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=85, optimize=True)
+            return out.getvalue()
 
 
 @api_router.post("/photos", status_code=201)
-async def upload_photo(file: UploadFile = File(...), current=Depends(get_current_user)):
+async def upload_photo(request: Request, file: UploadFile = File(...), current=Depends(get_current_user)):
+    if request.scope.get("upload_budget"):
+        return await _upload_photo(file, current)
+    async with budget(db, "upload"):
+        return await _upload_photo(file, current)
+
+
+async def _upload_photo(file, current):
     if (file.content_type or "") not in ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"):
         raise HTTPException(status_code=415, detail="Please upload a JPG, PNG, or WEBP photo")
-    data = await file.read()
+    data = await file.read(MAX_PHOTO_BYTES + 1)
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=413, detail="Each photo must be 5 MB or smaller")
     active = await db.photos.count_documents({"user_id": str(current["_id"]), "is_deleted": False, "storybook_id": None})
     if active >= MAX_PHOTOS:
         raise HTTPException(status_code=409, detail=f"You can attach up to {MAX_PHOTOS} photos per storybook")
     try:
-        small = await asyncio.to_thread(_shrink_photo, data)
+        small = await run_blocking(_shrink_photo, data)
     except Exception:
         raise HTTPException(status_code=415, detail="That file doesn't look like a valid photo")
     path = f"{APP_NAME}/uploads/{current['_id']}/{uuid.uuid4()}.jpg"
     try:
-        result = await asyncio.to_thread(put_object, path, small, "image/jpeg")
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("photo upload failed")
+        result = await run_blocking(put_object, path, small, "image/jpeg")
+    except Exception:  # noqa: BLE001
+        logger.warning("photo storage upload unavailable")
         raise HTTPException(status_code=502, detail="Photo storage is temporarily unavailable. Please try again.")
     photo = Photo(user_id=str(current["_id"]), storage_path=result["path"], original_filename=file.filename or "",
                   size=result.get("size", len(small)))
@@ -238,8 +256,9 @@ async def _owned_photo(photo_id: str, current) -> dict:
 @api_router.get("/photos/{photo_id}")
 async def get_photo(photo_id: str, current=Depends(get_current_user)):
     doc = await _owned_photo(photo_id, current)
-    data, ctype = await asyncio.to_thread(get_object, doc["storage_path"])
-    return Response(data, media_type=ctype or "image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    async with budget(db, "upload"):
+        data, ctype = await run_blocking(get_object, doc["storage_path"])
+        return await _private_image_response(data, ctype or "image/jpeg")
 
 
 async def _delete_photos(photo_docs: list[dict]):
@@ -273,11 +292,11 @@ async def _load_refs(photo_ids: list[str], user_id: str) -> list[str]:
         if not doc:
             continue
         try:
-            data, _ = await asyncio.to_thread(get_object, doc["storage_path"])
-            if data:
+            data, _ = await run_blocking(get_object, doc["storage_path"])
+            if data and len(data) <= MAX_PHOTO_BYTES:
                 refs.append(base64.b64encode(data).decode())
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("could not load reference photo %s: %s", pid, exc)
+        except Exception:  # noqa: BLE001
+            logger.warning("reference photo storage unavailable")
     return refs
 
 
@@ -432,16 +451,23 @@ class _CompletionStopped(Exception):
 
 def _completion_write_query(book_id: ObjectId, token: str) -> dict:
     return {
-        "_id": book_id, "completion_token": token, "is_paid": True, "status": "generating",
+        "_id": book_id, "completion_token": token, "status": "generating",
+        "$or": [{"is_paid": True}, {"generation_state": "active"}],
         "completion_lease_until": {"$gt": utcnow_iso()},
     }
 
 
 async def _save_generation(book_id: ObjectId, data: dict, token: str | None = None):
+    if token:
+        for field in ("cover_image", "back_cover_image"):
+            if field in data:
+                data[field] = await persist_image(book_id, data[field], field)
+        for page in data.get("pages", []):
+            page["image_base64"] = await persist_image(book_id, page.get("image_base64", ""), str(page.get("page_number", 0)))
     query = _completion_write_query(book_id, token) if token else {"_id": book_id}
     update = {"$set": data}
     if token:
-        update["$unset"] = {"completion_token": "", "completion_lease_until": ""}
+        update["$unset"] = {"completion_token": "", "completion_lease_until": "", "generation_admission": "", "generation_state": ""}
     try:
         result = await db.storybooks.update_one(query, update)
     except PyMongoError as exc:
@@ -453,9 +479,12 @@ async def _save_generation(book_id: ObjectId, data: dict, token: str | None = No
 
 
 async def _checkpoint_paid_page(book_id: ObjectId, token: str, number: int, page: dict, flags: list[dict]):
-    valid = bool(page.get("image_base64")) and not any(not flag.get("resolved", True) for flag in flags)
+    image = page.get("image_base64") or ""
+    valid = bool(image) and not any(not flag.get("resolved", True) for flag in flags)
+    stored_image = await persist_image(book_id, image or FALLBACK_IMAGE_DATA_URL, str(number))
+    page["image_base64"] = stored_image if image else ""
     data = {
-        f"pages.{number - 1}.image_base64": page.get("image_base64") or FALLBACK_IMAGE_DATA_URL,
+        f"pages.{number - 1}.image_base64": stored_image,
         f"pages.{number - 1}.image_reviewed": valid,
     }
     update = {"$set": data}
@@ -479,6 +508,7 @@ async def _checkpoint_paid_page(book_id: ObjectId, token: str, number: int, page
 async def _run_generation(
     book_id: ObjectId, body: CreateStoryInput, user_id: str,
     paid_book: dict | None = None, completion_token: str | None = None,
+    resume_book: dict | None = None,
 ):
     if paid_book and not completion_token:
         return
@@ -490,8 +520,31 @@ async def _run_generation(
 
             generated = await complete_storybook(paid_book, body, refs, on_page_ready=checkpoint)
         else:
-            generated = await generate_storybook(body, refs, preview_only=True)
+            if completion_token:
+                async def story_checkpoint(data):
+                    result = await db.storybooks.update_one(_completion_write_query(book_id, completion_token), {"$set": data})
+                    if not result.matched_count:
+                        raise _CompletionStopped
+
+                async def page_checkpoint(number, page, flags):
+                    page["image_base64"] = await persist_image(book_id, page.get("image_base64", ""), str(number))
+                    update = {"$set": {f"pages.{number - 1}": page}}
+                    if flags:
+                        update["$push"] = {"review_flags": {"$each": flags}}
+                    result = await db.storybooks.update_one(_completion_write_query(book_id, completion_token), update)
+                    if not result.matched_count:
+                        raise _CompletionStopped
+
+                generated = await generate_storybook(
+                    body, refs, preview_only=True, on_story_ready=story_checkpoint, on_page_ready=page_checkpoint,
+                    resume_book=resume_book if resume_book and resume_book.get("text_checkpoint") else None,
+                )
+            else:
+                generated = await generate_storybook(body, refs, preview_only=True)
         generated.update(await _load_cover_images(body, user_id, refs))
+        if completion_token:
+            for field in ("cover_image", "back_cover_image"):
+                generated[field] = await persist_image(book_id, generated.get(field, ""), field)
         missing_slots = _missing_image_slots({"generation_input": body.model_dump(), **(paid_book or {}), **generated})
         if missing_slots:
             patched = _apply_fallback_images(generated, missing_slots)
@@ -526,7 +579,7 @@ async def _run_generation(
         error = "Your paid storybook could not be completed safely. Please contact support; no new purchase is needed." if paid_book else exc.message
         await _save_generation(book_id, {"status": "failed" if paid_book else "refused", "error": error}, completion_token)
     except Exception as exc:  # noqa: BLE001
-        logger.exception("story generation failed")
+        logger.warning("story generation failed (%s)", type(exc).__name__)
         msg = (
             "We could not complete your paid storybook. Please contact support; no new purchase is needed."
             if paid_book else "Our story engine is temporarily unavailable. Please try again a little later."
@@ -552,8 +605,9 @@ async def _completion_heartbeat(book_id: ObjectId, token: str, worker):
         return
 
 
-async def _run_paid_generation(book_id: ObjectId, token: str):
-    heartbeat = asyncio.create_task(_completion_heartbeat(book_id, token, asyncio.current_task()))
+async def _run_paid_generation(book_id: ObjectId, token: str, active_lease=None, admission_lease=None):
+    book_heartbeat = asyncio.create_task(_completion_heartbeat(book_id, token, asyncio.current_task()))
+    resource_heartbeat = asyncio.create_task(heartbeat(db, [active_lease, admission_lease], asyncio.current_task()))
     try:
         book = await db.storybooks.find_one(_completion_write_query(book_id, token))
         if not book:
@@ -563,14 +617,17 @@ async def _run_paid_generation(book_id: ObjectId, token: str):
     except _CompletionStopped:
         return
     except Exception:
-        logger.exception("paid completion could not start")
+        logger.warning("paid completion could not start")
         try:
             await _save_generation(book_id, {"status": "failed", "error": "Could not complete your paid storybook. Please contact support."}, token)
         except _CompletionStopped:
             pass
     finally:
-        heartbeat.cancel()
-        await asyncio.gather(heartbeat, return_exceptions=True)
+        book_heartbeat.cancel()
+        resource_heartbeat.cancel()
+        await asyncio.gather(book_heartbeat, resource_heartbeat, return_exceptions=True)
+        await release(db, active_lease)
+        await release(db, admission_lease)
 
 
 def _recoverable_completion_query() -> dict:
@@ -584,28 +641,116 @@ def _recoverable_completion_query() -> dict:
 
 
 async def schedule_paid_completion(book_id: ObjectId):
+    admission_lease = await acquire(db, "admission")
+    if not admission_lease:
+        return None
+    try:
+        active_lease = await acquire(db, "generation")
+    except BaseException:
+        await release(db, admission_lease)
+        raise
+    if not active_lease:
+        await release(db, admission_lease)
+        return None
     token = uuid.uuid4().hex
-    claimed = await db.storybooks.find_one_and_update(
-        {"_id": book_id, **_recoverable_completion_query()},
-        {"$set": {
-            "completion_started": True, "completion_token": token,
-            "completion_lease_until": (
-                datetime.now(timezone.utc) + timedelta(seconds=COMPLETION_LEASE_SECONDS)
-            ).isoformat(),
-            "status": "generating", "error": "",
-        }},
-        return_document=ReturnDocument.AFTER,
-    )
+    try:
+        claimed = await db.storybooks.find_one_and_update(
+            {"_id": book_id, **_recoverable_completion_query()},
+            {"$set": {
+                "completion_started": True, "completion_token": token,
+                "completion_lease_until": (
+                    datetime.now(timezone.utc) + timedelta(seconds=COMPLETION_LEASE_SECONDS)
+                ).isoformat(),
+                "status": "generating", "error": "",
+            }},
+            return_document=ReturnDocument.AFTER,
+        )
+    except BaseException:
+        await release(db, active_lease)
+        await release(db, admission_lease)
+        raise
     if claimed:
-        task = asyncio.create_task(_run_paid_generation(book_id, token))
+        task = asyncio.create_task(_run_paid_generation(book_id, token, active_lease, admission_lease))
         _bg_tasks.add(task)
         task.add_done_callback(_bg_tasks.discard)
+    else:
+        await release(db, active_lease)
+        await release(db, admission_lease)
     return claimed
 
 
 async def recover_paid_completions():
-    async for book in db.storybooks.find(_recoverable_completion_query()).limit(20):
+    async for book in db.storybooks.find(_recoverable_completion_query(), {"_id": 1}).limit(20):
         await schedule_paid_completion(book["_id"])
+
+
+async def _run_new_generation(book, token, active, admission):
+    worker = asyncio.current_task()
+    lease_task = asyncio.create_task(heartbeat(db, [active, admission], worker))
+    book_task = asyncio.create_task(_completion_heartbeat(book["_id"], token, worker))
+    try:
+        await _run_generation(book["_id"], CreateStoryInput.model_validate(book["generation_input"]),
+                              book["user_id"], completion_token=token, resume_book=book)
+    finally:
+        lease_task.cancel()
+        book_task.cancel()
+        await asyncio.gather(lease_task, book_task, return_exceptions=True)
+        await release(db, active)
+        await release(db, admission)
+
+
+async def recover_new_generations(book_id=None):
+    query = {"status": "generating", "generation_state": {"$in": ["queued", "active"]},
+             "$or": [{"completion_lease_until": None}, {"completion_lease_until": {"$lte": utcnow_iso()}}]}
+    if book_id:
+        query["_id"] = book_id
+    leases = [
+        {"_id": slot["_id"], "token": slot["token"]}
+        async for slot in db.resource_slots.find(
+            {"_id": {"$in": [f"admission:{index}" for index in range(LIMITS["admission"])]},
+             "until": {"$gt": utcnow_iso()}},
+            {"token": 1},
+        ).limit(LIMITS["admission"])
+    ]
+    # Renew every admitted waiting job first. Expired/orphaned jobs cannot starve
+    # queue heartbeats, even after repeated restarts leave many recoverable rows.
+    await _schedule_new_candidates({**query, "generation_admission": {"$in": leases}}, LIMITS["admission"])
+    await _schedule_new_candidates({**query, "generation_admission": {"$nin": leases}}, 20)
+
+
+async def _schedule_new_candidates(query, limit):
+    # Never materialize image-bearing documents while scanning a backlog.
+    async for item in db.storybooks.find(query, {"_id": 1, "generation_admission": 1}).limit(limit):
+        admission = item.get("generation_admission")
+        if not admission or not await renew(db, admission):
+            admission = await acquire(db, "admission")
+            if not admission:
+                continue
+            updated = await db.storybooks.update_one({"_id": item["_id"], **query}, {"$set": {"generation_admission": admission}})
+            if not updated.matched_count:
+                await release(db, admission)
+                continue
+        active = await acquire(db, "generation")
+        if not active:
+            continue
+        token = uuid.uuid4().hex
+        try:
+            book = await db.storybooks.find_one_and_update(
+                {"_id": item["_id"], **query},
+                {"$set": {"completion_token": token, "completion_lease_until": (
+                    datetime.now(timezone.utc) + timedelta(seconds=COMPLETION_LEASE_SECONDS)
+                ).isoformat(), "generation_state": "active"}},
+                return_document=ReturnDocument.AFTER,
+            )
+            if book:
+                task = asyncio.create_task(_run_new_generation(book, token, active, admission))
+                _bg_tasks.add(task)
+                task.add_done_callback(_bg_tasks.discard)
+            else:
+                await release(db, active)
+        except BaseException:
+            await release(db, active)
+            raise
 
 
 async def _completion_recovery_loop():
@@ -613,8 +758,14 @@ async def _completion_recovery_loop():
         await asyncio.sleep(COMPLETION_HEARTBEAT_SECONDS)
         try:
             await recover_paid_completions()
+            await recover_new_generations()
+            from resource import getrusage, RUSAGE_SELF
+            queued = await db.storybooks.count_documents({"status": "generating", "generation_state": "queued"})
+            active = await db.storybooks.count_documents({"status": "generating", "completion_lease_until": {"$gt": utcnow_iso()}})
+            logger.info("resource usage peak_rss_kib=%d local_tasks=%d queued=%d active=%d active_limit=%d admission_limit=%d",
+                        getrusage(RUSAGE_SELF).ru_maxrss, len(_bg_tasks), queued, active, LIMITS["generation"], LIMITS["admission"])
         except Exception:
-            logger.exception("paid completion recovery will retry")
+            logger.warning("generation recovery unavailable; will retry")
 
 
 def _start_completion_recovery():
@@ -662,7 +813,14 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         photo = await _owned_photo(photo_id, current)
         if photo.get("storybook_id"):
             raise HTTPException(status_code=409, detail="This photo is already attached to a storybook")
-    await _claim_preview_quota(current["_id"])
+    admission = await acquire(db, "admission")
+    if not admission:
+        raise HTTPException(429, "Story generation is busy. Please retry shortly.", headers={"Retry-After": "20"})
+    try:
+        await _claim_preview_quota(current["_id"])
+    except BaseException:
+        await release(db, admission)
+        raise
     generation_input = body.model_copy(update={
         "photo_ids": limited_photo_ids,
         "photo_metadata": normalized_photo_metadata,
@@ -692,24 +850,33 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         is_preview=False,
         generation_input=generation_input.model_dump(),
     )
-    result = await db.storybooks.insert_one(book.to_mongo())
+    document = book.to_mongo()
+    document.update({"generation_state": "queued", "generation_admission": admission})
+    try:
+        result = await db.storybooks.insert_one(document)
+    except BaseException:
+        await release(db, admission)
+        raise
     book.id = str(result.inserted_id)
     if limited_photo_ids:
         ids = [ObjectId(p) for p in limited_photo_ids if ObjectId.is_valid(p)]
         await db.photos.update_many({"_id": {"$in": ids}, "user_id": str(current["_id"])}, {"$set": {"storybook_id": book.id}})
     # The Storybook is a single fixed product; the paid custom prayer add-on is no longer offered.
-    task = asyncio.create_task(_run_generation(result.inserted_id, generation_input, str(current["_id"])))
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
+    # Start immediately when capacity exists; the durable queue survives scheduling failures.
+    try:
+        await recover_new_generations(result.inserted_id)
+    except Exception:
+        logger.warning("new generation remains queued for recovery")
     return book.model_dump(by_alias=False)
 
 
 @api_router.get("/storybooks")
-async def list_storybooks(current=Depends(get_current_user)):
+async def list_storybooks(current=Depends(get_current_user), limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
     cursor = db.storybooks.find(
         {"user_id": str(current["_id"])},
-        {"pages": 0},
-    ).sort("created_at", -1)
+        {"pages": 0, "cover_image": 0, "back_cover_image": 0, "generation_input": 0,
+         "generation_admission": 0, "completion_token": 0},
+    ).sort([("created_at", -1), ("_id", -1)]).skip(offset).limit(limit)
     items = []
     async for doc in cursor:
         doc["id"] = str(doc.pop("_id"))
@@ -717,9 +884,15 @@ async def list_storybooks(current=Depends(get_current_user)):
     return items
 
 
-async def _owned_book(book_id: str, current) -> dict:
+async def _owned_book(book_id: str, current, with_images: bool = True) -> dict:
     try:
-        doc = await db.storybooks.find_one({"_id": ObjectId(book_id)})
+        query = {"_id": ObjectId(book_id)}
+        if with_images:
+            doc = await db.storybooks.find_one(query)
+        else:
+            doc = await db.storybooks.find_one(
+                query, {"pages.image_base64": 0, "cover_image": 0, "back_cover_image": 0},
+            )
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid storybook id")
     if not doc or doc.get("user_id") != str(current["_id"]):
@@ -729,6 +902,11 @@ async def _owned_book(book_id: str, current) -> dict:
 
 @api_router.put("/storybooks/{book_id}/preview-edit")
 async def edit_preview(book_id: str, body: PreviewEditInput, current=Depends(get_current_user)):
+    async with budget(db, "upload"):
+        return await _edit_preview(book_id, body, current)
+
+
+async def _edit_preview(book_id, body, current):
     book = await _owned_book(book_id, current)
     edits = body.model_dump(exclude_unset=True)
     if book.get("status") not in ("ready", "paid") or book.get("print_order_placed") or book.get("print_order_id"):
@@ -770,11 +948,16 @@ async def edit_preview(book_id: str, body: PreviewEditInput, current=Depends(get
     book.update(updates)
     book["metadata_revision"] = revision + 1
     book["id"] = str(book.pop("_id"))
-    return book
+    return asset_urls(book, f"/api/storybooks/{book_id}")
 
 
 @api_router.get("/storybooks/{book_id}")
 async def get_storybook(book_id: str, current=Depends(get_current_user)):
+    async with budget(db, "upload"):
+        return await _get_storybook(book_id, current)
+
+
+async def _get_storybook(book_id, current):
     doc = await _owned_book(book_id, current)
     if doc.get("is_paid") and doc.get("is_preview") and doc.get("status") in ("ready", "generating"):
         claimed = await schedule_paid_completion(doc["_id"])
@@ -782,24 +965,109 @@ async def get_storybook(book_id: str, current=Depends(get_current_user)):
             doc = claimed
     doc = await _coerce_ready_without_images(doc)
     book = Storybook.from_mongo(doc)
-    return book.model_dump(by_alias=False)
+    return asset_urls(book.model_dump(by_alias=False), f"/api/storybooks/{book_id}")
+
+
+@api_router.get("/storybooks/{book_id}/status")
+async def storybook_status(book_id: str, current=Depends(get_current_user)):
+    if not ObjectId.is_valid(book_id):
+        raise HTTPException(400, "Invalid storybook id")
+    doc = await db.storybooks.find_one(
+        {"_id": ObjectId(book_id), "user_id": str(current["_id"])},
+        {"status": 1, "is_paid": 1, "is_preview": 1, "error": 1, "page_count": 1, "recipient_name": 1},
+    )
+    if not doc:
+        raise HTTPException(404, "Storybook not found")
+    return {"id": book_id, "status": doc.get("status", "generating"), "is_paid": bool(doc.get("is_paid")),
+            "is_preview": bool(doc.get("is_preview")), "error": doc.get("error", ""),
+            "page_count": doc.get("page_count", STORYBOOK_PAGE_COUNT), "recipient_name": doc.get("recipient_name", "")}
+
+
+async def _asset_response(book_id, slot, query):
+    async with budget(db, "upload"):
+        return await _loaded_asset_response(book_id, slot, query)
+
+
+async def _loaded_asset_response(book_id, slot, query):
+    if slot in ("cover", "back-cover"):
+        field = "cover_image" if slot == "cover" else "back_cover_image"
+        projection = {field: 1}
+    else:
+        try:
+            number = int(slot)
+        except ValueError:
+            raise HTTPException(404, "Image not found")
+        if not 1 <= number <= 20:
+            raise HTTPException(404, "Image not found")
+        projection = {"status": 1, "pages": {"$slice": [number - 1, 1]}}
+    doc = await db.storybooks.find_one(query, projection)
+    if not doc:
+        raise HTTPException(404, "Image not found")
+    value = doc.get(field, "") if slot in ("cover", "back-cover") else (doc.get("pages") or [{}])[0].get("image_base64", "")
+    data = await run_blocking(decode_image, value)
+    if not data:
+        raise HTTPException(404, "Image not found")
+    return await _private_image_response(data, "image/jpeg")
+
+
+async def _private_image_response(data, content_type):
+    directory = output_directory()
+    path = directory / "image"
+    try:
+        await run_blocking(path.write_bytes, data)
+    except BaseException:
+        remove_output(directory)
+        raise
+    return _DownloadResponse(
+        path, media_type=content_type,
+        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(remove_output, directory),
+    )
+
+
+@api_router.get("/storybooks/{book_id}/assets/{slot}")
+async def storybook_asset(book_id: str, slot: str, current=Depends(get_current_user)):
+    if not ObjectId.is_valid(book_id):
+        raise HTTPException(404, "Image not found")
+    return await _asset_response(book_id, slot, {"_id": ObjectId(book_id), "user_id": str(current["_id"])})
+
+
+@api_router.get("/shared/{token}/assets/{slot}")
+async def shared_asset(token: str, slot: str):
+    return await _asset_response(None, slot, {"share_token": token, "share_enabled": True, "is_paid": True,
+                                            "status": "ready", "is_preview": {"$ne": True}})
 
 
 @api_router.get("/storybooks/{book_id}/download")
 async def download_storybook(book_id: str, format: str = "pdf", current=Depends(get_current_user)):
+    async with budget(db, "pdf"):
+        return await _download_storybook(book_id, format, current)
+
+
+async def _download_storybook(book_id, format, current):
     doc = await _owned_book(book_id, current)
     if doc.get("status", "ready") != "ready" or doc.get("is_preview"):
         raise HTTPException(status_code=409, detail="Storybook is not ready yet")
     if not doc.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook")
-    pdf = await asyncio.to_thread(build_pdf, doc)
     slug = re.sub(r"[^a-z0-9]+", "-", doc.get("title", "storybook").lower()).strip("-") or "storybook"
-    if format == "zip":
-        data = await asyncio.to_thread(build_zip, doc, pdf)
-        return Response(data, media_type="application/zip",
-                        headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})
-    return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{slug}.pdf"'})
+    directory = output_directory()
+    try:
+        path = await run_blocking(build_download_files, doc, directory, format == "zip")
+    except BaseException:
+        remove_output(directory)
+        raise
+    ext = "zip" if format == "zip" else "pdf"
+    return _DownloadResponse(path, media_type="application/zip" if ext == "zip" else "application/pdf",
+                            filename=f"{slug}.{ext}", background=BackgroundTask(remove_output, directory))
+
+
+class _DownloadResponse(FileResponse):
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            remove_output(Path(self.path).parent)
 
 
 # ---------- Gift sharing ----------
@@ -808,12 +1076,12 @@ def _public_book(doc: dict, owner: dict | None) -> dict:
     for k in ("user_id", "photo_ids", "photo_notes", "photo_metadata", "photos_deleted_at", "custom_prayer_request", "generation_input", "completion_started", "completion_token", "completion_lease_until", "metadata_revision", "approved_for_print", "approved_at", "approved_by", "print_order_placed", "print_order_id", "paid_at", "share_token", "share_enabled", "order_id", "error", "review_flags", "needs_review", "cover_prompt", "front_cover_photo_id", "back_cover_photo_id"):
         book.pop(k, None)
     book["sender_name"] = (owner or {}).get("name", "").split(" ")[0] if owner else ""
-    return book
+    return asset_urls(book, f"/api/shared/{doc.get('share_token', '')}")
 
 
 @api_router.post("/storybooks/{book_id}/share")
 async def share_storybook(book_id: str, body: ShareInput, current=Depends(get_current_user)):
-    doc = await _owned_book(book_id, current)
+    doc = await _owned_book(book_id, current, with_images=False)
     if not doc.get("is_paid"):
         raise HTTPException(status_code=402, detail="Please complete payment for your printed storybook before sharing it")
     if doc.get("status", "ready") != "ready" or doc.get("is_preview"):
@@ -831,13 +1099,18 @@ async def share_storybook(book_id: str, body: ShareInput, current=Depends(get_cu
 
 @api_router.delete("/storybooks/{book_id}/share")
 async def unshare_storybook(book_id: str, current=Depends(get_current_user)):
-    doc = await _owned_book(book_id, current)
+    doc = await _owned_book(book_id, current, with_images=False)
     await db.storybooks.update_one({"_id": doc["_id"]}, {"$set": {"share_enabled": False}})
     return {"ok": True, "share_enabled": False}
 
 
 @api_router.get("/shared/{token}")
 async def get_shared(token: str):
+    async with budget(db, "upload"):
+        return await _get_shared(token)
+
+
+async def _get_shared(token):
     doc = await db.storybooks.find_one({"share_token": token, "share_enabled": True, "is_paid": True,
                                       "status": "ready", "is_preview": {"$ne": True}})
     if not doc:
@@ -848,7 +1121,7 @@ async def get_shared(token: str):
 
 @api_router.delete("/storybooks/{book_id}")
 async def delete_storybook(book_id: str, current=Depends(get_current_user)):
-    doc = await _owned_book(book_id, current)
+    doc = await _owned_book(book_id, current, with_images=False)
     await _delete_book_photos(doc)
     await db.storybooks.delete_one({"_id": doc["_id"]})
     return {"ok": True}
@@ -860,6 +1133,7 @@ app.include_router(print_orders_router)
 app.include_router(admin_router)
 app.include_router(api_router)
 
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -875,6 +1149,8 @@ async def on_startup():
         await _ping_database()
         await _initialize_database()
         app.state.database_available = True
+        import story_service
+        story_service._review_database = db
         _start_completion_recovery()
     except PyMongoError as exc:
         app.state.database_available = False
@@ -887,4 +1163,5 @@ async def on_shutdown():
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    await close_openai_client()
     client.close()

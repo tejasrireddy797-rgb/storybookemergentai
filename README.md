@@ -31,6 +31,56 @@ This frontend uses `BrowserRouter`, so direct requests such as `https://storiesw
 
 ## Backend (Web Service)
 
+The committed Render start command uses the installed Uvicorn runtime directly,
+with **one worker**, at most **32 concurrent connections/tasks**, and a **64-connection
+listen backlog**. Excess runtime concurrency receives HTTP 503 rather than growing
+an unlimited request backlog. Keep dependency installation in the build step; a
+Procfile deployment must install `backend/requirements.txt` before starting.
+The separate static frontend is unchanged.
+
+Confirm the actual Render start command and instance RAM in the service dashboard:
+the Blueprint does not select a paid plan or increase RAM automatically. Do not
+increase workers or replicas without measuring total memory and reviewing the
+shared generation budget. See [memory-budget verification](MONITORING.md#memory-budget-verification)
+for controlled staging measurements; passing health checks does not establish
+memory headroom.
+
+### Memory budgets and image compatibility
+
+Expensive operations use renewable MongoDB slots in `resource_slots`, shared by
+processes using the same database. Generation admission includes active and queued
+jobs; recovery must obtain capacity too. Configure the same limits on every replica.
+
+| Backend setting | Default | Purpose |
+| --- | --- | --- |
+| `GENERATION_ACTIVE_LIMIT` | `1` | Simultaneous book generation jobs |
+| `GENERATION_QUEUE_LIMIT` | `4` | Additional admitted jobs waiting to generate |
+| `IMAGE_BATCH_SIZE` | `1` | Illustrations processed and checkpointed per batch |
+| `REVIEW_ACTIVE_LIMIT` | `2` | Simultaneous image reviews |
+| `UPLOAD_ACTIVE_LIMIT` | `2` | Simultaneous photo upload processing |
+| `PDF_ACTIVE_LIMIT` | `1` | Simultaneous PDF/archive/print preparation |
+| `RESOURCE_LEASE_SECONDS` | `180` | Shared resource lease duration, renewed while work is active |
+| `MAX_IMAGE_PIXELS` | `16000000` | Maximum image pixel count before conversion |
+| `MAX_OBJECT_BYTES` | `20971520` | Maximum fetched object/image size (20 MiB) |
+
+New generated images are stored as private object references rather than inline
+base64 in MongoDB. Book responses expose scoped backend asset routes; authenticated
+readers use bearer-authenticated image requests, while gift readers use the enabled
+paid book's share-scoped route. Legacy inline MongoDB images are also served through
+these routes without requiring a bulk migration. Keep the
+object store configured and available during generation, viewing, and PDF rendering.
+Do not replace private routes with public customer-photo URLs.
+
+List APIs accept bounded `limit`/`offset` pagination and omit image bodies from book
+summaries. `/api/storybooks/{id}/status` is the lightweight owner-only polling route;
+the reader retrieves the complete book once generation finishes. Admission overload
+returns HTTP 429 with a retry hint; runtime concurrency overload returns HTTP 503.
+Request bodies are capped before parsing at 6 MiB for multipart photo uploads and
+256 KiB otherwise; an individual photo remains limited to 5 MiB. PDF/ZIP output
+uses temporary files under `backend/.runtime`, removed after delivery/upload.
+Ensure the runtime filesystem is writable and has adequate ephemeral disk space;
+it is not the durable image store.
+
 Set these environment variables:
 
 - `MONGODB_URI` (or `MONGO_URL`)

@@ -1,6 +1,9 @@
 import base64
 import hashlib
 import io
+from pathlib import Path
+import shutil
+import uuid
 import zipfile
 
 from PIL import Image as PILImage, ImageOps
@@ -14,6 +17,19 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer
+from image_assets import checked_image, decode_image
+
+
+def output_directory():
+    root = Path(__file__).resolve().parent / ".runtime"
+    root.mkdir(exist_ok=True, mode=0o700)
+    path = root / uuid.uuid4().hex
+    path.mkdir(mode=0o700)
+    return path
+
+
+def remove_output(path):
+    shutil.rmtree(path, ignore_errors=True)
 
 INK = HexColor("#2D2A26")
 INK2 = HexColor("#5C5853")
@@ -30,15 +46,24 @@ FOOT = ParagraphStyle("f", fontName="Helvetica", fontSize=8, textColor=INK2, ali
 
 
 def _decode(data_url: str) -> bytes:
-    if not data_url or "," not in data_url:
+    if not data_url:
         return b""
-    return base64.b64decode(data_url.split(",", 1)[1])
+    if data_url.startswith("file:"):
+        return Path(data_url[5:]).read_bytes()
+    return decode_image(data_url)
 
 
 def _img(data_url: str, max_w: float, max_h: float):
+    if data_url.startswith("file:"):
+        img = Image(data_url[5:], lazy=2)
+        ratio = min(max_w / img.imageWidth, max_h / img.imageHeight)
+        img.drawWidth, img.drawHeight = img.imageWidth * ratio, img.imageHeight * ratio
+        return img
     raw = _decode(data_url)
     if not raw:
         return None
+    with checked_image(raw):
+        pass
     img = Image(io.BytesIO(raw))
     ratio = min(max_w / img.imageWidth, max_h / img.imageHeight)
     img.drawWidth, img.drawHeight = img.imageWidth * ratio, img.imageHeight * ratio
@@ -57,8 +82,8 @@ def _esc(s: str) -> str:
     return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def build_pdf(book: dict) -> bytes:
-    buf = io.BytesIO()
+def build_pdf(book: dict, output_path=None) -> bytes:
+    buf = str(output_path) if output_path else io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.9 * inch, rightMargin=0.9 * inch,
                             topMargin=0.8 * inch, bottomMargin=0.9 * inch,
                             title=book.get("title", "Storybook"), author="Stories We Wrote")
@@ -110,14 +135,17 @@ def build_pdf(book: dict) -> bytes:
             story.append(Paragraph(_esc(book["bible_reference"]).upper(), LABEL))
 
     doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
-    return buf.getvalue()
+    return b"" if output_path else buf.getvalue()
 
 
-def build_zip(book: dict, pdf_bytes: bytes) -> bytes:
-    buf = io.BytesIO()
+def build_zip(book: dict, pdf_bytes: bytes, output_path=None) -> bytes:
+    buf = str(output_path) if output_path else io.BytesIO()
     lines = [book.get("title", ""), book.get("subtitle", ""), "", book.get("dedication", ""), ""]
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("storybook.pdf", pdf_bytes)
+        if isinstance(pdf_bytes, (str, Path)):
+            z.write(pdf_bytes, "storybook.pdf")
+        else:
+            z.writestr("storybook.pdf", pdf_bytes)
         cover = _decode(book.get("cover_image", ""))
         if cover:
             z.writestr("images/00-cover.jpg", cover)
@@ -132,7 +160,30 @@ def build_zip(book: dict, pdf_bytes: bytes) -> bytes:
         if book.get("bible_verse"):
             lines += ["", f'"{book["bible_verse"]}"', book.get("bible_reference", "")]
         z.writestr("story.txt", "\n".join(lines))
-    return buf.getvalue()
+    return b"" if output_path else buf.getvalue()
+
+
+def build_download_files(book, directory, zipped=False):
+    local = dict(book)
+    local["pages"] = [dict(p) for p in book.get("pages", [])]
+    # ReportLab flowables reference filenames instead of retaining every JPEG buffer.
+    entries = [(local, "cover_image", "cover"), (local, "back_cover_image", "back")]
+    entries += [(p, "image_base64", str(i)) for i, p in enumerate(local["pages"])]
+    for entry, field, name in entries:
+        raw = _decode(entry.get(field, ""))
+        if raw:
+            with checked_image(raw):
+                pass
+            filename = directory / f"{name}.jpg"
+            filename.write_bytes(raw)
+            entry[field] = f"file:{filename}"
+    pdf = directory / "storybook.pdf"
+    build_pdf(local, pdf)
+    if zipped:
+        archive = directory / "storybook.zip"
+        build_zip(local, pdf, archive)
+        return archive
+    return pdf
 
 
 def pdf_md5sum(data: bytes) -> str:
@@ -161,9 +212,8 @@ def _pil_image(raw: bytes):
     if not raw:
         return None
     try:
-        img = PILImage.open(io.BytesIO(raw))
-        img = ImageOps.exif_transpose(img)
-        return img.convert("RGB")
+        with checked_image(raw) as source:
+            return ImageOps.exif_transpose(source).convert("RGB")
     except Exception:  # noqa: BLE001
         return None
 
@@ -182,7 +232,8 @@ def _crop_to_fill(img, box_w: float, box_h: float):
 
 
 def _draw_fill(c, img, x: float, y: float, w: float, h: float) -> None:
-    c.drawImage(ImageReader(_crop_to_fill(img, w, h)), x, y, w, h)
+    with _crop_to_fill(img, w, h) as cropped:
+        c.drawImage(ImageReader(cropped), x, y, w, h)
 
 
 def _draw_contain(c, img, x: float, y: float, w: float, h: float) -> None:
@@ -222,10 +273,10 @@ def _fit_font_size(text: str, font: str, max_w: float, start: float, min_size: f
     return size
 
 
-def build_print_interior_pdf(book: dict, spec) -> bytes:
+def build_print_interior_pdf(book: dict, spec, output_path=None) -> bytes:
     """Guts PDF: exactly spec.page_count story pages at the SKU template page size."""
     _register_print_fonts()
-    buf = io.BytesIO()
+    buf = str(output_path) if output_path else io.BytesIO()
     width, height = spec.interior_size
     c = canvas.Canvas(buf, pagesize=(width, height))
     c.setTitle(book.get("title", "Storybook Interior"))
@@ -245,6 +296,7 @@ def build_print_interior_pdf(book: dict, spec) -> bytes:
         img = _pil_image(_decode(page.get("image_base64", "")))
         if img:
             _draw_contain(c, img, inset, height - inset - image_h, safe_w, image_h)
+            img.close()
         text = (page.get("text") or "").strip()
         if text:
             text_top = height - inset - (image_h + 14 if img else 0)
@@ -259,7 +311,7 @@ def build_print_interior_pdf(book: dict, spec) -> bytes:
     if c.getPageNumber() - 1 != spec.page_count:
         raise ValueError("interior PDF page count does not match the configured SKU")
     c.save()
-    return buf.getvalue()
+    return b"" if output_path else buf.getvalue()
 
 
 def back_cover_message(book: dict) -> str:
@@ -276,7 +328,7 @@ def back_cover_message(book: dict) -> str:
     return f"For {name}, with love, today and always." if name else "With love, today and always."
 
 
-def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo: bytes = b"") -> bytes:
+def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo: bytes = b"", output_path=None) -> bytes:
     """Single-page wraparound cover: back panel | spine | front panel (+ bleed on outer edges).
 
     Front: the customer's photo with the recipient's name and dedication typeset on a
@@ -284,7 +336,7 @@ def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo
     Falls back to the generated cover illustration when a photo is unavailable.
     """
     _register_print_fonts()
-    buf = io.BytesIO()
+    buf = str(output_path) if output_path else io.BytesIO()
     width, height = spec.cover_size
     c = canvas.Canvas(buf, pagesize=(width, height))
     c.setTitle(book.get("title", "Storybook Cover"))
@@ -362,4 +414,7 @@ def build_print_cover_pdf(book: dict, spec, front_photo: bytes = b"", back_photo
 
     c.showPage()
     c.save()
-    return buf.getvalue()
+    for image in (generated, front_img, back_img):
+        if image:
+            image.close()
+    return b"" if output_path else buf.getvalue()

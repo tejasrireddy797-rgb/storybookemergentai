@@ -99,7 +99,14 @@ def test_openai_image_falls_back_to_fetch_url_payload(monkeypatch):
         def raise_for_status(self):
             return None
 
-    def _fake_get(url, timeout):
+        def iter_content(self, _size):
+            yield self.content
+
+        def close(self):
+            pass
+
+    def _fake_get(url, timeout, stream):
+        assert stream is True
         calls["url"] = url
         calls["timeout"] = timeout
         return _Resp()

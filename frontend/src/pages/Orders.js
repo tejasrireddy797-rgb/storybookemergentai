@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageShell from "@/components/PageShell";
-import api from "@/lib/api";
+import usePaginatedList from "../hooks/usePaginatedList";
 import { money } from "@/lib/options";
 import { Button } from "@/components/ui/button";
 import { Loader2, Receipt } from "lucide-react";
@@ -15,10 +14,7 @@ const STATUS_STYLE = {
 };
 
 export default function Orders() {
-    const [orders, setOrders] = useState(null);
-    useEffect(() => {
-        api.get("/orders").then(({ data }) => setOrders(data)).catch(() => setOrders([]));
-    }, []);
+    const { items: orders, hasMore, loading, error, loadMore } = usePaginatedList("/orders");
 
     return (
         <PageShell wide eyebrow="Your purchases" title="My Orders" intro="Your storybook purchases and printed orders." testId="orders-page">
@@ -63,6 +59,12 @@ export default function Orders() {
                         </div>
                     ))}
                 </div>
+            )}
+            {error && <p role="alert" className="mt-6 text-destructive">{error}</p>}
+            {orders !== null && (hasMore || error) && (
+                <Button onClick={loadMore} disabled={loading} variant="outline" className="mt-6 rounded-full" data-testid="orders-load-more">
+                    {loading ? "Loading…" : error ? "Retry loading" : "Load more orders"}
+                </Button>
             )}
         </PageShell>
     );
