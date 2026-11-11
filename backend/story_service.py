@@ -237,8 +237,42 @@ async def _openai_story_json(data: CreateStoryInput) -> dict:
     return _parse_json(r.choices[0].message.content or "{}")
 
 
+async def _gemini_image(client: object, full_prompt: str, refs: list[str] | None) -> str:
+    """Image generation through Gemini image models (Nano Banana family) via chat completions."""
+    content: list[dict] = [{"type": "text", "text": "Generate an image: " + full_prompt}]
+    for ref in (refs or []):
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{ref}"}})
+    async with IMAGE_CONCURRENCY:
+        try:
+            r = await client.chat.completions.create(
+                model=OPENAI_IMAGE_MODEL,
+                messages=[{"role": "user", "content": content}],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[image_gen] gemini image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
+            return ""
+    msg = r.choices[0].message if r.choices else None
+    images = getattr(msg, "images", None) or []
+    if not images:
+        logger.warning("[image_gen] gemini returned no images for model %s", OPENAI_IMAGE_MODEL)
+        return ""
+    url = images[0].get("image_url", {}).get("url", "") if isinstance(images[0], dict) else ""
+    if not url.startswith("data:image/"):
+        logger.warning("[image_gen] gemini returned unexpected image payload")
+        return ""
+    try:
+        b64 = url.split(",", 1)[1]
+        base64.b64decode(b64, validate=True)
+        return _compress("image/jpeg", b64)
+    except Exception:  # noqa: BLE001
+        logger.warning("[image_gen] invalid base64 image payload from gemini for model %s", OPENAI_IMAGE_MODEL)
+        return ""
+
+
 async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     client = _openai_client()
+    if "gemini" in OPENAI_IMAGE_MODEL.lower():
+        return await _gemini_image(client, full_prompt, refs)
     req = {
         "model": OPENAI_IMAGE_MODEL,
         "prompt": full_prompt,

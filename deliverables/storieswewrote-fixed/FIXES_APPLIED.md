@@ -36,3 +36,7 @@
 19. Style Sample Pack: customers now see a real sample illustration under the Art style dropdown on the Create page, updating as they switch styles (frontend/public/styles/*.jpg + ART_STYLE_SAMPLES in options.js).
 20. All eight occasions now use matching watercolor storybook illustrations (no stock photos left): birthday, wedding, family-milestone, celebration, thank-you, new-baby, graduation, other (frontend/public/occasions/*.jpg).
 21. Cover style: the generated cover flows through the same STYLE_ANCHOR prompt as pages, so cover art matches the book.
+
+## Update 3 (2026-11-11)
+22. story_service.py now supports Gemini image models (Nano Banana family) via chat completions when OPENAI_IMAGE_MODEL contains "gemini" — used to make preview generation work with the Emergent key. Production is unchanged: leave OPENAI_IMAGE_MODEL=gpt-image-1 on Render.
+23. Preview-only env wiring (not shipped): OPENAI_API_KEY/OPENAI_BASE_URL/OPENAI_TEXT_MODEL/OPENAI_IMAGE_MODEL set in preview .env so the full 20-page generation pipeline can be tested end-to-end here. Verified: text + 20 illustrations + safety review + retry flow all pass; sample book "Akshadha and the Magical Garden Pancake Birthday" is ready in the demo account's library.
