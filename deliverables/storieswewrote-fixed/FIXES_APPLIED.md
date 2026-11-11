@@ -30,3 +30,9 @@
 ## Update (2026-11-11, later)
 16. Illustration style anchored to the watercolor storybook look: every image prompt now starts with a STYLE_ANCHOR (hand-painted watercolor picture-book style, soft rounded characters, cream/sage/terracotta palette, consistent characters across pages) before the customer's chosen art style.
 17. Image quality changed from "auto" to "medium" for page illustrations (predictable cost, ~$1.40 of images per 20-page book; photo-cover edits stay "high" for face likeness). Render env: keep OPENAI_TEXT_MODEL=gpt-4o and OPENAI_IMAGE_MODEL=gpt-image-1.
+
+## Update 2 (2026-11-11)
+18. Story text fix verified with a real generation: page minimum lowered from 40 to 35 words so the model's natural paragraphs pass through untouched (previously almost every page got the same filler sentence appended). Fallback padding now rotates varied closings and only fires on genuinely short pages. Sample run: 20/20 pages, only 2 lightly padded, no repeated filler, warm personal writing.
+19. Style Sample Pack: customers now see a real sample illustration under the Art style dropdown on the Create page, updating as they switch styles (frontend/public/styles/*.jpg + ART_STYLE_SAMPLES in options.js).
+20. All eight occasions now use matching watercolor storybook illustrations (no stock photos left): birthday, wedding, family-milestone, celebration, thank-you, new-baby, graduation, other (frontend/public/occasions/*.jpg).
+21. Cover style: the generated cover flows through the same STYLE_ANCHOR prompt as pages, so cover art matches the book.

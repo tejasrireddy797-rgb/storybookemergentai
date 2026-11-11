@@ -4,12 +4,12 @@ const occasionImage = (id) =>
 export const OCCASION_DETAILS = [
     { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake.", image: "/occasions/birthday.jpg" },
     { title: "Wedding / Anniversary", group: "Celebrations", desc: "Honor love, commitment, and shared memories.", image: "/occasions/wedding.jpg" },
-    { title: "Family Milestone", group: "Celebrations", desc: "Mark meaningful family moments with a custom story.", image: occasionImage("1511895426328-dc8714191300") },
-    { title: "Celebration", group: "Celebrations", desc: "Create a one-of-a-kind story for any special event.", image: occasionImage("1530103862676-de8c9debad1d") },
-    { title: "Thank You", group: "Appreciation", desc: "Share heartfelt gratitude in a lasting storybook gift.", image: occasionImage("1758687126981-417a59c589a9") },
-    { title: "New Baby", group: "Family", desc: "Welcome a new little one with a keepsake story.", image: occasionImage("1555252333-9f8e92e65df9") },
+    { title: "Family Milestone", group: "Celebrations", desc: "Mark meaningful family moments with a custom story.", image: "/occasions/family-milestone.jpg" },
+    { title: "Celebration", group: "Celebrations", desc: "Create a one-of-a-kind story for any special event.", image: "/occasions/celebration.jpg" },
+    { title: "Thank You", group: "Appreciation", desc: "Share heartfelt gratitude in a lasting storybook gift.", image: "/occasions/thank-you.jpg" },
+    { title: "New Baby", group: "Family", desc: "Welcome a new little one with a keepsake story.", image: "/occasions/new-baby.jpg" },
     { title: "Graduation", group: "Milestones", desc: "Capture pride and encouragement for a new chapter ahead.", image: "/occasions/graduation.jpg" },
-    { title: "Other", group: "Milestones", desc: "Choose this when your occasion doesn’t fit another category.", image: occasionImage("1751732347211-212f03325203") },
+    { title: "Other", group: "Milestones", desc: "Choose this when your occasion doesn’t fit another category.", image: "/occasions/other.jpg" },
 ];
 
 export const OCCASIONS = OCCASION_DETAILS.map((o) => o.title);
@@ -45,6 +45,14 @@ export const ART_STYLES = [
     "Bible-Inspired Fresco",
     "Elegant Family Portrait",
 ];
+
+export const ART_STYLE_SAMPLES = {
+    "Soft Watercolor": "/styles/soft-watercolor.jpg",
+    "Classic Storybook Illustration": "/styles/classic-storybook.jpg",
+    "Gentle Cartoon": "/styles/gentle-cartoon.jpg",
+    "Bible-Inspired Fresco": "/styles/bible-fresco.jpg",
+    "Elegant Family Portrait": "/styles/elegant-portrait.jpg",
+};
 
 const HERO_OCCASION_TITLES = ["Birthday", "Wedding / Anniversary", "Graduation"];
 

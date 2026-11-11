@@ -189,7 +189,7 @@ def test_free_preview_generates_text_once_and_all_20_images_with_safety_retry(mo
     assert len(book["pages"]) == 20
     assert book["pages"][0]["image_base64"] == "image-21"
     assert all(p["image_base64"] and p["image_reviewed"] for p in book["pages"])
-    assert all(40 <= story_service._count_words(p["text"]) <= 50 for p in book["pages"])
+    assert all(35 <= story_service._count_words(p["text"]) <= 50 for p in book["pages"])
     assert book["review_flags"] == [
         {"page": 1, "issues": ["unsafe symbol"], "regenerated": True, "resolved": True}
     ]
@@ -633,8 +633,8 @@ def test_longer_name_edit_preserves_story_if_literal_replacement_would_overflow(
     assert all(story_service._count_words(page["text"]) == 50 for page in result["pages"])
 
 
-def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_40(monkeypatch):
-    text = "Grace Marie " + " ".join(["word"] * 38)
+def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_35(monkeypatch):
+    text = "Grace Marie " + " ".join(["word"] * 33)
     book = preview(recipient_name="Grace Marie", title="Grace Marie's day",
                    pages=[{"text": text, "illustration_prompt": text, "image_base64": SAMPLE}] * 20)
     monkeypatch.setattr(server, "db", fake_db(book))
@@ -643,7 +643,7 @@ def test_shorter_name_preserves_story_if_literal_replacement_would_drop_below_40
     assert result["recipient_name"] == "Grace"
     assert result["title"] == "Grace's day"
     assert result["pages"] == book["pages"]
-    assert all(story_service._count_words(page["text"]) == 40 for page in result["pages"])
+    assert all(story_service._count_words(page["text"]) == 35 for page in result["pages"])
 
 
 @pytest.mark.parametrize("edits, expected_message", [

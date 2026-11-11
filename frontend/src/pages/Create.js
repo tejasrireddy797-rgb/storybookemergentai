@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import api, { formatApiErrorDetail } from "@/lib/api";
-import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, STORYBOOK, BACK_COVER_MESSAGE_MAX } from "@/lib/options";
+import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, ART_STYLE_SAMPLES, STORYBOOK, BACK_COVER_MESSAGE_MAX } from "@/lib/options";
 import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -177,6 +177,16 @@ export default function Create() {
                                 <SelectTrigger className="h-11 bg-brand-bg" data-testid="select-artstyle"><SelectValue /></SelectTrigger>
                                 <SelectContent>{ART_STYLES.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
                             </Select>
+                            {ART_STYLE_SAMPLES[form.art_style] && (
+                                <div className="pt-2" data-testid="artstyle-preview">
+                                    <img
+                                        src={ART_STYLE_SAMPLES[form.art_style]}
+                                        alt={`Sample illustration in ${form.art_style} style`}
+                                        className="w-full max-w-[220px] aspect-square object-cover rounded-xl border border-black/5 soft-shadow"
+                                    />
+                                    <p className="text-xs text-brand-ink2 mt-1.5">Sample of “{form.art_style}”</p>
+                                </div>
+                            )}
                         </div>
                     </div>
 

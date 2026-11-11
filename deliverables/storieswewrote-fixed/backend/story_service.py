@@ -69,7 +69,7 @@ NEUTRAL_VISUAL_RULES = (
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
-MIN_PAGE_WORDS = 40
+MIN_PAGE_WORDS = 35
 MAX_PAGE_WORDS = 50
 
 
@@ -427,6 +427,10 @@ def _expand_page_text(seed_text: str, data: CreateStoryInput, page_number: int, 
     if opening and not opening.endswith((".", "!", "?")):
         opening += "."
 
+    # If the model's paragraph is already good, keep it untouched — padding is only for real gaps.
+    if _count_words(opening) >= MIN_PAGE_WORDS:
+        return _fit_page_text(opening)
+
     if not opening:
         if christian:
             opening = (
@@ -439,16 +443,18 @@ def _expand_page_text(seed_text: str, data: CreateStoryInput, page_number: int, 
                 "with a bright and hopeful heart, ready for a day full of small happy surprises."
             )
 
-    if christian:
-        closing = (
-            f"Through it all, {phrase} quietly guided every choice, and the day grew warmer with each kind word shared. "
-            f"Page by page, this {total_pages}-page story carried {data.recipient_name} toward the next happy moment."
-        )
-    else:
-        closing = (
-            f"Through it all, {phrase} quietly guided every choice, and the day grew brighter with each laugh shared. "
-            f"Page by page, this {total_pages}-page story carried {data.recipient_name} toward the next fun surprise."
-        )
+    closings_christian = [
+        f"Through it all, {phrase} quietly guided every choice, and the day grew warmer with each kind word shared.",
+        f"With {phrase} tucked close to the heart, {data.recipient_name} smiled at what the next page might bring.",
+        f"Moments like this reminded {data.recipient_name} how {phrase} can brighten even the simplest day.",
+    ]
+    closings_neutral = [
+        f"Through it all, {phrase} quietly guided every choice, and the day grew brighter with each laugh shared.",
+        f"With {phrase} leading the way, {data.recipient_name} wondered what surprise the next page would bring.",
+        f"Moments like this reminded {data.recipient_name} how {phrase} make ordinary days feel magical.",
+    ]
+    closings = closings_christian if christian else closings_neutral
+    closing = closings[(page_number - 1) % len(closings)]
 
     paragraph = f"{opening} {closing}".strip()
     if _count_words(paragraph) < MIN_PAGE_WORDS:

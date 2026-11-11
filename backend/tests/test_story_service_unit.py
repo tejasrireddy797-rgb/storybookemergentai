@@ -24,11 +24,11 @@ def _input(page_count=20):
 
 def _assert_page_sized(text: str):
     words = story_service._count_words(text)
-    assert 40 <= words <= 50
+    assert 35 <= words <= 50
 
 
-@pytest.mark.parametrize("word_count", [0, 1, 39, 40, 45, 50, 51, 100])
-def test_page_normalization_enforces_40_to_50_words(word_count):
+@pytest.mark.parametrize("word_count", [0, 1, 34, 35, 45, 50, 51, 100])
+def test_page_normalization_enforces_35_to_50_words(word_count):
     pages = story_service._normalize_story_pages(
         {"pages": [{"text": " ".join(["kindness"] * word_count)}] * 20},
         _input(),
