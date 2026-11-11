@@ -1,0 +1,133 @@
+{
+  "theme": "light",
+  "archetype": "ORGANIC & EARTHY",
+  "typography": {
+    "headings": {
+      "family": "Cormorant Garamond",
+      "style": "font-serif",
+      "weights": ["font-light", "font-medium", "font-bold"],
+      "usage": "Use tight letter spacing (tracking-tight) for large sizes. Scale: text-4xl to text-6xl maximum for heroes."
+    },
+    "body": {
+      "family": "Figtree",
+      "style": "font-sans",
+      "weights": ["font-normal", "font-medium"],
+      "usage": "Loose line height (leading-relaxed). Highly readable for reading storybooks."
+    },
+    "accents_labels": {
+      "style": "Uppercase, wide spacing (tracking-[0.2em]), text-xs or text-sm for overlines and tags."
+    }
+  },
+  "colors": {
+    "primary": {
+      "base": "#968166",
+      "light": "#D2C5B3",
+      "dark": "#5C4D3C",
+      "description": "Warm Terracotta / Sand - used for primary CTAs and brand moments. Represents warmth and earth."
+    },
+    "secondary": {
+      "base": "#7C8B72",
+      "light": "#B5C1AE",
+      "dark": "#4A5642",
+      "description": "Sage Green - represents life, growth, and peace. Use for secondary buttons, success states, or nature accents."
+    },
+    "background": {
+      "base": "#FDFBF7",
+      "alt": "#F3EFE9",
+      "description": "Bone-White and Soft Sand backgrounds. Keeps the app feeling organic, not sterile like pure white."
+    },
+    "text": {
+      "primary": "#2D2A26",
+      "secondary": "#5C5853",
+      "description": "Warm dark charcoal, tinted slightly brown. Avoid pure #000000."
+    },
+    "accents": {
+      "heavenly_blue": "#9CB4C4",
+      "hope_gold": "#D4B872"
+    }
+  },
+  "visual_enhancers": {
+    "surfaces": "Neumorphic tactile variants combined with sharp 1px borders (border-black/5). No muddy gray transparency. Keep shadows diffuse and warm (shadow-[0_8px_32px_rgba(92,77,60,0.08)]).",
+    "glassmorphism": "For sticky navs or overlays over images: backdrop-blur-xl bg-white/70 with a delicate border-white/40 inner stroke. DO NOT use complete transparent backgrounds in headers or dropdowns.",
+    "textures": "Subtle noise/grain overlay on background to make it feel like a physical book or canvas."
+  },
+  "grids_layouts": {
+    "marketing_pages": "Use 'The Bento Grid Protocol - Mode A (Tetris)'. Asymmetrical grids, gap-8 to gap-12. Avoid centered Bootstrap columns.",
+    "dashboard_library": "Use 'Mode B (High Density)'. For 'My Storybooks' library, use a tight grid (grid-cols-2 md:grid-cols-3 lg:grid-cols-4) with gap-6. Make storybook cards feel tactile, like physical books.",
+    "spacing": "Generous spacing. p-8, p-12, py-24 for marketing sections. Internal padding in bordered containers must be p-6 or p-8.",
+    "book_viewer": "Immersive, maximum screen height layout for the Storybook Reader. Focus on the content with clear page flipping interactions."
+  },
+  "motion": {
+    "interactions": "Hover states must lighten the hue. Translate elements slightly on hover (-translate-y-1) for cards.",
+    "transitions": "Use specific properties (transition: transform 0.2s ease, opacity 0.2s ease). DO NOT use 'transition: all'.",
+    "story_flip": "Page turns should have a subtle 3D transform or simple slide-in animation to mimic reading."
+  },
+  "accessibility": {
+    "contrast": "Maintain WCAG AA minimums. Use text-shadow when placing text over images.",
+    "focus": "focus:ring-2 focus:ring-primary/50 focus:outline-none.",
+    "testing": "All interactive elements MUST include a data-testid attribute in kebab-case, based on role (e.g., data-testid='create-storybook-button')."
+  },
+  "component_guidelines": {
+    "forms": "Use Shadcn/UI for the storybook creation form. Must be beautifully styled, highly padded. No native HTML inputs.",
+    "cards": "For the 'My Storybooks' library, use minimal borders, warm diffuse shadow on hover, cardless or sharp edges with max 8px border radius.",
+    "toasts": "Use Sonner for success messages (e.g., 'Storybook Saved').",
+    "icons": "Use lucide-react (default). For rich illustrations, rely on images rather than complex icon sets."
+  },
+  "image_urls": {
+    "hero_family_reading": {
+      "url": "https://images.unsplash.com/photo-1758687126981-417a59c589a9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwzfHxmYW1pbHklMjByZWFkaW5nJTIwYm9vayUyMHRvZ2V0aGVyfGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85",
+      "description": "Father and son reading a book together on couch. Warm, family-friendly."
+    },
+    "occasion_baptism": {
+      "url": "https://images.unsplash.com/photo-1566516171511-1c411a59c8ba?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2OTF8MHwxfHNlYXJjaHwxfHxiYWJ5JTIwYmFwdGlzbSUyMGNlcmVtb255fGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85",
+      "description": "Toddler baptism, wholesome."
+    },
+    "occasion_easter": {
+      "url": "https://images.unsplash.com/photo-1679594272406-d0dea7db3a17?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxlYXN0ZXIlMjBjcm9zcyUyMHNwcmluZ3xlbnwwfHx8fDE3ODkxNzcxODh8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Cross with purple cloth, Easter celebration."
+    },
+    "occasion_christmas": {
+      "url": "https://images.unsplash.com/photo-1607882602950-622c80fff04d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwxfHxjaHJpc3RtYXMlMjB0cmVlJTIwY296eXxlbnwwfHx8fDE3ODkxNzcxODh8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Cozy Christmas tree, celebration."
+    },
+    "storybook_cover_sample_1": {
+      "url": "https://images.unsplash.com/photo-1751732347211-212f03325203?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NjZ8MHwxfHNlYXJjaHwzfHx3YXRlcmNvbG9yJTIwbGFuZHNjYXBlJTIwaWxsdXN0cmF0aW9ufGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85",
+      "description": "Misty mountains watercolor landscape. Use as sample storybook cover illustration."
+    },
+    "storybook_cover_sample_2": {
+      "url": "https://images.unsplash.com/photo-1733259295695-825e95256a50?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NjZ8MHwxfHNlYXJjaHwxfHx3YXRlcmNvbG9yJTIwbGFuZHNjYXBlJTIwaWxsdXN0cmF0aW9ufGVufDB8fHx8MTc4OTE3NzE4OHww&ixlib=rb-4.1.0&q=85",
+      "description": "Deer grazing watercolor landscape. Use as sample AI illustration."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Build a robust layout serving both Marketing needs and the 'My Storybooks' / App flow.",
+    "Implement the landing page with organic warmth, showcasing the occasions and value propositions clearly. Use the 'family reading' image in the hero section.",
+    "Create an interactive, multi-step form using Shadcn for generating a storybook (Name, Occasion, Tradition, Values, Bible Verse).",
+    "Develop a Storybook Viewer component that mimics flipping pages (or sliding).",
+    "Create a 'My Storybooks' library gallery view for saved books.",
+    "Only use provided images, never placeholders.",
+    "Ensure the design reflects an 'Organic & Earthy' archetype with Cormorant Garamond for headings and Figtree for body text.",
+    "Add a subtle grain or paper texture background to the storybook reader.",
+    "Do not invent Bible verses; include input fields allowing users to provide their own, or mock verified verses if showcasing.",
+    "All .js files, no .tsx. Use standard React JSX.",
+    "Do not use totally transparent backgrounds for the top navigation; use glassmorphism."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "You tend to converge toward generic, 'on distribution' outputs. Make creative, distinctive frontends that surprise and delight.",
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements with z-index hierarchy.",
+    "Use glass-morphism effects with backdrop filters (12-24px blur).",
+    "You MUST NOT apply universal transition. Eg: transition: all. Always add transitions for specific properties.",
+    "You MUST NOT center align the app container, ie do not add .App { text-align: center; } in the css file.",
+    "Always use modern button styles with interaction animations & color relevant to the app style.",
+    "NEVER use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 etc for icons.",
+    "Every interaction needs micro-animations - hover states, transitions, entrance animations. Static = dead.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Subtle grain textures, noise overlays, custom cursors, selection states separate good from extraordinary.",
+    "NEVER use placeholder image URLs.",
+    "Prioritize using pre-existing Shadcn components. Override fixed heights like h-9 on tabs if needed.",
+    "Use sonner for toasts.",
+    "All interactive and key informational elements MUST include a data-testid attribute for testing."
+  ]
+}

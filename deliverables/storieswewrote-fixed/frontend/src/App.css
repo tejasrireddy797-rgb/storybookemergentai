@@ -1,0 +1,13 @@
+.App {
+    min-height: 100vh;
+}
+
+@media print {
+    .print\:hidden {
+        display: none !important;
+    }
+
+    body {
+        background: #fff !important;
+    }
+}

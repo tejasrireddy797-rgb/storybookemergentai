@@ -1,0 +1,28 @@
+# Fixes applied by review (2026-11-11)
+
+## Deployment blockers
+1. backend/requirements.txt — added gunicorn==23.0.0 (render.yaml starts the backend with gunicorn; it was missing and would crash the Render deploy).
+2. render.yaml — frontend build now uses `yarn install --frozen-lockfile && yarn build` to match the checked-in yarn.lock.
+3. frontend/yarn.lock — regenerated to match package.json (the old lockfile was out of sync, so locked builds failed).
+4. Removed leftover duplicate Express server (server.js, src/) — it used Bearer auth for RPI Print while the real Python backend (backend/rpiprint_service.py) uses the correct Basic auth. Nothing in the frontend called it.
+5. Removed unused Railway deployment files (Procfile, railway.json, root package.json/package-lock.json).
+
+## Story generation quality (backend/story_service.py)
+6. Removed duplicate `import requests` (lint F811).
+7. Fixed the repeated filler text on pages: the short-page fallback used to dump the raw values list ("...leaned on Love, Kindness, Forgiveness, Family, Joy, Compassion, Courage,.") into the story. It now weaves at most two values into natural prose, and the story prompt explicitly tells the AI never to list values as words.
+8. Non-Christian books are now truly non-religious: separate content policy, story prompt, illustration prompts, image style rules, retry emphasis, and image review prompt. No crosses, churches, Bibles, praying hands, halos, or any religious symbols in text or illustrations when "Non-Christian" is selected. Christian books keep the existing gentle faith treatment.
+9. Illustration prompts upgraded for picture-book quality and character consistency across pages.
+10. Tests updated for the new signatures; story-service and preview-lifecycle suites pass (pre-existing failures in test_admin.py and the 422 app.state tests also fail on the original zip — they need env config, unrelated to these changes).
+
+## Look & alignment (frontend)
+11. New watercolor storybook hero illustration (frontend/public/hero-storybook.jpg) replacing the flat vector art.
+12. New matching watercolor occasion illustrations (frontend/public/occasions/{birthday,wedding,graduation}.jpg) — also fixes the broken Graduation image (the old Unsplash URL returned 404).
+13. Hero artwork cards realigned (quote card top-left, photo→page sample card overlaps bottom-right cleanly on all screen sizes; removed the spacer hack).
+14. Gift cards now equal height with the "Start" link aligned at the bottom of every card.
+15. Navbar: brand no longer wraps on phones, "Sign in" hidden on very small screens, full nav links collapse into the menu below lg (1024px) so tablet nav no longer collides.
+
+## Notes
+- No secrets found in the zip. Keep OPENAI_API_KEY, STRIPE_*, RPI_PRINT_*, RESEND_API_KEY, JWT_SECRET in Render Environment variables only.
+- In Render, set CORS_ORIGINS to your live frontend URL(s) e.g. https://storieswewrote.com,https://www.storieswewrote.com so login works from the browser.
+- Verified in preview: backend health/live/pricing OK, register → login → create-story flow OK, story generation prompt logic unit-verified, landing page checked at 375/768/1366px.
+- NOT verified here (needs your production keys): actual OpenAI story/image generation, Stripe checkout, RPI Print ordering, Resend email.

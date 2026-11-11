@@ -1,1 +1,13 @@
-/* Landing page styles live in index.css and component classes */
+.App {
+    min-height: 100vh;
+}
+
+@media print {
+    .print\:hidden {
+        display: none !important;
+    }
+
+    body {
+        background: #fff !important;
+    }
+}
