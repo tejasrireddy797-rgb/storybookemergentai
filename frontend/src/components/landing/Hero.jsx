@@ -54,8 +54,9 @@ const Hero = () => {
           className="mt-8 max-w-md text-base leading-relaxed text-[#59646D] sm:text-lg"
           data-testid="hero-subcopy"
         >
-          FablePress writes and illustrates a one-of-a-kind storybook starring your child, then prints it right
-          in your living room on a tiny Raspberry&nbsp;Pi-powered press.
+          FablePress writes and illustrates a one-of-a-kind storybook starring your child — everyday adventures
+          or Bible stories built on the values you choose, like faith with Abraham — then prints it right in
+          your living room on a tiny Raspberry&nbsp;Pi-powered press.
         </motion.p>
 
         <motion.div

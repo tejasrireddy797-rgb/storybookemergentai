@@ -5,6 +5,7 @@ import Nav from "@/components/landing/Nav";
 import Hero from "@/components/landing/Hero";
 import Marquee from "@/components/landing/Marquee";
 import HowItWorks from "@/components/landing/HowItWorks";
+import StoryPaths from "@/components/landing/StoryPaths";
 import Showcase from "@/components/landing/Showcase";
 import Hardware from "@/components/landing/Hardware";
 import Testimonials from "@/components/landing/Testimonials";
@@ -33,6 +34,7 @@ function App() {
         <Hero />
         <Marquee />
         <HowItWorks />
+        <StoryPaths />
         <Showcase />
         <Hardware />
         <Testimonials />

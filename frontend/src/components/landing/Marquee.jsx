@@ -1,7 +1,7 @@
 import Marquee from "react-fast-marquee";
 import { Asterisk } from "lucide-react";
 
-const words = ["Personalized", "Magical", "AI-Crafted", "Raspberry Pi Powered", "Heirloom Quality"];
+const words = ["Personalized", "Bible-Inspired", "Magical", "AI-Crafted", "Raspberry Pi Powered", "Heirloom Quality"];
 
 const EditorialMarquee = () => (
   <section className="border-y border-[#2C363F]/10 bg-[#F4F0E6] py-7" data-testid="editorial-marquee" aria-hidden="true">

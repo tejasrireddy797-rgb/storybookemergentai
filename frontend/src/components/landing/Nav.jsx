@@ -2,6 +2,7 @@ import Logo from "./Logo";
 
 const links = [
   { label: "How it works", href: "#how-it-works", testId: "nav-how-it-works" },
+  { label: "Story paths", href: "#story-paths", testId: "nav-story-paths" },
   { label: "Storybooks", href: "#storybooks", testId: "nav-storybooks" },
   { label: "The Press", href: "#the-press", testId: "nav-the-press" },
   { label: "Praise", href: "#praise", testId: "nav-praise" },

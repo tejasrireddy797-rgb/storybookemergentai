@@ -29,6 +29,12 @@
 - Glassmorphic sticky nav, custom SVG logo + favicon, meta title/description in index.html.
 - render.yaml for one-click Render deploy of the frontend as a static site.
 
+## Implemented (2026-11-11, iteration 2)
+- New "Story Paths" section: visitors choose Bible Stories or Everyday Adventures, then pick a value chip; the preview card swaps instantly with the matching tale.
+  - Bible path value→hero mapping: Faith → Abraham (Genesis 12–22), Courage → David (1 Samuel 17), Wisdom → Solomon (1 Kings 3), Kindness → Ruth, Forgiveness → Joseph (Genesis 37–45). Each shows scripture reference, title, sample opening line.
+  - Classic path: 5 original adventures (Courage, Kindness, Curiosity, Honesty, Friendship).
+- Hero subcopy, marquee ("Bible-Inspired"), and nav updated to mention the two story paths.
+
 ## Verified
 - curl: GET /api/ → {"message":"Hello World"}; POST /api/waitlist → {"ok":true}.
 - Screenshots at 1366/768/375px: hero, mid-page, footer all render correctly; waitlist form submits and shows success banner in UI.
