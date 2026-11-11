@@ -36,6 +36,11 @@ RETRY_EMPHASIS_NEUTRAL = (
     "IMPORTANT: the previous attempt contained inappropriate elements. Render an ordinary everyday scene with "
     "strictly no religious symbols, buildings, clothing, or gestures anywhere, no text, fully modest and gentle."
 )
+RETRY_HARDER = (
+    "STRICT CORRECTION: every person's hands must rest naturally at their sides, hold an object, or wave — "
+    "never pressed together in front of the chest or face. Every forehead must be completely plain and bare. "
+    "Keep the background simple and uncluttered so no shapes can be mistaken for symbols."
+)
 REVIEW_PROMPT_CHRISTIAN = (
     "You are a content reviewer for a Christian children's storybook publisher. Examine this illustration and "
     "answer ONLY with minified JSON {\"ok\": true|false, \"issues\": [\"...\"]}. Set ok=false if ANY of these appear: "
@@ -57,14 +62,16 @@ CHRISTIAN_VISUAL_RULES = (
     "kumkum, sindoor, or any forehead dot or mark. Do NOT include symbols, garments, idols, or imagery from other "
     "religions (no Hindu, Buddhist, Islamic, or occult symbols, no statues of deities, no zodiac). Christian imagery "
     "such as a simple cross, church, open Bible, praying hands, dove, or candlelight is welcome when it fits the scene. "
+    "Hands not in prayer rest naturally at the sides or hold objects. "
     "Clothing is modest, everyday, Western or culturally neutral."
 )
 NEUTRAL_VISUAL_RULES = (
     "This is a non-religious storybook: show ordinary modern family life only. Strictly NO crosses, crucifixes, "
     "churches, chapels, Bibles, halos, angels, praying hands, candles used religiously, religious garments, or any "
     "religious symbol, building or decoration of ANY religion anywhere in the scene — including on walls, in "
-    "windows, and in the background. Characters have plain, unmarked foreheads (no bindi, tilak, kumkum, sindoor). "
-    "Just warm everyday people in warm everyday places."
+    "windows, and in the background. Characters have plain, unmarked foreheads (no bindi, tilak, kumkum, sindoor) "
+    "and hands rest naturally at their sides, wave, or hold objects — never pressed together in front of the "
+    "chest or face. Just warm everyday people in warm everyday places."
 )
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
@@ -627,15 +634,18 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
             continue
         if rev.get("ok", True):
             continue
-        retry = await _generate_image(prompts[idx] + " " + retry_note, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian)
-        retry_rev = await review_image(retry, christian=christian) if retry else {"ok": False, "issues": rev.get("issues", [])}
-        if retry and retry_rev.get("ok", True):
-            images[idx] = retry
-            review_flags.append({"page": page_number, "issues": rev.get("issues", []), "regenerated": True, "resolved": True})
-        else:
+        resolved = False
+        final_issues = rev.get("issues", [])
+        for attempt, emphasis in enumerate((retry_note, retry_note + " " + RETRY_HARDER), start=1):
+            retry = await _generate_image(prompts[idx] + " " + emphasis, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian)
+            retry_rev = await review_image(retry, christian=christian) if retry else {"ok": False, "issues": final_issues}
             if retry:
                 images[idx] = retry
-            review_flags.append({"page": page_number, "issues": (retry_rev.get("issues") or rev.get("issues", [])), "regenerated": bool(retry), "resolved": False})
+            if retry and retry_rev.get("ok", True):
+                resolved = True
+                break
+            final_issues = retry_rev.get("issues") or final_issues
+        review_flags.append({"page": page_number, "issues": final_issues, "regenerated": resolved or bool(images[idx]), "resolved": resolved})
     return images, review_flags
 
 

@@ -40,3 +40,8 @@
 ## Update 3 (2026-11-11)
 22. story_service.py now supports Gemini image models (Nano Banana family) via chat completions when OPENAI_IMAGE_MODEL contains "gemini" — used to make preview generation work with the Emergent key. Production is unchanged: leave OPENAI_IMAGE_MODEL=gpt-image-1 on Render.
 23. Preview-only env wiring (not shipped): OPENAI_API_KEY/OPENAI_BASE_URL/OPENAI_TEXT_MODEL/OPENAI_IMAGE_MODEL set in preview .env so the full 20-page generation pipeline can be tested end-to-end here. Verified: text + 20 illustrations + safety review + retry flow all pass; sample book "Akshadha and the Magical Garden Pancake Birthday" is ready in the demo account's library.
+
+## Update 4 (2026-11-11)
+24. Photo covers are now AI-illustrated: instead of placing the raw uploaded photo on the front/back cover, the people in the photo are recreated in the book's watercolor storybook style (faces, hairstyles, outfits kept recognizable) and the original photo background is removed and replaced with a warm scene matching the occasion. Falls back to the raw photo only if illustration fails.
+25. Review resilience: flagged illustrations now get up to 3 escalating auto-retries (was 1), prompts now explicitly keep hands at sides and foreheads bare for non-Christian books, and the viewer shows a friendly "Almost there!" touch-up screen instead of "Something went wrong" when a review flag is the only issue. Manual "Retry Illustration Generation" remains as the last resort.
+26. Verified end-to-end in preview: full 20-page book with photo covers generated, one flagged page auto-resolved on retry, book reached "ready" and all 20 illustrated pages visible in the viewer.

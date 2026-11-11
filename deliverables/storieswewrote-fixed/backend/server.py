@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, complete_storybook, generate_storybook, retry_failed_illustrations  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, generate_storybook, retry_failed_illustrations  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -285,17 +285,37 @@ async def _load_cover_images(body: CreateStoryInput, user_id: str, refs: list[st
     front_id, back_id = _cover_photo_ids(body.model_dump())
     refs_by_id = dict(zip(body.photo_ids, refs)) if len(body.photo_ids) == len(refs) else {}
 
-    async def photo_image(photo_id: str) -> str:
+    async def photo_ref_for(photo_id: str) -> str:
         if not photo_id:
             return ""
         photo_ref = refs_by_id.get(photo_id)
         if not photo_ref:
             loaded = await _load_refs([photo_id], user_id)
             photo_ref = loaded[0] if loaded else ""
-        return f"data:image/jpeg;base64,{photo_ref}" if photo_ref else ""
+        return photo_ref
 
-    front = await photo_image(front_id)
-    back = front if front_id == back_id else await photo_image(back_id)
+    async def cover_image(photo_id: str, side: str) -> str:
+        photo_ref = await photo_ref_for(photo_id)
+        if not photo_ref:
+            return ""
+        prompt = (
+            f"Recreate the people in this photo as the {side} cover of a personalized children's storybook "
+            f"for {body.occasion}. Keep every person's face, skin tone, hairstyle, pose and outfit clearly "
+            "recognizable from the photo. Completely remove the original photo background and place them in a "
+            "simple, warm, uncluttered storybook scene that matches the occasion. No text in the image."
+        )
+        illustrated = await _generate_image(
+            prompt,
+            body.art_style or "Soft Watercolor",
+            [photo_ref],
+            body.photo_notes,
+            body.photo_metadata,
+            christian=_is_christian(body.tradition),
+        )
+        return illustrated or f"data:image/jpeg;base64,{photo_ref}"
+
+    front = await cover_image(front_id, "front")
+    back = front if front_id == back_id else await cover_image(back_id, "back")
     return {"cover_image": front, "back_cover_image": back}
 
 

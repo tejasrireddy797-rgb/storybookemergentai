@@ -106,7 +106,7 @@ export default function Viewer() {
             <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid={`viewer-${book.status}`}>
                 <div className="text-center max-w-md bg-white rounded-3xl border border-black/5 soft-shadow p-10">
                     {book.status === "refused" ? <HeartHandshake className="w-10 h-10 text-brand-sage mx-auto" strokeWidth={1.5} /> : <AlertTriangle className="w-10 h-10 text-destructive mx-auto" strokeWidth={1.5} />}
-                    <h1 className="font-serif text-3xl mt-5">{book.status === "refused" ? "Let's try a different story" : "Something went wrong"}</h1>
+                    <h1 className="font-serif text-3xl mt-5">{book.status === "refused" ? "Let's try a different story" : /review/i.test(book.error || "") ? "Almost there!" : "Something went wrong"}</h1>
                     <p className="text-brand-ink2 mt-3 leading-relaxed" data-testid="viewer-error-message">{book.error}</p>
                     {book.is_paid ? (
                         <>
