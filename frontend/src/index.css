@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 40 33% 98%;
+        --foreground: 204 18% 21%;
+        --card: 0 0% 100%;
+        --card-foreground: 204 18% 21%;
+        --popover: 0 0% 100%;
+        --popover-foreground: 204 18% 21%;
+        --primary: 140 22% 29%;
+        --primary-foreground: 40 33% 98%;
+        --secondary: 40 20% 94%;
+        --secondary-foreground: 204 18% 21%;
+        --muted: 40 20% 94%;
+        --muted-foreground: 206 10% 39%;
+        --accent: 40 20% 94%;
+        --accent-foreground: 204 18% 21%;
+        --destructive: 0 84.2% 60.2%;
+        --destructive-foreground: 40 33% 98%;
+        --border: 204 18% 21% / 0.1;
+        --input: 204 18% 21% / 0.15;
+        --ring: 140 22% 29%;
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        border-color: rgba(44, 54, 63, 0.1);
+    }
+    html {
+        scroll-behavior: smooth;
+    }
+    body {
+        margin: 0;
+        background-color: #FDFBF7;
+        color: #2C363F;
+        font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        overflow-x: hidden;
+    }
+    ::selection {
+        background-color: #D97757;
+        color: #FDFBF7;
+    }
+}
+
+.font-display {
+    font-family: "Playfair Display", Georgia, serif;
+}
+
+.noise-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+}
+
+@layer base {
+    [data-debug-wrapper="true"] {
+        display: contents !important;
+    }
+
+    [data-debug-wrapper="true"] > * {
+        margin-left: inherit;
+        margin-right: inherit;
+        margin-top: inherit;
+        margin-bottom: inherit;
+        padding-left: inherit;
+        padding-right: inherit;
+        padding-top: inherit;
+        padding-bottom: inherit;
+        column-gap: inherit;
+        row-gap: inherit;
+        gap: inherit;
+        border-left-width: inherit;
+        border-right-width: inherit;
+        border-top-width: inherit;
+        border-bottom-width: inherit;
+        border-left-style: inherit;
+        border-right-style: inherit;
+        border-top-style: inherit;
+        border-bottom-style: inherit;
+        border-left-color: inherit;
+        border-right-color: inherit;
+        border-top-color: inherit;
+        border-bottom-color: inherit;
+    }
+}
