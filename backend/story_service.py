@@ -20,6 +20,14 @@ def _is_christian(tradition: object) -> bool:
     return "non-christian" not in str(tradition or "").strip().lower()
 
 
+STYLE_ANCHOR = (
+    "Hand-painted watercolor children's picture-book style: soft rounded characters with warm, gentle, "
+    "expressive faces; cozy heartfelt family scenes; a soft earthy palette of cream, sage green, terracotta "
+    "and honey gold; warm natural daylight; subtle watercolor paper texture with soft edges. "
+    "Character appearance stays consistent from page to page across the whole book. "
+)
+
+
 RETRY_EMPHASIS_CHRISTIAN = (
     "IMPORTANT: the previous attempt contained inappropriate elements. Render a plain unmarked forehead, "
     "no religious symbols other than Christian ones, no text, fully modest and gentle."
@@ -234,7 +242,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
     req = {
         "model": OPENAI_IMAGE_MODEL,
         "prompt": full_prompt,
-        "quality": "auto",
+        "quality": "medium",
         "size": "1024x1024",
         "n": 1,
     }
@@ -534,8 +542,8 @@ async def _generate_image(
         mood = "Warm, wholesome everyday family art, soft natural lighting, gentle earthy palette. "
         rules = NEUTRAL_VISUAL_RULES
     full_prompt = (
-        f"{art_style} children's storybook illustration, professional picture-book quality, "
-        f"consistent character design and a cohesive colour palette across the whole book. {prompt}. "
+        STYLE_ANCHOR
+        + f"Chosen rendering style: {art_style}. {prompt}. "
         + mood +
         "Absolutely no text, letters, or words in the image. "
         + rules

@@ -26,3 +26,7 @@
 - In Render, set CORS_ORIGINS to your live frontend URL(s) e.g. https://storieswewrote.com,https://www.storieswewrote.com so login works from the browser.
 - Verified in preview: backend health/live/pricing OK, register → login → create-story flow OK, story generation prompt logic unit-verified, landing page checked at 375/768/1366px.
 - NOT verified here (needs your production keys): actual OpenAI story/image generation, Stripe checkout, RPI Print ordering, Resend email.
+
+## Update (2026-11-11, later)
+16. Illustration style anchored to the watercolor storybook look: every image prompt now starts with a STYLE_ANCHOR (hand-painted watercolor picture-book style, soft rounded characters, cream/sage/terracotta palette, consistent characters across pages) before the customer's chosen art style.
+17. Image quality changed from "auto" to "medium" for page illustrations (predictable cost, ~$1.40 of images per 20-page book; photo-cover edits stay "high" for face likeness). Render env: keep OPENAI_TEXT_MODEL=gpt-4o and OPENAI_IMAGE_MODEL=gpt-image-1.
