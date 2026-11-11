@@ -45,3 +45,7 @@
 24. Photo covers are now AI-illustrated: instead of placing the raw uploaded photo on the front/back cover, the people in the photo are recreated in the book's watercolor storybook style (faces, hairstyles, outfits kept recognizable) and the original photo background is removed and replaced with a warm scene matching the occasion. Falls back to the raw photo only if illustration fails.
 25. Review resilience: flagged illustrations now get up to 3 escalating auto-retries (was 1), prompts now explicitly keep hands at sides and foreheads bare for non-Christian books, and the viewer shows a friendly "Almost there!" touch-up screen instead of "Something went wrong" when a review flag is the only issue. Manual "Retry Illustration Generation" remains as the last resort.
 26. Verified end-to-end in preview: full 20-page book with photo covers generated, one flagged page auto-resolved on retry, book reached "ready" and all 20 illustrated pages visible in the viewer.
+
+## Update 5 (2026-11-11)
+27. Reader navigation: clickable page dots under the book let readers jump straight to any page (cover, pages 1-20, blessing, back cover) instead of clicking Next 20+ times; progress label already shows "Page X of 20".
+28. Partial books stay readable: a book that fails only on illustration review now opens in the reader with a friendly "Almost there!" banner and a free retry button — the blocking "Something went wrong" screen only appears when there is genuinely nothing to show. Verified with a real flagged book in preview.

@@ -122,7 +122,8 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
     if (!slide) return null;
 
     return (
-        <div className="relative w-full max-w-4xl h-[72vh] min-h-[420px] sm:h-auto sm:aspect-[16/10] sm:max-h-[78vh]">
+        <div className="flex flex-col items-center gap-4 w-full">
+        <div className="relative w-full max-w-4xl h-[66vh] min-h-[420px] sm:h-auto sm:aspect-[16/10] sm:max-h-[72vh]">
             <AnimatePresence mode="wait" custom={dir}>
                 <motion.div key={index} custom={dir}
                     initial={{ opacity: 0, x: dir > 0 ? 60 : -60, rotateY: dir > 0 ? 8 : -8 }}
@@ -146,6 +147,22 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
                     <ChevronRight className="w-6 h-6" />
                 </button>
             )}
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-4xl px-2" data-testid="page-dots">
+            {slides.map((s, i) => (
+                <button
+                    key={i}
+                    type="button"
+                    onClick={() => { setDir(i >= index ? 1 : -1); setIndex(i); onIndexChange?.(i, slides.length, s.label); }}
+                    aria-label={`Go to ${s.label}`}
+                    title={s.label}
+                    data-testid={`page-dot-${i}`}
+                    className={`h-2.5 rounded-full transition-all duration-300 ${
+                        i === index ? "w-6 bg-brand-gold" : "w-2.5 bg-white/30 hover:bg-white/60"
+                    }`}
+                />
+            ))}
+        </div>
         </div>
     );
 }

@@ -101,7 +101,8 @@ export default function Viewer() {
             </div>
         );
 
-    if (book.status === "refused" || book.status === "failed")
+    const hasContent = (book.pages || []).some((p) => (p.text || "").trim() || (p.image_base64 || "").trim());
+    if (book.status === "refused" || (book.status === "failed" && !hasContent))
         return (
             <div className="min-h-screen flex items-center justify-center bg-brand-bg px-6" data-testid={`viewer-${book.status}`}>
                 <div className="text-center max-w-md bg-white rounded-3xl border border-black/5 soft-shadow p-10">
@@ -163,6 +164,17 @@ export default function Viewer() {
             <div className="flex-1 flex items-center justify-center px-4 pb-6 overflow-hidden">
                 <BookReader book={displayBook} locked={locked} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
+            {book.status === "failed" && (
+                <div className="mx-auto mb-4 max-w-4xl w-full px-4" data-testid="viewer-touchup-banner">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-5 py-4 text-white">
+                        <p className="text-sm text-white/90">Almost there! One or more illustrations need a quick touch-up — you can already read your story.</p>
+                        <Button onClick={retryIllustrations} disabled={retrying} className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-10 px-5 gap-2" data-testid="viewer-retry-generation">
+                            {retrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Retry illustrations — free
+                        </Button>
+                    </div>
+                    {retryError && <p role="alert" className="text-sm text-destructive mt-2 px-2" data-testid="viewer-retry-error">{retryError}</p>}
+                </div>
+            )}
             {locked && (
                 <div className="px-4">
                     <p className="mx-auto max-w-4xl text-white/90 text-sm mb-4" data-testid="preview-limitation">Free preview: your complete {book.page_count}-page storybook. Edit basic details below, then proceed to checkout.</p>
