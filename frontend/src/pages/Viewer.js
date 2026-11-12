@@ -8,7 +8,7 @@ import PreviewMetadataEditor from "@/components/PreviewMetadataEditor";
 import { Loader2, ArrowLeft, BookHeart, HeartHandshake, AlertTriangle, Printer, RefreshCw } from "lucide-react";
 
 export const GEN_STEPS = ["Creating your story…", "Writing your story…", "Painting the illustrations…", "Binding the pages…"];
-const awaitingIllustrations = (book) => book.status === "generating" || (book.status === "ready" && book.is_paid && book.is_preview);
+const awaitingIllustrations = (book) => book.status === "generating" || book.repainting_page != null || (book.status === "ready" && book.is_paid && book.is_preview);
 const canRetryIllustrations = (book) => book.status === "failed" && Boolean(book.needs_review) && !book.is_paid;
 
 export default function Viewer() {
@@ -23,6 +23,7 @@ export default function Viewer() {
     const [tick, setTick] = useState(0);
     const [reload, setReload] = useState(0);
     const [retrying, setRetrying] = useState(false);
+    const [repainting, setRepainting] = useState(false);
     const [retryError, setRetryError] = useState("");
 
     useEffect(() => {
@@ -65,6 +66,19 @@ export default function Viewer() {
             setRetryError(formatApiErrorDetail(err));
         } finally {
             setRetrying(false);
+        }
+    };
+
+    const repaintPage = async () => {
+        setRepainting(true);
+        setRetryError("");
+        try {
+            await api.post(`/storybooks/${id}/pages/${progress[0]}/repaint`);
+            setReload((r) => r + 1);
+        } catch (err) {
+            setRetryError(formatApiErrorDetail(err));
+        } finally {
+            setRepainting(false);
         }
     };
 
@@ -162,8 +176,25 @@ export default function Viewer() {
 
             {/* Book */}
             <div className="flex-1 flex items-center justify-center px-4 pb-6 overflow-hidden">
-                <BookReader book={displayBook} locked={locked} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
+                <BookReader book={displayBook} locked={locked} initialIndex={progress[0]} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
+            {!book.is_paid && book.status !== "generating" && progress[0] <= (book.pages || []).length && (
+                <div className="pb-5 flex justify-center px-4" data-testid="repaint-row">
+                    <button
+                        type="button"
+                        onClick={repaintPage}
+                        disabled={repainting || book.repainting_page != null || (book.repaint_count || 0) >= 5}
+                        data-testid="repaint-page-button"
+                        className="inline-flex items-center gap-2 rounded-full border border-white/25 px-5 py-2 text-xs font-medium text-white/70 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                        {(repainting || book.repainting_page != null) ? (
+                            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Repainting — about a minute…</>
+                        ) : (
+                            <><RefreshCw className="w-3.5 h-3.5" /> Repaint this illustration{progress[0] === 0 ? " (cover)" : ""} · {Math.max(0, 5 - (book.repaint_count || 0))} left</>
+                        )}
+                    </button>
+                </div>
+            )}
             {book.status === "failed" && (
                 <div className="mx-auto mb-4 max-w-4xl w-full px-4" data-testid="viewer-touchup-banner">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-gold/40 bg-brand-gold/10 px-5 py-4 text-white">

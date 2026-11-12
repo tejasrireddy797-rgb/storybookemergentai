@@ -74,6 +74,7 @@ class CreateStoryInput(BaseModel):
     front_cover_photo_id: str = Field(default="", max_length=80)
     back_cover_photo_id: str = Field(default="", max_length=80)
     back_cover_message: str = Field(default="", max_length=300)
+    no_forehead_marks: bool = False
 
 
 class Storybook(BaseDocument):
@@ -115,6 +116,8 @@ class Storybook(BaseDocument):
     is_paid: bool = False
     is_preview: bool = False
     generation_input: dict = Field(default_factory=dict)
+    repainting_page: Optional[int] = None
+    repaint_count: int = 0
     metadata_revision: int = 0
     paid_at: Optional[str] = None
     order_id: Optional[str] = None

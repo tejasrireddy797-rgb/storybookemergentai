@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_policy, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, detect_photo_bindis, generate_storybook, retry_failed_illustrations  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_policy, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, detect_photo_bindis, generate_storybook, regenerate_page_image, retry_failed_illustrations  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -299,7 +299,7 @@ async def _load_cover_images(body: CreateStoryInput, user_id: str, refs: list[st
         if not photo_ref:
             return ""
         bindi_policy = ""
-        if not _is_christian(body.tradition):
+        if not _is_christian(body.tradition) and not body.no_forehead_marks:
             meta_idx = body.photo_ids.index(photo_id) if photo_id in body.photo_ids else -1
             meta_entry = [body.photo_metadata[meta_idx]] if 0 <= meta_idx < len(body.photo_metadata) else None
             bindi_map = await detect_photo_bindis([photo_ref], meta_entry)
@@ -859,6 +859,68 @@ async def retry_storybook_generation(book_id: str, current=Depends(get_current_u
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return Storybook.from_mongo(claimed).model_dump(by_alias=False)
+
+
+MAX_REPAINTS_PER_BOOK = 5
+
+
+async def _run_repaint(book_id, page_index: int):
+    try:
+        doc = await db.storybooks.find_one({"_id": book_id})
+        if not doc:
+            return
+        refs = await _load_refs(doc.get("photo_ids", []), str(doc["user_id"]))
+        image, review = await regenerate_page_image(doc, page_index, refs)
+        updates: dict = {}
+        flags = [f for f in doc.get("review_flags", []) if f.get("page") != page_index]
+        if image and review.get("ok", True):
+            if page_index == 0:
+                updates["cover_image"] = image
+            else:
+                updates[f"pages.{page_index - 1}.image_base64"] = image
+        else:
+            flags.append({"page": page_index, "issues": review.get("issues", ["generation failed"]), "regenerated": bool(image), "resolved": False})
+        updates["review_flags"] = flags
+        unresolved = any(not f.get("resolved", True) for f in flags)
+        updates["needs_review"] = unresolved
+        if doc.get("status") == "failed" and not unresolved:
+            updates["status"] = "ready"
+            updates["error"] = ""
+        await db.storybooks.update_one({"_id": book_id}, {"$set": updates, "$unset": {"repainting_page": ""}})
+        logger.info("repaint finished for book %s page %s (ok=%s)", book_id, page_index, bool(image and review.get("ok", True)))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("repaint failed for book %s page %s: %s", book_id, page_index, str(exc)[:150])
+        await db.storybooks.update_one({"_id": book_id}, {"$unset": {"repainting_page": ""}})
+
+
+@api_router.post("/storybooks/{book_id}/pages/{page_index}/repaint", status_code=202)
+async def repaint_storybook_page(book_id: str, page_index: int, current=Depends(get_current_user)):
+    doc = await _owned_book(book_id, current)
+    if doc.get("is_paid"):
+        raise HTTPException(status_code=409, detail="Paid storybooks are completed by our support team. Please contact support.")
+    if doc.get("status") == "generating" or doc.get("repainting_page") is not None:
+        raise HTTPException(status_code=429, detail="Please wait for the current illustration work to finish.")
+    if page_index < 0 or page_index > len(doc.get("pages", [])):
+        raise HTTPException(status_code=422, detail="Unknown page.")
+    if int(doc.get("repaint_count", 0)) >= MAX_REPAINTS_PER_BOOK:
+        raise HTTPException(status_code=429, detail=f"This book has reached its {MAX_REPAINTS_PER_BOOK} repaint limit. Please contact support for more changes.")
+    claimed = await db.storybooks.find_one_and_update(
+        {"_id": doc["_id"], "repainting_page": None},
+        {"$set": {"repainting_page": page_index}, "$inc": {"repaint_count": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not claimed:
+        claimed = await db.storybooks.find_one_and_update(
+            {"_id": doc["_id"], "repainting_page": {"$exists": False}},
+            {"$set": {"repainting_page": page_index}, "$inc": {"repaint_count": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+    if not claimed:
+        raise HTTPException(status_code=409, detail="Another repaint is already running. Please wait.")
+    task = asyncio.create_task(_run_repaint(claimed["_id"], page_index))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return {"ok": True, "repaints_used": claimed.get("repaint_count", 1), "repaints_limit": MAX_REPAINTS_PER_BOOK}
 
 
 @api_router.get("/storybooks/{book_id}/download")

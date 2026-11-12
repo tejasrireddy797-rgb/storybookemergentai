@@ -7,6 +7,7 @@ import api, { formatApiErrorDetail } from "@/lib/api";
 import { OCCASIONS, TRADITIONS, VALUES, TONES, ART_STYLES, ART_STYLE_SAMPLES, STORYBOOK, BACK_COVER_MESSAGE_MAX } from "@/lib/options";
 import useStorybookPricing from "../lib/useStorybookPricing";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +30,7 @@ export default function Create() {
         relationship: "",
         occasion: initialOccasion,
         tradition: TRADITIONS[0],
+        no_forehead_marks: false,
         tone: TONES[0],
         art_style: ART_STYLES[0],
         details: "",
@@ -136,6 +138,19 @@ export default function Create() {
                                         {TRADITIONS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
+                                {form.tradition === "Non-Christian" && (
+                                    <label className="flex items-start gap-2.5 pt-1.5 cursor-pointer" data-testid="no-forehead-marks-label">
+                                        <Checkbox
+                                            checked={form.no_forehead_marks}
+                                            onCheckedChange={(v) => set("no_forehead_marks", v === true)}
+                                            className="mt-0.5"
+                                            data-testid="no-forehead-marks-checkbox"
+                                        />
+                                        <span className="text-sm text-brand-ink2 leading-snug">
+                                            Never draw forehead marks (like a bindi), even if our photos show them
+                                        </span>
+                                    </label>
+                                )}
                             </div>
                         </div>
                     </div>

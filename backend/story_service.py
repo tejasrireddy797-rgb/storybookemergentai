@@ -659,7 +659,8 @@ async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | N
     christian = _is_christian(book.get("tradition", "Christian"))
     retry_note = RETRY_EMPHASIS_CHRISTIAN if christian else RETRY_EMPHASIS_NEUTRAL
     bindi_policy = ""
-    if not christian and refs:
+    opted_out = bool((book.get("generation_input") or {}).get("no_forehead_marks"))
+    if not christian and refs and not opted_out:
         bindi_map = await detect_photo_bindis(refs, book.get("photo_metadata", []))
         bindi_policy = _bindi_policy(bindi_map, book.get("photo_metadata", []))
     img = await _generate_image(
@@ -774,7 +775,7 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
     christian = _is_christian(data.tradition)
     retry_note = RETRY_EMPHASIS_CHRISTIAN if christian else RETRY_EMPHASIS_NEUTRAL
     bindi_policy = ""
-    if not christian and refs:
+    if not christian and refs and not getattr(data, "no_forehead_marks", False):
         bindi_map = await detect_photo_bindis(refs, data.photo_metadata)
         bindi_policy = _bindi_policy(bindi_map, data.photo_metadata)
         if bindi_policy:

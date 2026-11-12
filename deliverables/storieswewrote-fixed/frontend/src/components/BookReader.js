@@ -89,10 +89,10 @@ function Slide({ book, slide }) {
     );
 }
 
-export default function BookReader({ book, locked = false, onIndexChange }) {
-    const [index, setIndex] = useState(0);
-    const [dir, setDir] = useState(1);
+export default function BookReader({ book, locked = false, onIndexChange, initialIndex = 0 }) {
     const slides = useMemo(() => buildSlides(book, locked), [book, locked]);
+    const [index, setIndex] = useState(() => Math.min(Math.max(initialIndex, 0), slides.length - 1));
+    const [dir, setDir] = useState(1);
     const preview = locked || book?.is_preview === true;
 
     const go = (d) => {
@@ -105,7 +105,8 @@ export default function BookReader({ book, locked = false, onIndexChange }) {
     };
 
     useEffect(() => {
-        onIndexChange?.(0, slides.length, slides[0]?.label);
+        const i = Math.min(index, slides.length - 1);
+        onIndexChange?.(i, slides.length, slides[i]?.label);
     }, [slides.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
