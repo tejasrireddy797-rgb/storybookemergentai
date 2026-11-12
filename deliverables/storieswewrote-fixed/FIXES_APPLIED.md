@@ -56,3 +56,6 @@
 ## Update 7 (2026-11-12)
 30. Action fidelity: page illustration prompts now include an explicit composition rule — the named child is the ACTIVE subject performing the scene's action, never reversed (fixes "text says she kissed them but the picture shows them kissing her"). Cards/books inside scenes render abstract doodles only, never pseudo-text. Verified with a real generation of the exact reported scene: the girl now kisses her father's cheek.
 31. Face likeness strengthened: identity instructions now demand portrait-level recognizability (face shape, eyes, smile, skin tone, hairstyle, age, build) and removed the self-defeating "may not be pixel-perfect" line; no genericizing or beautifying.
+
+## Update 8 (2026-12-12)
+32. Christian books get the same forehead protection as non-Christian ones: CHRISTIAN_VISUAL_RULES now require a completely bare forehead for every character (men, women, children, babies — even if a reference photo shows a mark), and the Christian reviewer now explicitly inspects every forehead. Verified with a real Christian-tradition generation: Bible scene with candle rendered warmly, zero forehead marks on anyone, reviewer passed.

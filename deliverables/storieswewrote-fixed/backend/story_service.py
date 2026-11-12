@@ -47,7 +47,9 @@ REVIEW_PROMPT_CHRISTIAN = (
     "a bindi, tilak, kumkum, sindoor or any dot/mark on a forehead; symbols, idols, deities, garments or gestures "
     "specific to non-Christian religions (Hindu, Buddhist, Islamic, occult, zodiac, new-age); visible text or "
     "letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or anything frightening for a "
-    "child. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+    "child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and babies — and set ok=false if "
+    "ANY of them has any dot, jewel, streak, or painted mark on the forehead, no matter how small. "
+    "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 REVIEW_PROMPT_NEUTRAL = (
     "You are a content reviewer for a secular children's storybook publisher. Examine this illustration and "
@@ -60,9 +62,11 @@ REVIEW_PROMPT_NEUTRAL = (
     "matter how small. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 CHRISTIAN_VISUAL_RULES = (
-    "This is a Christian storybook: characters must have plain, unmarked foreheads — strictly NO bindi, tilak, "
-    "kumkum, sindoor, or any forehead dot or mark. Do NOT include symbols, garments, idols, or imagery from other "
-    "religions (no Hindu, Buddhist, Islamic, or occult symbols, no statues of deities, no zodiac). Christian imagery "
+    "This is a Christian storybook: every character in the scene — men, women, children and babies — must have "
+    "a completely plain, bare forehead. Strictly NO bindi, tilak, kumkum, sindoor, or any forehead dot, jewel, "
+    "streak or painted mark on anyone, even if a reference photo shows one. Do NOT include symbols, garments, "
+    "idols, or imagery from other religions (no Hindu, Buddhist, Islamic, or occult symbols, no statues of "
+    "deities, no zodiac). Christian imagery "
     "such as a simple cross, church, open Bible, praying hands, dove, or candlelight is welcome when it fits the scene. "
     "Hands not in prayer rest naturally at the sides or hold objects. "
     "Clothing is modest, everyday, Western or culturally neutral."
