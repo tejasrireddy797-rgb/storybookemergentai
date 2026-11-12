@@ -49,3 +49,6 @@
 ## Update 5 (2026-11-11)
 27. Reader navigation: clickable page dots under the book let readers jump straight to any page (cover, pages 1-20, blessing, back cover) instead of clicking Next 20+ times; progress label already shows "Page X of 20".
 28. Partial books stay readable: a book that fails only on illustration review now opens in the reader with a friendly "Almost there!" banner and a free retry button — the blocking "Something went wrong" screen only appears when there is genuinely nothing to show. Verified with a real flagged book in preview.
+
+## Update 6 (2026-11-11)
+29. Bindi/forehead-mark leakage fixed: non-Christian rules now state that EVERY character (men, women, children, babies) must have a completely bare forehead; every image prompt ends with a final-check line reinforcing bare foreheads and no text; the reviewer now explicitly inspects every character's forehead and fails the image if any mark is found. Verified with a real generation: clean watercolour family scene, all foreheads bare, reviewer passed.

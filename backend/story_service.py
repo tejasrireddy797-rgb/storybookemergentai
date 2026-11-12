@@ -55,7 +55,9 @@ REVIEW_PROMPT_NEUTRAL = (
     "any religious symbol, building, garment or gesture of ANY religion (cross, crucifix, church, chapel, Bible, "
     "halo, angel, praying hands, bindi, tilak, kumkum, sindoor, idol, deity, statue, zodiac, occult or new-age "
     "imagery); visible text or letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or "
-    "anything frightening for a child. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+    "anything frightening for a child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and "
+    "babies — and set ok=false if ANY of them has any dot, jewel, streak, or painted mark on the forehead, no "
+    "matter how small. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 CHRISTIAN_VISUAL_RULES = (
     "This is a Christian storybook: characters must have plain, unmarked foreheads — strictly NO bindi, tilak, "
@@ -69,9 +71,10 @@ NEUTRAL_VISUAL_RULES = (
     "This is a non-religious storybook: show ordinary modern family life only. Strictly NO crosses, crucifixes, "
     "churches, chapels, Bibles, halos, angels, praying hands, candles used religiously, religious garments, or any "
     "religious symbol, building or decoration of ANY religion anywhere in the scene — including on walls, in "
-    "windows, and in the background. Characters have plain, unmarked foreheads (no bindi, tilak, kumkum, sindoor) "
-    "and hands rest naturally at their sides, wave, or hold objects — never pressed together in front of the "
-    "chest or face. Just warm everyday people in warm everyday places."
+    "windows, and in the background. Every character in the scene — men, women, children and babies — has a "
+    "completely plain, bare forehead: no bindi, tilak, kumkum, sindoor, dot, jewel, sticker or painted mark of "
+    "any kind, and hands rest naturally at their sides, wave, or hold objects — never pressed together in front "
+    "of the chest or face. Just warm everyday people in warm everyday places."
 )
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
@@ -594,6 +597,8 @@ async def _generate_image(
         + mood +
         "Absolutely no text, letters, or words in the image. "
         + rules
+        + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image, and every single character — man, "
+        "woman, child, baby — has a completely bare forehead with no dot or decoration."
     )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
