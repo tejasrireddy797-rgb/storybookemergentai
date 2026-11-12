@@ -55,14 +55,15 @@ REVIEW_PROMPT_CHRISTIAN = (
 )
 REVIEW_PROMPT_NEUTRAL = (
     "You are a content reviewer for a secular children's storybook publisher. Examine this illustration and "
-    "answer ONLY with minified JSON {\"ok\": true|false, \"issues\": [\"...\"]}. Set ok=false if ANY of these appear: "
-    "any religious symbol, building, garment or gesture of ANY religion (cross, crucifix, church, chapel, Bible, "
-    "halo, angel, praying hands, bindi, tilak, kumkum, sindoor, idol, deity, statue, zodiac, occult or new-age "
-    "imagery); visible text or letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or "
-    "anything frightening for a child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and "
-    "babies — and set ok=false if ANY of them has any dot, jewel, streak, or painted mark on the forehead, no "
-    "matter how small; when you are unsure whether a forehead has a mark, set ok=false. Also set ok=false if the "
-    "SAME character appears more than once in the scene (a duplicated person). "
+    "answer ONLY with minified JSON having two keys: ok (true or false) and issues (a list of short strings). "
+    "Set ok=false if ANY of these appear: a cross, crucifix, church, chapel, Bible, halo, angel, praying hands, "
+    "idol, deity, statue, zodiac, or occult or new-age imagery, or any other overt religious symbol or building "
+    "of any faith; visible text or letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, "
+    "or anything frightening for a child. "
+    "FOREHEAD CHECK: look closely at EVERY character's forehead — men, women, children and babies — and set "
+    "ok=false if ANY of them has a bindi, tilak, kumkum, sindoor, dot, jewel, streak or painted mark, no matter "
+    "how small; when you are unsure whether a forehead has a mark, set ok=false. "
+    "Also set ok=false if the SAME character appears more than once in the scene (a duplicated person). "
     "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 CHRISTIAN_VISUAL_RULES = (
@@ -75,15 +76,87 @@ CHRISTIAN_VISUAL_RULES = (
     "Hands not in prayer rest naturally at the sides or hold objects. "
     "Clothing is modest, everyday, Western or culturally neutral."
 )
-NEUTRAL_VISUAL_RULES = (
+NEUTRAL_VISUAL_BASE = (
     "This is a non-religious storybook: show ordinary modern family life only. Strictly NO crosses, crucifixes, "
     "churches, chapels, Bibles, halos, angels, praying hands, candles used religiously, religious garments, or any "
     "religious symbol, building or decoration of ANY religion anywhere in the scene — including on walls, in "
-    "windows, and in the background. Every character in the scene — men, women, children and babies — has a "
-    "completely plain, bare forehead: no bindi, tilak, kumkum, sindoor, dot, jewel, sticker or painted mark of "
-    "any kind, and hands rest naturally at their sides, wave, or hold objects — never pressed together in front "
-    "of the chest or face. Just warm everyday people in warm everyday places."
+    "windows, and in the background. "
 )
+NEUTRAL_FOREHEAD_STRICT = (
+    "Every character in the scene — men, women, children and babies — has a completely plain, bare forehead: "
+    "no bindi, tilak, kumkum, sindoor, dot, jewel, sticker or painted mark of any kind, even if a reference photo "
+    "shows one — remove it, and "
+)
+NEUTRAL_VISUAL_TAIL = (
+    "hands rest naturally at their sides, wave, or hold objects — never pressed together in front of the "
+    "chest or face. Just warm everyday people in warm everyday places."
+)
+NEUTRAL_VISUAL_RULES = NEUTRAL_VISUAL_BASE + NEUTRAL_FOREHEAD_STRICT + NEUTRAL_VISUAL_TAIL
+
+DETECT_BINDI_PROMPT = (
+    "Examine this photo of a person. Answer ONLY with minified JSON {\"bindi\": true|false, \"male\": true|false|null}. "
+    "bindi=true only if a decorative forehead dot or mark (bindi, tilak, kumkum, sindoor) is clearly visible on the "
+    "person. male=true if the person is clearly male, false if clearly female, null if unclear."
+)
+MALE_ROLE_KEYWORDS = ("father", "dad", "husband", "brother", "son", "grandfather", "grandpa", "uncle", "man", "boy", "male")
+
+
+def _neutral_rules(bindi_policy: str = "") -> str:
+    if bindi_policy:
+        return NEUTRAL_VISUAL_BASE + bindi_policy + " " + NEUTRAL_VISUAL_TAIL
+    return NEUTRAL_VISUAL_RULES
+
+
+def _bindi_policy(bindi_map: list[bool], photo_metadata: list[object] | None) -> str:
+    allowed: list[str] = []
+    meta = photo_metadata or []
+    for idx, ok in enumerate(bindi_map):
+        if not ok:
+            continue
+        entry = meta[idx] if idx < len(meta) else None
+        name = _meta_value(entry, "person_name") if entry else ""
+        role = _meta_value(entry, "role") if entry else ""
+        label = f"{name} ({role})" if name and role else (name or role or f"the person in Image {idx + 1}")
+        allowed.append(label)
+    if not allowed:
+        return ""
+    return (
+        "Forehead decorations follow the customer's own photos: ONLY " + ", ".join(allowed)
+        + " may be drawn with a small bindi, because their uploaded photo shows one. Every other person — and "
+        "every man or boy without exception — must have a completely bare forehead."
+    )
+
+
+async def detect_photo_bindis(refs: list[str] | None, photo_metadata: list[object] | None = None) -> list[bool]:
+    """Per-photo check: may this person be drawn with a bindi? True only when the uploaded photo clearly
+    shows one AND the person is not male. Any failure defaults to False (never add one)."""
+    if not refs or not OPENAI_KEY:
+        return []
+    meta = photo_metadata or []
+
+    async def one(idx: int, ref: str) -> bool:
+        entry = meta[idx] if idx < len(meta) else None
+        role = _meta_value(entry, "role").lower() if entry else ""
+        if any(k in role for k in MALE_ROLE_KEYWORDS):
+            return False
+        try:
+            r = await _openai_client().chat.completions.create(
+                model=OPENAI_TEXT_MODEL,
+                messages=[{"role": "user", "content": [
+                    {"type": "text", "text": DETECT_BINDI_PROMPT},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{ref}"}},
+                ]}],
+                response_format={"type": "json_object"},
+            )
+            out = _parse_json(r.choices[0].message.content or "{}")
+            if out.get("male") is True:
+                return False
+            return bool(out.get("bindi", False))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[bindi_detect] failed for photo {idx + 1}: {str(exc)[:120]}")
+            return False
+
+    return list(await asyncio.gather(*[one(i, ref) for i, ref in enumerate(refs)]))
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
@@ -459,7 +532,8 @@ def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_numbe
         "No bindi, tilak, kumkum, sindoor, forehead marks, or symbols from other religions."
         if _is_christian(data.tradition)
         else "Ordinary non-religious everyday imagery only. Absolutely no crosses, churches, Bibles, "
-        "halos, angels, praying hands, or religious symbols of any religion anywhere in the scene."
+        "halos, angels, praying hands, or religious symbols of any religion anywhere in the scene. "
+        "Men and boys have bare foreheads (no bindi or tilak); a bindi on a woman or girl is fine."
     )
     return (
         f"Page {page_number} illustration for {data.recipient_name} during {data.occasion}. "
@@ -546,15 +620,27 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
     return normalized
 
 
-async def review_image(data_url: str, christian: bool = True) -> dict:
+def _review_prompt(christian: bool, bindi_allow: str = "") -> str:
+    if christian:
+        return REVIEW_PROMPT_CHRISTIAN
+    if bindi_allow:
+        return REVIEW_PROMPT_NEUTRAL + (
+            " EXCEPTION FOR THIS BOOK: " + bindi_allow + " A small bindi on one of those allowed people is "
+            "acceptable; a forehead mark on ANYONE else — and on every man or boy without exception — or any "
+            "uncertainty about an extra mark means ok=false."
+        )
+    return REVIEW_PROMPT_NEUTRAL
+
+
+async def review_image(data_url: str, christian: bool = True, bindi_allow: str = "") -> dict:
     if not data_url:
         return {"ok": True, "issues": []}
     try:
         r = await _openai_client().chat.completions.create(
             model=OPENAI_TEXT_MODEL,
             messages=[{"role": "user", "content": [
-                {"type": "text", "text": REVIEW_PROMPT_CHRISTIAN if christian else REVIEW_PROMPT_NEUTRAL},
-                {"type": "image_url", "image_url": {"url": data_url, "detail": "low"}},
+                {"type": "text", "text": _review_prompt(christian, bindi_allow)},
+                {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
             ]}],
             response_format={"type": "json_object"},
         )
@@ -572,6 +658,10 @@ async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | N
     prompt = book.get("cover_prompt", book.get("title", "")) if page_index == 0 else book["pages"][page_index - 1].get("illustration_prompt", "")
     christian = _is_christian(book.get("tradition", "Christian"))
     retry_note = RETRY_EMPHASIS_CHRISTIAN if christian else RETRY_EMPHASIS_NEUTRAL
+    bindi_policy = ""
+    if not christian and refs:
+        bindi_map = await detect_photo_bindis(refs, book.get("photo_metadata", []))
+        bindi_policy = _bindi_policy(bindi_map, book.get("photo_metadata", []))
     img = await _generate_image(
         prompt + " " + retry_note,
         book.get("art_style") or "Soft Watercolor",
@@ -579,8 +669,9 @@ async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | N
         book.get("photo_notes", ""),
         book.get("photo_metadata", []),
         christian=christian,
+        bindi_policy=bindi_policy,
     )
-    rev = await review_image(img, christian=christian) if img else {"ok": False, "issues": ["generation failed"]}
+    rev = await review_image(img, christian=christian, bindi_allow=bindi_policy) if img else {"ok": False, "issues": ["generation failed"]}
     return img, rev
 
 
@@ -595,25 +686,66 @@ async def _generate_image(
     photo_notes: str = "",
     photo_metadata: list[object] | None = None,
     christian: bool = True,
+    bindi_policy: str = "",
 ) -> str:
     if christian:
         mood = "Warm, wholesome, reverent Christian family art, soft natural lighting, gentle earthy palette. "
         rules = CHRISTIAN_VISUAL_RULES
     else:
         mood = "Warm, wholesome everyday family art, soft natural lighting, gentle earthy palette. "
-        rules = NEUTRAL_VISUAL_RULES
+        rules = _neutral_rules(bindi_policy)
+    if christian:
+        forehead_prefix = (
+            "every person's forehead is completely bare — no bindi, tilak, dot, jewel, streak or painted mark on "
+            "anyone, man, woman, child or baby, even if a reference photo shows one"
+        )
+        forehead_final = (
+            "every single character — man, woman, child, baby — has a completely bare forehead with no dot or "
+            "decoration"
+        )
+        ref_forehead = (
+            "Do not add any forehead mark, and remove any bindi, tilak, dot or jewel that appears on a forehead in "
+            "a reference photo: every forehead in the illustration must be plain and unmarked."
+        )
+    else:
+        if bindi_policy:
+            forehead_prefix = (
+                "forehead decorations follow the customer's photos exactly: a small bindi ONLY on the people whose "
+                "uploaded photo shows one; every other person — and every man or boy without exception — has a "
+                "completely bare forehead"
+            )
+            forehead_final = (
+                "a bindi appears only on the people whose reference photo shows one; everyone else, and every man "
+                "or boy, has a completely bare forehead"
+            )
+            ref_forehead = (
+                "Keep a small bindi ONLY on a person whose reference photo clearly shows one; remove every other "
+                "forehead mark. A man's or boy's forehead must be plain and unmarked even if his reference photo "
+                "shows one."
+            )
+        else:
+            forehead_prefix = (
+                "every person's forehead is completely bare — no bindi, tilak, dot, jewel, streak or painted mark "
+                "on anyone, man, woman, child or baby, even if a reference photo shows one"
+            )
+            forehead_final = (
+                "every single character — man, woman, child, baby — has a completely bare forehead with no dot or "
+                "decoration"
+            )
+            ref_forehead = (
+                "Do not add any forehead mark, and remove any bindi, tilak, dot or jewel that appears on a forehead "
+                "in a reference photo: every forehead in the illustration must be plain and unmarked."
+            )
     full_prompt = (
-        "CRITICAL RULES, override everything else: every person's forehead is completely bare (no dot, jewel, "
-        "streak, or painted mark on anyone — man, woman, child, or baby); each character appears EXACTLY ONCE in "
-        "the scene (never draw the same person twice). "
+        "CRITICAL RULES, override everything else: " + forehead_prefix + "; each character appears EXACTLY ONCE "
+        "in the scene (never draw the same person twice). "
         + STYLE_ANCHOR
         + f"Chosen rendering style: {art_style}. {prompt}. "
         + mood +
         "Absolutely no text, letters, or words in the image. "
         + rules
-        + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image; every single character — man, "
-        "woman, child, baby — has a completely bare forehead with no dot or decoration; and no person appears "
-        "more than once in the scene."
+        + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image; " + forehead_final + "; and no person "
+        "appears more than once in the scene."
     )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
@@ -628,8 +760,7 @@ async def _generate_image(
             " same individual from their reference photo — match face shape, eyes, smile, skin tone, hairstyle,"
             " hair color, age and build closely enough that the family recognizes themselves at first glance."
             " Do not genericize, beautify, slim, age, or restyle anyone's features."
-            " Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
-            "the forehead must be plain and unmarked."
+            " Depict them modestly and respectfully. " + ref_forehead
         )
     try:
         return await _openai_image(full_prompt, refs)
@@ -642,13 +773,19 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
     art_style = data.art_style or "Soft Watercolor"
     christian = _is_christian(data.tradition)
     retry_note = RETRY_EMPHASIS_CHRISTIAN if christian else RETRY_EMPHASIS_NEUTRAL
+    bindi_policy = ""
+    if not christian and refs:
+        bindi_map = await detect_photo_bindis(refs, data.photo_metadata)
+        bindi_policy = _bindi_policy(bindi_map, data.photo_metadata)
+        if bindi_policy:
+            print(f"[bindi_detect] allowed: {bindi_policy[:120]}")
     prompts = [p.get("illustration_prompt", "") for p in pages]
     images = list(await asyncio.gather(*[
-        _generate_image(prompt, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian)
+        _generate_image(prompt, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy)
         for prompt in prompts
     ]))
     review_flags = []
-    reviews = await asyncio.gather(*[review_image(img, christian=christian) for img in images])
+    reviews = await asyncio.gather(*[review_image(img, christian=christian, bindi_allow=bindi_policy) for img in images])
     for idx, (img, rev) in enumerate(zip(images, reviews)):
         page_number = first_page + idx
         if not img:
@@ -659,8 +796,8 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
         resolved = False
         final_issues = rev.get("issues", [])
         for attempt, emphasis in enumerate((retry_note, retry_note + " " + RETRY_HARDER), start=1):
-            retry = await _generate_image(prompts[idx] + " " + emphasis, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian)
-            retry_rev = await review_image(retry, christian=christian) if retry else {"ok": False, "issues": final_issues}
+            retry = await _generate_image(prompts[idx] + " " + emphasis, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy)
+            retry_rev = await review_image(retry, christian=christian, bindi_allow=bindi_policy) if retry else {"ok": False, "issues": final_issues}
             if retry:
                 images[idx] = retry
             if retry and retry_rev.get("ok", True):

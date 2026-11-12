@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, generate_storybook, retry_failed_illustrations  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_policy, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, detect_photo_bindis, generate_storybook, retry_failed_illustrations  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -298,6 +298,12 @@ async def _load_cover_images(body: CreateStoryInput, user_id: str, refs: list[st
         photo_ref = await photo_ref_for(photo_id)
         if not photo_ref:
             return ""
+        bindi_policy = ""
+        if not _is_christian(body.tradition):
+            meta_idx = body.photo_ids.index(photo_id) if photo_id in body.photo_ids else -1
+            meta_entry = [body.photo_metadata[meta_idx]] if 0 <= meta_idx < len(body.photo_metadata) else None
+            bindi_map = await detect_photo_bindis([photo_ref], meta_entry)
+            bindi_policy = _bindi_policy(bindi_map, meta_entry)
         prompt = (
             f"Recreate the people in this photo as the {side} cover of a personalized children's storybook "
             f"for {body.occasion}. Keep every person's face, skin tone, hairstyle, pose and outfit clearly "
@@ -311,6 +317,7 @@ async def _load_cover_images(body: CreateStoryInput, user_id: str, refs: list[st
             body.photo_notes,
             body.photo_metadata,
             christian=_is_christian(body.tradition),
+            bindi_policy=bindi_policy,
         )
         return illustrated or f"data:image/jpeg;base64,{photo_ref}"
 
