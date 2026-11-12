@@ -456,6 +456,9 @@ def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_numbe
     return (
         f"Page {page_number} illustration for {data.recipient_name} during {data.occasion}. "
         f"Show only this final page scene: {cleaned} "
+        f"Composition: {data.recipient_name} is the ACTIVE subject — they perform the action the scene "
+        f"describes while other characters react or receive it; never reverse who does what. "
+        f"Any book, card, sign, or paper in the scene shows only abstract shapes and doodles — never letters. "
         f"No text, letters, or words in the image. {imagery_rules}"
     )
 
@@ -608,10 +611,12 @@ async def _generate_image(
             f" Identity mapping (in order): {identity_mapping}."
             " Use each Image N only for its mapped person."
             " Never merge two labeled people into one character, and never invent extra unlabeled people."
-            + " When a scene calls for these people, include every uploaded person and preserve each person's identity as closely as possible"
-            " (face shape, hair, skin tone, age, and distinguishing features) while rendering them in the requested illustration style."
-            " Reference-guided generation improves likeness but may not be pixel-perfect. "
-            "Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
+            " When a scene calls for these people, include every uploaded person. "
+            "These are portraits of a real family: each illustrated person must be clearly recognizable as the"
+            " same individual from their reference photo — match face shape, eyes, smile, skin tone, hairstyle,"
+            " hair color, age and build closely enough that the family recognizes themselves at first glance."
+            " Do not genericize, beautify, slim, age, or restyle anyone's features."
+            " Depict them modestly and respectfully. Do not add any forehead marks, dots, or jewelry that are not in the reference photo; "
             "the forehead must be plain and unmarked."
         )
     try:

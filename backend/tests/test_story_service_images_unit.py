@@ -175,7 +175,7 @@ def test_generate_image_prompt_labels_all_reference_images(monkeypatch):
     assert "Image 2: Priya — mother." in captured["prompt"]
     assert "include every uploaded person" in captured["prompt"]
     assert "Never merge two labeled people into one character" in captured["prompt"]
-    assert "face shape, hair, skin tone, age, and distinguishing features" in captured["prompt"]
+    assert "match face shape, eyes, smile, skin tone, hairstyle" in captured["prompt"]
 
 
 def test_reference_identity_mapping_falls_back_to_photo_notes():

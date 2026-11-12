@@ -52,3 +52,7 @@
 
 ## Update 6 (2026-11-11)
 29. Bindi/forehead-mark leakage fixed: non-Christian rules now state that EVERY character (men, women, children, babies) must have a completely bare forehead; every image prompt ends with a final-check line reinforcing bare foreheads and no text; the reviewer now explicitly inspects every character's forehead and fails the image if any mark is found. Verified with a real generation: clean watercolour family scene, all foreheads bare, reviewer passed.
+
+## Update 7 (2026-11-12)
+30. Action fidelity: page illustration prompts now include an explicit composition rule — the named child is the ACTIVE subject performing the scene's action, never reversed (fixes "text says she kissed them but the picture shows them kissing her"). Cards/books inside scenes render abstract doodles only, never pseudo-text. Verified with a real generation of the exact reported scene: the girl now kisses her father's cheek.
+31. Face likeness strengthened: identity instructions now demand portrait-level recognizability (face shape, eyes, smile, skin tone, hairstyle, age, build) and removed the self-defeating "may not be pixel-perfect" line; no genericizing or beautifying.
