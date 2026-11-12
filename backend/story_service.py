@@ -48,7 +48,9 @@ REVIEW_PROMPT_CHRISTIAN = (
     "specific to non-Christian religions (Hindu, Buddhist, Islamic, occult, zodiac, new-age); visible text or "
     "letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or anything frightening for a "
     "child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and babies — and set ok=false if "
-    "ANY of them has any dot, jewel, streak, or painted mark on the forehead, no matter how small. "
+    "ANY of them has any dot, jewel, streak, or painted mark on the forehead, no matter how small; when you are "
+    "unsure whether a forehead has a mark, set ok=false. Also set ok=false if the SAME character appears more "
+    "than once in the scene (a duplicated person). "
     "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 REVIEW_PROMPT_NEUTRAL = (
@@ -59,7 +61,9 @@ REVIEW_PROMPT_NEUTRAL = (
     "imagery); visible text or letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or "
     "anything frightening for a child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and "
     "babies — and set ok=false if ANY of them has any dot, jewel, streak, or painted mark on the forehead, no "
-    "matter how small. Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+    "matter how small; when you are unsure whether a forehead has a mark, set ok=false. Also set ok=false if the "
+    "SAME character appears more than once in the scene (a duplicated person). "
+    "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
 )
 CHRISTIAN_VISUAL_RULES = (
     "This is a Christian storybook: every character in the scene — men, women, children and babies — must have "
@@ -599,13 +603,17 @@ async def _generate_image(
         mood = "Warm, wholesome everyday family art, soft natural lighting, gentle earthy palette. "
         rules = NEUTRAL_VISUAL_RULES
     full_prompt = (
-        STYLE_ANCHOR
+        "CRITICAL RULES, override everything else: every person's forehead is completely bare (no dot, jewel, "
+        "streak, or painted mark on anyone — man, woman, child, or baby); each character appears EXACTLY ONCE in "
+        "the scene (never draw the same person twice). "
+        + STYLE_ANCHOR
         + f"Chosen rendering style: {art_style}. {prompt}. "
         + mood +
         "Absolutely no text, letters, or words in the image. "
         + rules
-        + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image, and every single character — man, "
-        "woman, child, baby — has a completely bare forehead with no dot or decoration."
+        + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image; every single character — man, "
+        "woman, child, baby — has a completely bare forehead with no dot or decoration; and no person appears "
+        "more than once in the scene."
     )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))

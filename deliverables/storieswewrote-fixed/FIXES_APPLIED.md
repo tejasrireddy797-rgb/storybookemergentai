@@ -59,3 +59,6 @@
 
 ## Update 8 (2026-12-12)
 32. Christian books get the same forehead protection as non-Christian ones: CHRISTIAN_VISUAL_RULES now require a completely bare forehead for every character (men, women, children, babies — even if a reference photo shows a mark), and the Christian reviewer now explicitly inspects every forehead. Verified with a real Christian-tradition generation: Bible scene with candle rendered warmly, zero forehead marks on anyone, reviewer passed.
+
+## Update 9 (2026-12-12)
+33. Bindi leakage closed end-to-end: prompts now OPEN with critical rules (bare foreheads for everyone, each character drawn exactly once — fixes the duplicate-Akshadha page), and the reviewer now fails images when merely UNSURE about a forehead mark and rejects duplicated characters. Verified with a full 20-page Christian book generated in preview: reviewer caught bindi/text issues on several pages, auto-retries repainted them, book reached "ready" with all pages clean (crosses, Bibles and prayer scenes intact).
