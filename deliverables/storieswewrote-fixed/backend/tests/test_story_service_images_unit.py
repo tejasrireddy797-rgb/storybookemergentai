@@ -147,7 +147,7 @@ def test_openai_image_logs_and_returns_empty_on_generation_exceptions(monkeypatc
 def test_generate_image_prompt_labels_all_reference_images(monkeypatch):
     captured = {}
 
-    async def _fake_openai_image(full_prompt, refs):
+    async def _fake_openai_image(full_prompt, refs, **_kwargs):
         captured["prompt"] = full_prompt
         captured["refs"] = refs
         return "data:image/jpeg;base64,ok"

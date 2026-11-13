@@ -332,11 +332,13 @@ async def _openai_story_json(data: CreateStoryInput) -> dict:
     return _parse_json(r.choices[0].message.content or "{}")
 
 
-async def _gemini_image(client: object, full_prompt: str, refs: list[str] | None) -> str:
+async def _gemini_image(client: object, full_prompt: str, refs: list[str] | None, style_ref: str | None = None) -> str:
     """Image generation through Gemini image models (Nano Banana family) via chat completions."""
     content: list[dict] = [{"type": "text", "text": "Generate an image: " + full_prompt}]
     for ref in (refs or []):
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{ref}"}})
+    if style_ref:
+        content.append({"type": "image_url", "image_url": {"url": style_ref}})
     async with IMAGE_CONCURRENCY:
         try:
             r = await client.chat.completions.create(
@@ -364,10 +366,13 @@ async def _gemini_image(client: object, full_prompt: str, refs: list[str] | None
         return ""
 
 
-async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
+async def _openai_image(full_prompt: str, refs: list[str] | None, style_ref: str | None = None) -> str:
     client = _openai_client()
     if "gemini" in OPENAI_IMAGE_MODEL.lower():
-        return await _gemini_image(client, full_prompt, refs)
+        return await _gemini_image(client, full_prompt, refs, style_ref=style_ref)
+    if style_ref:
+        style_b64 = style_ref.split(",", 1)[1] if style_ref.startswith("data:") else style_ref
+        refs = list(refs or []) + [style_b64]
     req = {
         "model": OPENAI_IMAGE_MODEL,
         "prompt": full_prompt,
@@ -735,6 +740,7 @@ async def regenerate_page_image(book: dict, page_index: int, refs: list[str] | N
         book.get("photo_metadata", []),
         christian=christian,
         bindi_policy=bindi_policy,
+        style_ref=book.get("cover_image") or None if page_index > 0 else None,
     )
     rev = await review_image(img, christian=christian, bindi_allow=bindi_policy) if img else {"ok": False, "issues": ["generation failed"]}
     return img, rev
@@ -752,6 +758,7 @@ async def _generate_image(
     photo_metadata: list[object] | None = None,
     christian: bool = True,
     bindi_policy: str = "",
+    style_ref: str | None = None,
 ) -> str:
     if christian:
         mood = "Warm, wholesome, reverent Christian family art, soft natural lighting, gentle earthy palette. "
@@ -812,6 +819,12 @@ async def _generate_image(
         + " FINAL CHECK BEFORE RENDERING: no text anywhere in the image; " + forehead_final + "; and no person "
         "appears more than once in the scene."
     )
+    if style_ref:
+        full_prompt += (
+            " The LAST reference image is this book's illustrated cover: copy those illustrated faces EXACTLY — "
+            "same eyes, eyebrows, smile, face shape, skin tone, hairstyle and hair color for each person — so "
+            "the characters are identical on every page of the book."
+        )
     if refs:
         refs_by_index = ", ".join(f"Image {idx}" for idx in range(1, len(refs) + 1))
         identity_mapping = _reference_identity_mapping(photo_metadata, photo_notes, len(refs))
@@ -829,7 +842,7 @@ async def _generate_image(
             "only where the rules above explicitly allow it — never out of habit. " + ref_forehead
         )
     try:
-        return await _openai_image(full_prompt, refs)
+        return await _openai_image(full_prompt, refs, style_ref=style_ref)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[image_gen] openai failed: %s", str(exc)[:120])
     return ""
@@ -846,9 +859,11 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
         if bindi_policy:
             print(f"[bindi_detect] allowed: {bindi_policy[:120]}")
     prompts = [p.get("illustration_prompt", "") for p in pages]
-    images = list(await asyncio.gather(*[
-        _generate_image(prompt, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy)
-        for prompt in prompts
+    # Cover first: its illustrated faces become the anchor reference for every page.
+    cover_image = await _generate_image(prompts[0], art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy)
+    images = [cover_image] + list(await asyncio.gather(*[
+        _generate_image(prompt, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy, style_ref=cover_image or None)
+        for prompt in prompts[1:]
     ]))
     review_flags = []
     reviews = await asyncio.gather(*[review_image(img, christian=christian, bindi_allow=bindi_policy) for img in images])
@@ -862,7 +877,7 @@ async def _illustrate_pages(pages: list[dict], data: CreateStoryInput, refs: lis
         resolved = False
         final_issues = rev.get("issues", [])
         for attempt, emphasis in enumerate((retry_note, retry_note + " " + RETRY_HARDER), start=1):
-            retry = await _generate_image(prompts[idx] + " " + emphasis, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy)
+            retry = await _generate_image(prompts[idx] + " " + emphasis, art_style, refs, data.photo_notes, data.photo_metadata, christian=christian, bindi_policy=bindi_policy, style_ref=(cover_image or None) if idx > 0 else None)
             retry_rev = await review_image(retry, christian=christian, bindi_allow=bindi_policy) if retry else {"ok": False, "issues": final_issues}
             if retry:
                 images[idx] = retry

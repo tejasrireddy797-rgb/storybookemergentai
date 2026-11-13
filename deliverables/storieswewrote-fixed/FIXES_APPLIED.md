@@ -81,3 +81,6 @@
 
 ## Update 14 (2026-12-13)
 42. Production image fixes from live Render logs: (a) removed response_format from images.edit calls — the edits endpoint rejects it with a 400, which killed every photo-based image on the live site; (b) when a photo edit fails, generation now falls back to a plain illustration instead of returning a blank page. NOTE: the main live-site cause was account-side — gpt-image-1 requires a VERIFIED OpenAI org and prepaid billing credit.
+
+## Update 15 (2026-12-13)
+43. Cross-page face consistency: the illustrated cover is now generated FIRST and passed as a face reference for every page (illustration-to-illustration matching is far more stable than photo-to-illustration). Prompt explicitly tells the painter to copy the cover's illustrated faces exactly (eyes, smile, face shape, skin tone, hairstyle). Page repaints and review retries also use the cover as the anchor. Verified in preview: same mother's face and hairstyle across cover and page 5. Note: likeness is limited by which family members are in the uploaded photos — best results come from one clear, labeled photo per person.
