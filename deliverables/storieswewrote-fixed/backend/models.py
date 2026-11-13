@@ -180,7 +180,7 @@ class PrintOrderLineItem(BaseModel):
     external_id: str = Field(alias="externalId")
     pod_package_id: str = Field(alias="podPackageId")
     quantity: int = Field(ge=1, le=100)
-    page_count: int = Field(ge=5, le=20, alias="pageCount")
+    page_count: int = Field(ge=3, le=20, alias="pageCount")
     unit_price: float = Field(ge=0, alias="unitPrice")
     total_price: float = Field(ge=0, alias="totalPrice")
     interior_source_url: str = Field(alias="interiorSourceUrl")

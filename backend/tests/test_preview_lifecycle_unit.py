@@ -35,7 +35,7 @@ def preview(**kwargs):
         "generation_input": story_input().model_dump(), "cover_image": "",
         "pages": [{"page_number": i + 1, "text": f"Grace enjoyed page {i + 1}.",
                    "illustration_prompt": f"Grace scene {i + 1}.", "image_base64": SAMPLE if i == 0 else ""}
-                  for i in range(20)],
+                  for i in range(18)],
         "review_flags": [], "needs_review": False,
         **kwargs,
     }
@@ -182,12 +182,12 @@ def test_free_preview_generates_text_once_and_all_20_images_with_safety_retry(mo
     monkeypatch.setattr(story_service, "review_image", review)
     book = asyncio.run(story_service.generate_storybook(story_input(), preview_only=True))
     assert calls["text"] == 1
-    assert len(calls["images"]) == 21
-    assert calls["reviews"] == [f"image-{i}" for i in range(1, 22)]
+    assert len(calls["images"]) == 19
+    assert calls["reviews"] == [f"image-{i}" for i in range(1, 20)]
     assert story_service.RETRY_EMPHASIS_CHRISTIAN in calls["images"][-1]
     assert book["is_preview"] is False and book["cover_image"] == ""
-    assert len(book["pages"]) == 20
-    assert book["pages"][0]["image_base64"] == "image-21"
+    assert len(book["pages"]) == 18
+    assert book["pages"][0]["image_base64"] == "image-19"
     assert all(p["image_base64"] and p["image_reviewed"] for p in book["pages"])
     assert all(35 <= story_service._count_words(p["text"]) <= 50 for p in book["pages"])
     assert book["review_flags"] == [
@@ -212,7 +212,7 @@ def test_legacy_full_generation_default_remains_compatible(monkeypatch):
     monkeypatch.setattr(story_service, "_generate_image", image)
     monkeypatch.setattr(story_service, "review_image", review)
     result = asyncio.run(story_service.generate_storybook(story_input()))
-    assert len(images) == 21
+    assert len(images) == 19
     assert result["is_preview"] is False
     assert result["cover_image"] == SAMPLE
     assert all(page["image_base64"] == SAMPLE for page in result["pages"])
@@ -239,10 +239,10 @@ def test_initial_generation_is_ready_with_every_page_before_payment(monkeypatch)
     monkeypatch.setattr(story_service, "review_image", review)
     asyncio.run(server._run_generation(BOOK_ID, story_input(), str(USER_ID)))
     stored = db.storybooks.docs[0]
-    assert calls == {"text": 1, "images": 20}
+    assert calls == {"text": 1, "images": 18}
     assert stored["status"] == "ready"
     assert stored["is_paid"] is False and stored["is_preview"] is False
-    assert len(stored["pages"]) == 20
+    assert len(stored["pages"]) == 18
     assert all(page["image_base64"] == SAMPLE and page["image_reviewed"] for page in stored["pages"])
     assert stored["cover_image"] == "" and stored["back_cover_image"] == ""
 
@@ -293,7 +293,7 @@ def test_name_replacement_keeps_automatically_changed_cover_metadata_within_edit
     assert result["back_cover_message"] == book["back_cover_message"]
 
 
-def test_paid_completion_reuses_story_and_sample_and_reviews_remaining_19(monkeypatch):
+def test_paid_completion_reuses_story_and_sample_and_reviews_remaining_17(monkeypatch):
     book = preview(is_paid=True)
     calls = []
 
@@ -311,7 +311,7 @@ def test_paid_completion_reuses_story_and_sample_and_reviews_remaining_19(monkey
     monkeypatch.setattr(story_service, "_generate_image", image)
     monkeypatch.setattr(story_service, "review_image", review)
     result = asyncio.run(story_service.complete_storybook(book, story_input()))
-    assert len(calls) == 19
+    assert len(calls) == 17
     assert calls == [page["illustration_prompt"] for page in book["pages"][1:]]
     assert result["is_preview"] is False and result["cover_image"] == ""
     assert [p["text"] for p in result["pages"]] == [p["text"] for p in book["pages"]]
@@ -330,13 +330,13 @@ def test_unpaid_completion_and_remaining_page_retry_are_blocked():
 
 def test_missing_images_check_every_preview_page_but_not_uploaded_photo_covers(monkeypatch):
     book = preview(is_preview=False)
-    assert server._missing_image_slots(book) == list(range(2, 21))
+    assert server._missing_image_slots(book) == list(range(2, 19))
     db = fake_db(book)
     monkeypatch.setattr(server, "db", db)
     assert asyncio.run(server._coerce_ready_without_images(book))["status"] == "failed"
     assert db.storybooks.updates
-    assert server._missing_image_slots(preview(is_preview=False)) == list(range(2, 21))
-    complete = preview(is_preview=False, pages=[{"image_base64": SAMPLE}] * 20)
+    assert server._missing_image_slots(preview(is_preview=False)) == list(range(2, 19))
+    complete = preview(is_preview=False, pages=[{"image_base64": SAMPLE}] * 18)
     assert server._missing_image_slots(complete) == []
     assert server._missing_image_slots({"photo_ids": ["uploaded"], "pages": [{"image_base64": SAMPLE}]}) == []
 
@@ -381,8 +381,8 @@ def test_legacy_unpaid_partial_book_preserves_original_readiness_checks(monkeypa
 
 
 @pytest.mark.parametrize("image, review_flags, expected_error", [
-    ("", [], "page 20"),
-    (SAMPLE, [{"page": 20, "resolved": False, "issues": ["unsafe symbol"]}], "review is still pending"),
+    ("", [], "page 18"),
+    (SAMPLE, [{"page": 18, "resolved": False, "issues": ["unsafe symbol"]}], "review is still pending"),
 ])
 def test_preview_last_page_failures_remain_failed(monkeypatch, image, review_flags, expected_error):
     db = fake_db(preview(status="generating"))
@@ -391,7 +391,7 @@ def test_preview_last_page_failures_remain_failed(monkeypatch, image, review_fla
     async def generate(*_args, preview_only):
         assert preview_only is True
         book = preview(is_preview=False, review_flags=review_flags, pages=[
-            {"image_base64": SAMPLE} for _ in range(20)
+            {"image_base64": SAMPLE} for _ in range(18)
         ])
         book["pages"][-1]["image_base64"] = image
         return {key: value for key, value in book.items() if key not in ("_id", "status")}
@@ -401,7 +401,7 @@ def test_preview_last_page_failures_remain_failed(monkeypatch, image, review_fla
     stored = db.storybooks.docs[0]
     assert stored["status"] == "failed"
     assert expected_error in stored["error"]
-    assert any(f["page"] == 20 and not f["resolved"] for f in stored["review_flags"])
+    assert any(f["page"] == 18 and not f["resolved"] for f in stored["review_flags"])
     assert all(p["image_base64"] for p in stored["pages"])
 
 
@@ -1052,9 +1052,9 @@ def test_completion_reuses_all_reviewed_checkpoints_and_only_generates_missing_p
     monkeypatch.setattr(story_service, "_generate_image", image)
     monkeypatch.setattr(story_service, "review_image", review)
     result = asyncio.run(story_service.complete_storybook(book, story_input(), on_page_ready=checkpoint))
-    assert len(generated) == 14
+    assert len(generated) == 12
     assert generated == [page["illustration_prompt"] for page in book["pages"][6:]]
-    assert sorted(checkpointed) == list(range(7, 21))
+    assert sorted(checkpointed) == list(range(7, 19))
     assert result["pages"][:6] == book["pages"][:6]
     assert [p["text"] for p in result["pages"]] == [p["text"] for p in book["pages"]]
     assert result["review_flags"] == book["review_flags"]
@@ -1112,7 +1112,7 @@ def test_crash_after_one_reviewed_page_recovers_without_regenerating_that_page(m
     assert stored["status"] == "ready" and stored["is_preview"] is False
     assert stored["pages"][0] == book["pages"][0]
     assert stored["pages"][1]["image_base64"] == "reviewed-checkpoint"
-    assert len(regenerated) == 18
+    assert len(regenerated) == 16
     assert book["pages"][1]["illustration_prompt"] not in regenerated
     assert [p["text"] for p in stored["pages"]] == [p["text"] for p in book["pages"]]
     assert "completion_token" not in stored and "completion_lease_until" not in stored

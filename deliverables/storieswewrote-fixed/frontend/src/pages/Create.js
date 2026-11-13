@@ -209,7 +209,7 @@ export default function Create() {
                     <div className="bg-white rounded-2xl border border-black/5 soft-shadow p-6 sm:p-8" data-testid="storybook-format">
                         <Label className="text-base">Your {STORYBOOK.name}</Label>
                         <p className="text-sm text-brand-ink2 mt-1">
-                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated story pages, a front cover with your photo and their name,
+                            Every {STORYBOOK.name} has {STORYBOOK.storyPages} illustrated story pages, a front cover with your photo and their name,
                             and a back cover with a photo and your occasion message. Your free preview includes your complete {STORYBOOK.pages}-page illustrated storybook. Edit basic details before paying. Printed {STORYBOOK.name} price: {priceLabel}, including standard shipping.
                         </p>
                     </div>

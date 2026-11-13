@@ -27,7 +27,14 @@
 - Production keys must be set in Render Environment: OPENAI_API_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, RPI_PRINT_* (11 vars), RESEND_API_KEY, JWT_SECRET, MONGO_URL, ADMIN_*.
 - CORS_ORIGINS on Render must include the live frontend origin(s) or browser auth fails.
 
+## Page-count change (2026-11-13)
+- User confirmed: total book = 20 pages INCLUDING front + back covers → 18 interior story pages (previously 20 interior pages + 2 covers = 22).
+- Constants: backend/pricing.py STORYBOOK_PAGE_COUNT=20, STORYBOOK_COVER_PAGES=2, STORYBOOK_STORY_PAGES=18. Story generator derives story count via story_service._story_page_count(data) = page_count - 2. Backend validation at /storybooks and /print-order unchanged (total stays 20). print_orders requires len(pages)==18. rpiprint RPI_PRINT_SKU_PAGE_COUNT must now be 18 (Render env var needs updating to 18). pdf interior = spec.page_count (18). Copy updated to "18 illustrated story pages" + "20 pages in total".
+- Tests updated: test_story_service_unit, test_preview_lifecycle_unit, test_print_orders, test_rpi_print. Full backend suite failures match pre-existing baseline (live-API integration tests); frontend jest failures also pre-existing (Landing/ChapterMark etc).
+- Deliverable zip rebuilt: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
+
 ## Backlog
-- P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services.
+- P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services. MUST update Render env RPI_PRINT_SKU_PAGE_COUNT=18 for the new 20-total-page book. Note: live DB keeps old 20-interior-page books (they'll show as "earlier format" for print ordering; only new books get 18 pages).
+- P0 (from earlier, unverified): Face-consistency across interior pages (cover-first reference approach in story_service.py) — not user-confirmed; gpt-image-1 availability on the user's OpenAI account still unverified.
 - P1: Emergent preview could wire Universal Key for OpenAI to demo story generation in preview.
 - P2: Landing page polish (earlier FablePress-style concepts available if wanted).

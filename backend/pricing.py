@@ -1,11 +1,14 @@
 # Stories We Wrote sells exactly one product: the printed "Storybook".
-# 20 printed interior story pages, plus a separate wraparound hardcover with a
-# photo + recipient name on the front and a photo + occasion message on the back.
+# 20 pages total, counting the covers: an 18-page illustrated story interior,
+# plus a front cover (photo + recipient name) and a back cover (photo +
+# occasion message), i.e. 20 pages including both covers.
 # The retail price is shipping-inclusive (standard shipping) and is the single
 # amount charged at Stripe checkout.
 STORYBOOK_ID = "storybook"
 STORYBOOK_NAME = "Storybook"
-STORYBOOK_PAGE_COUNT = 20
+STORYBOOK_PAGE_COUNT = 20  # total pages including front + back cover
+STORYBOOK_COVER_PAGES = 2  # front cover + back cover
+STORYBOOK_STORY_PAGES = STORYBOOK_PAGE_COUNT - STORYBOOK_COVER_PAGES  # illustrated story pages
 STORYBOOK_RETAIL_PRICE = 35.99
 PRINT_PROVIDER_BASE_PRICE = 13.00
 PRINT_SHIPPING_PRICE = 7.60
@@ -19,7 +22,7 @@ STORYBOOK = {
     "print_amount": STORYBOOK_PRINT_AMOUNT,
     "tagline": "One beautiful printed keepsake, made just for them.",
     "features": [
-        f"{STORYBOOK_PAGE_COUNT} illustrated, personalized story pages",
+        f"{STORYBOOK_STORY_PAGES} illustrated, personalized story pages",
         "Front cover with your photo and their name",
         "Back cover with a photo and your occasion message",
         "One printed copy with standard shipping",

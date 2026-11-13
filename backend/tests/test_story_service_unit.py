@@ -30,10 +30,10 @@ def _assert_page_sized(text: str):
 @pytest.mark.parametrize("word_count", [0, 1, 34, 35, 45, 50, 51, 100])
 def test_page_normalization_enforces_35_to_50_words(word_count):
     pages = story_service._normalize_story_pages(
-        {"pages": [{"text": " ".join(["kindness"] * word_count)}] * 20},
+        {"pages": [{"text": " ".join(["kindness"] * word_count)}] * 18},
         _input(),
     )
-    assert len(pages) == 20
+    assert len(pages) == 18
     for page in pages:
         _assert_page_sized(page["text"])
 
@@ -163,8 +163,8 @@ def test_generate_storybook_normalizes_exact_page_count_and_text(monkeypatch):
 
     book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
-    assert len(book["pages"]) == 20
-    assert [p["page_number"] for p in book["pages"]] == list(range(1, 21))
+    assert len(book["pages"]) == 18
+    assert [p["page_number"] for p in book["pages"]] == list(range(1, 19))
     for page in book["pages"]:
         _assert_page_sized(page["text"])
         assert page["text"] in page["illustration_prompt"]
@@ -190,7 +190,7 @@ def test_normalize_story_pages_trims_overlong_page_to_sentence_break():
         _input(),
     )
 
-    assert len(pages) == 20
+    assert len(pages) == 18
     for page in pages:
         _assert_page_sized(page["text"])
     assert pages[0]["text"] in pages[0]["illustration_prompt"]
@@ -234,12 +234,12 @@ def test_generate_storybook_regenerates_flagged_image(monkeypatch):
 
     book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
-    assert generated["count"] == 21  # all pages + one regenerate
+    assert generated["count"] == 19  # all pages + one regenerate
     assert book["review_flags"]
     assert book["review_flags"][0]["resolved"] is True
     assert book["review_flags"][0]["page"] == 1
     assert book["cover_image"] == ""
-    assert book["pages"][0]["image_base64"].endswith("image21")
+    assert book["pages"][0]["image_base64"].endswith("image19")
     assert all(page["image_base64"] for page in book["pages"])
     for page in book["pages"]:
         _assert_page_sized(page["text"])
@@ -281,12 +281,12 @@ def test_generate_storybook_flags_missing_generated_images(monkeypatch):
     book = asyncio.run(story_service.generate_storybook(_input(), preview_only=True))
 
     assert book["needs_review"] is True
-    assert generated["count"] == 20
+    assert generated["count"] == 18
     assert book["review_flags"] == [
         {"page": 1, "issues": ["generation failed"], "regenerated": False, "resolved": False},
         {"page": 3, "issues": ["generation failed"], "regenerated": False, "resolved": False},
     ]
-    assert len(book["pages"]) == 20
+    assert len(book["pages"]) == 18
     assert book["cover_image"] == ""
     assert not book["pages"][0]["image_base64"]
     assert not book["pages"][2]["image_base64"]

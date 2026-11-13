@@ -1,17 +1,9 @@
 services:
   - type: web
-    name: storieswewrote-backend
-    runtime: python
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:$PORT server:app
-    healthCheckPath: /api/live
-
-  - type: static
-    name: storieswewrote-frontend
-    rootDir: frontend
-    buildCommand: yarn install --frozen-lockfile && yarn build
-    staticPublishPath: build
+    name: fablepress-landing
+    runtime: static
+    buildCommand: cd frontend && yarn install && yarn build
+    staticPublishPath: frontend/build
     routes:
       - type: rewrite
         source: /*

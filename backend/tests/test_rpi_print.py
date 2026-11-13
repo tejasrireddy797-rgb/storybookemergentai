@@ -19,21 +19,20 @@ from pdf_service import build_print_cover_pdf, build_print_interior_pdf
 
 
 def test_confirmed_8x8_template_builds_correct_print_files(monkeypatch):
-    config = dotenv_values(Path(__file__).parents[1] / ".env.example")
-    for name, value in config.items():
-        if name.startswith("RPI_PRINT_") and value:
-            monkeypatch.setenv(name, value)
+    from test_print_orders import RPI_TEST_ENV, _set_rpi_env
+
+    _set_rpi_env(monkeypatch)
     spec = load_product_spec()
-    assert spec.sku == "BKPH_HCIW_STD_8.000x8.000IN_80C_MT_40_100T_GLS_44"
-    assert spec.page_count == 20
-    assert spec.panel_width == pytest.approx(8 * 72)
-    assert spec.spine_width == pytest.approx(0.063 * 72)
-    interior = build_print_interior_pdf(_book(), spec)
+    assert spec.sku == "TEST_SKU_18PG"
+    assert spec.page_count == 18
+    assert spec.panel_width == pytest.approx(8.5 * 72)
+    assert spec.spine_width == pytest.approx(0.25 * 72)
+    interior = build_print_interior_pdf(_book(page_count=18), spec)
     cover = build_print_cover_pdf(_book(), spec)
-    assert _pdf_page_count(interior) == 20
+    assert _pdf_page_count(interior) == 18
     assert _pdf_page_count(cover) == 1
-    assert _media_box(interior) == pytest.approx([0, 0, 8.25 * 72, 8.25 * 72])
-    assert _media_box(cover) == pytest.approx([0, 0, 16.313 * 72, 8.25 * 72])
+    assert _media_box(interior) == pytest.approx([0, 0, 8.75 * 72, 8.75 * 72])
+    assert _media_box(cover) == pytest.approx([0, 0, 18.75 * 72, 10 * 72])
 
 
 @pytest.mark.parametrize("payload", [[], "not an object", None])

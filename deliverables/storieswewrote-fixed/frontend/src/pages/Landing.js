@@ -248,7 +248,7 @@ export default function Landing() {
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Honest pricing</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">Preview your complete storybook free. One printed {STORYBOOK.name}, {priceLabel}.</h2>
                         <p className="mt-4 text-brand-ink2 leading-relaxed">
-                            Every {STORYBOOK.name} has {STORYBOOK.pages} illustrated pages, a photo cover with their name, and a back cover with your wishes. Preview your complete 20-page storybook for free. Edit names and wishes on the covers. {paymentCopy} Review and approve the completed book before printing.
+                            Every {STORYBOOK.name} has {STORYBOOK.pages} pages in total: {STORYBOOK.storyPages} illustrated story pages, a photo cover with their name, and a back cover with your wishes. Preview your complete {STORYBOOK.pages}-page storybook for free. Edit names and wishes on the covers. {paymentCopy} Review and approve the completed book before printing.
                         </p>
                     </div>
                     <Link to="/pricing" className="text-sm font-medium text-brand-sage hover:text-brand-sageDark inline-flex items-center gap-2" data-testid="landing-pricing-link">

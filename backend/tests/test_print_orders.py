@@ -26,8 +26,8 @@ BACK_PHOTO_ID = "507f1f77bcf86cd7994390bb"
 RPI_TEST_ENV = {
     "RPI_PRINT_API_KEY": "test-key",
     "RPI_PRINT_SHARED_SECRET": "test-secret",
-    "RPI_PRINT_PRODUCT_SKU": "TEST_SKU_20PG",
-    "RPI_PRINT_SKU_PAGE_COUNT": "20",
+    "RPI_PRINT_PRODUCT_SKU": "TEST_SKU_18PG",
+    "RPI_PRINT_SKU_PAGE_COUNT": "18",
     "RPI_PRINT_INTERIOR_WIDTH_IN": "8.75",
     "RPI_PRINT_INTERIOR_HEIGHT_IN": "8.75",
     "RPI_PRINT_INTERIOR_BLEED_IN": "0.125",
@@ -65,7 +65,8 @@ def _jpeg(color: str, size=(40, 30)) -> bytes:
     return out.getvalue()
 
 
-def _book(page_count=20, **extra):
+def _book(page_count=20, story_pages=18, **extra):
+    """page_count = total printed pages incl. covers (20); story_pages = interior pages (18)."""
     return {
         "_id": ObjectId(BOOK_ID),
         "user_id": "u-1",
@@ -79,7 +80,7 @@ def _book(page_count=20, **extra):
         "front_cover_photo_id": FRONT_PHOTO_ID,
         "back_cover_photo_id": BACK_PHOTO_ID,
         "back_cover_message": "Happy 7th birthday, Grace! We love you.",
-        "pages": [{"page_number": i + 1, "text": f"Page {i + 1} text.", "image_base64": "data:image/png;base64," + base64.b64encode(_jpeg("white")).decode()} for i in range(page_count)],
+        "pages": [{"page_number": i + 1, "text": f"Page {i + 1} text.", "image_base64": "data:image/png;base64," + base64.b64encode(_jpeg("white")).decode()} for i in range(story_pages)],
         **extra,
     }
 
@@ -136,8 +137,8 @@ def test_validate_shipping_address_requires_us_state():
 def test_product_spec_loads_validated_geometry(monkeypatch):
     _set_rpi_env(monkeypatch)
     spec = load_product_spec()
-    assert spec.sku == "TEST_SKU_20PG"
-    assert spec.page_count == 20
+    assert spec.sku == "TEST_SKU_18PG"
+    assert spec.page_count == 18
     assert spec.interior_size == (8.75 * 72, 8.75 * 72)
     assert spec.panel_width == pytest.approx(8.5 * 72)
     assert spec.panel_height == pytest.approx(8.5 * 72)
@@ -147,7 +148,7 @@ def test_product_spec_loads_validated_geometry(monkeypatch):
 @pytest.mark.parametrize("overrides, expected", [
     ({"RPI_PRINT_PRODUCT_SKU": None}, "RPI_PRINT_PRODUCT_SKU is required"),
     ({"RPI_PRINT_COVER_WIDTH_IN": None}, "RPI_PRINT_COVER_WIDTH_IN is required"),
-    ({"RPI_PRINT_SKU_PAGE_COUNT": "24"}, "RPI_PRINT_SKU_PAGE_COUNT must be 20"),
+    ({"RPI_PRINT_SKU_PAGE_COUNT": "24"}, "RPI_PRINT_SKU_PAGE_COUNT must be 18"),
     ({"RPI_PRINT_SPINE_WIDTH_IN": "abc"}, "RPI_PRINT_SPINE_WIDTH_IN must be a number"),
     ({"RPI_PRINT_COVER_WIDTH_IN": "25"}, "does not match the interior trim"),
 ])
@@ -173,14 +174,14 @@ def test_create_print_order_requires_shared_secret(monkeypatch):
 
 
 # ---------- PDFs ----------
-def test_interior_pdf_has_exactly_20_pages_at_template_size(monkeypatch):
+def test_interior_pdf_has_exactly_18_pages_at_template_size(monkeypatch):
     _set_rpi_env(monkeypatch)
     spec = load_product_spec()
     long_text = " ".join(["word"] * 400)
     book = _book(pages=[{"text": long_text, "image_base64": ""}] * 25)
     interior = build_print_interior_pdf(book, spec)
     assert interior.startswith(b"%PDF")
-    assert _pdf_page_count(interior) == 20
+    assert _pdf_page_count(interior) == 18
     assert _media_box(interior)[2:] == pytest.approx([8.75 * 72, 8.75 * 72])
     assert b"/FontFile2" in interior  # TrueType fonts are embedded for press-ready output
     assert len(pdf_md5sum(interior)) == 32
@@ -189,7 +190,7 @@ def test_interior_pdf_has_exactly_20_pages_at_template_size(monkeypatch):
 def test_interior_pdf_pads_short_legacy_books_to_sku_page_count(monkeypatch):
     _set_rpi_env(monkeypatch)
     interior = build_print_interior_pdf(_book(page_count=3), load_product_spec())
-    assert _pdf_page_count(interior) == 20
+    assert _pdf_page_count(interior) == 18
 
 
 def test_cover_pdf_is_single_wraparound_with_name_and_message(monkeypatch):
@@ -426,7 +427,7 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     }
     assert len(payload["orderItems"]) == 1
     item = payload["orderItems"][0]
-    assert item["sku"] == "TEST_SKU_20PG"
+    assert item["sku"] == "TEST_SKU_18PG"
     assert item["quantity"] == 1
     assert item["retailPrice"] == "35.99"
     assert item["itemDescription"] == "Storybook for Grace"
@@ -435,8 +436,8 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     assert "imageUrls" not in item and "pages" not in item
 
     # Covers use the selected front/back photos; interior uses the SKU page count.
-    assert built["interior"] == 20
-    assert built["cover"] == ("TEST_SKU_20PG", f"photos/{FRONT_PHOTO_ID}.jpg".encode(), f"photos/{BACK_PHOTO_ID}.jpg".encode())
+    assert built["interior"] == 18
+    assert built["cover"] == ("TEST_SKU_18PG", f"photos/{FRONT_PHOTO_ID}.jpg".encode(), f"photos/{BACK_PHOTO_ID}.jpg".encode())
 
     # Order is persisted before submission and never reported as confirmed on 2xx alone.
     assert fake.order_docs[0]["status"] == "SUBMITTING"
@@ -444,7 +445,7 @@ def test_create_print_order_builds_rpi_payload_for_configured_sku(monkeypatch):
     assert fake.order_docs[0]["approved_for_print"] is True
     assert fake.order_docs[0]["approved_by"] == "u-1"
     assert fake.order_docs[0]["approved_at"]
-    assert fake.order_docs[0]["lineItems"][0]["sku"] == "TEST_SKU_20PG"
+    assert fake.order_docs[0]["lineItems"][0]["sku"] == "TEST_SKU_18PG"
     assert fake.order_updates[-1]["$set"]["status"] == "RECEIVED"
     assert response["status"] == "RECEIVED"
     assert response["rpiOrderId"] == "print-abc123abc123ab"
@@ -526,7 +527,7 @@ def test_create_print_order_rejects_extra_copies_and_wrong_page_count(monkeypatc
 
 def test_create_print_order_blocks_legacy_page_count_books(monkeypatch):
     calls = []
-    _patch_flow(monkeypatch, _book(page_count=10), lambda payload: calls.append(payload))
+    _patch_flow(monkeypatch, _book(page_count=10, story_pages=10), lambda payload: calls.append(payload))
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1", "email": "jane@example.com"}))
     assert exc.value.status_code == 409

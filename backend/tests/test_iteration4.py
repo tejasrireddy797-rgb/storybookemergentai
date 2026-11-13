@@ -56,7 +56,7 @@ def test_pricing_features_text():
     r = requests.get(f"{API}/pricing", timeout=15)
     assert r.status_code == 200
     for t in r.json()["tiers"]:
-        assert "illustrated story pages + cover & closing blessing" in t["features"][0], t
+        assert "illustrated, personalized story pages" in t["features"][0], t
 
 
 # ---------- Photos ----------

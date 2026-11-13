@@ -11,6 +11,7 @@ from PIL import Image
 import requests
 
 from models import CreateStoryInput
+from pricing import STORYBOOK_COVER_PAGES
 
 IMAGE_CONCURRENCY = asyncio.Semaphore(6)
 logger = logging.getLogger(__name__)
@@ -18,6 +19,12 @@ logger = logging.getLogger(__name__)
 
 def _is_christian(tradition: object) -> bool:
     return "non-christian" not in str(tradition or "").strip().lower()
+
+def _story_page_count(data: CreateStoryInput) -> int:
+    """Illustrated interior story pages: total page count minus front + back cover."""
+    return max(1, data.page_count - STORYBOOK_COVER_PAGES)
+
+
 
 
 STYLE_ANCHOR = (
@@ -161,6 +168,8 @@ async def detect_photo_bindis(refs: list[str] | None, photo_metadata: list[objec
             return False
 
     return list(await asyncio.gather(*[one(i, ref) for i, ref in enumerate(refs)]))
+
+
 OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
 OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
@@ -277,7 +286,7 @@ Values / themes to celebrate (weave them into the narrative naturally — NEVER 
 Tone: {data.tone}
 Extra personal details: {data.details or "none"}
 People shown in the customer's reference photos: {_reference_identity_mapping(data.photo_metadata, data.photo_notes, len(data.photo_ids))}
-Number of story pages: EXACTLY {data.page_count} — the "pages" array MUST contain exactly {data.page_count} items, no more and no fewer (the cover, dedication, and closing blessing are separate and do not count as pages).
+Number of story pages: EXACTLY {_story_page_count(data)} — the "pages" array MUST contain exactly {_story_page_count(data)} items, no more and no fewer (the front cover, back cover, dedication, and closing blessing are separate and do not count as story pages; the book is {data.page_count} pages in total including both covers).
 Bible verse rule: {verse_block}
 Custom prayer rule: {prayer_block}
 
@@ -297,12 +306,12 @@ Return ONLY valid minified JSON (no markdown fences) with exactly this schema:
 }}
 
 Rules:
-- "pages" MUST contain exactly {data.page_count} items.
+- "pages" MUST contain exactly {_story_page_count(data)} items.
 - The story must be a single flowing narrative celebrating the chosen values and occasion, personalized with the recipient's name.
 - Each page text must be substantial: a coherent paragraph around 40-50 words that fits a single illustrated page without scrolling or overflow, not a short fragment.
 - Each page's illustration prompt must match that page's final paragraph content.
 - Dedication and closing blessing must each be at most 300 characters, including spaces.
-- The full story arc should progress naturally from page 1 to page {data.page_count}.
+- The full story arc should progress naturally from page 1 to page {_story_page_count(data)}.
 - Keep language wholesome and age-inclusive.
 - If (and ONLY if) the request violates the content policy, set "allowed" to false, put a kind refusal plus a wholesome alternative suggestion in "refusal_message", and leave the other fields empty."""
 
@@ -593,24 +602,25 @@ def _normalize_story_pages(story: dict, data: CreateStoryInput) -> list[dict]:
         raw_pages = []
     normalized: list[dict] = []
     prior_text = ""
-    changed = len(raw_pages) != data.page_count
-    for idx in range(data.page_count):
+    story_count = _story_page_count(data)
+    changed = len(raw_pages) != story_count
+    for idx in range(story_count):
         src = raw_pages[idx] if idx < len(raw_pages) and isinstance(raw_pages[idx], dict) else {}
         text = str(src.get("text", "")).strip()
         if _count_words(text) < MIN_PAGE_WORDS:
             changed = True
-            text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
+            text = _expand_page_text(text, data, idx + 1, story_count, prior_text)
         if _count_words(text) > MAX_PAGE_WORDS:
             changed = True
             text = _fit_page_text(text)
         if _count_words(text) < MIN_PAGE_WORDS:
             changed = True
-            text = _expand_page_text(text, data, idx + 1, data.page_count, prior_text)
+            text = _expand_page_text(text, data, idx + 1, story_count, prior_text)
         illustration_prompt = _page_illustration_prompt(text, data, idx + 1)
         normalized.append({"text": text, "illustration_prompt": illustration_prompt})
         prior_text = text
     if changed:
-        print(f"[story_gen] normalized pages to requested_count={data.page_count}")
+        print(f"[story_gen] normalized pages to requested_count={story_count}")
     return normalized
 
 
@@ -969,7 +979,7 @@ async def complete_storybook(
     if not book.get("is_paid") or not book.get("is_preview"):
         raise ValueError("Paid preview required for completion")
     pages = [dict(p) for p in book.get("pages", [])]
-    if len(pages) != 20 or not pages[0].get("image_base64"):
+    if len(pages) != _story_page_count(data) or not pages[0].get("image_base64"):
         raise ValueError("A complete story and approved sample are required")
     if any(not flag.get("resolved", True) for flag in book.get("review_flags", [])):
         raise ValueError("The sample must pass review before completion")

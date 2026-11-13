@@ -12,7 +12,7 @@ from database import db
 from email_service import notify_order
 from models import CheckoutPayload, CreatePrintOrderInput, PrintOrder, PrintOrderLineItem, ShippingAddress, utcnow_iso
 from pdf_service import build_print_cover_pdf, build_print_interior_pdf, pdf_md5sum
-from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE, configured_pricing
+from pricing import STORYBOOK_NAME, STORYBOOK_PAGE_COUNT, STORYBOOK_RETAIL_PRICE, STORYBOOK_STORY_PAGES, configured_pricing
 from rpiprint_service import RpiConfigError, RpiPrintRejected, load_product_spec, rpiprint_service, webhook_url
 from storage import APP_NAME, get_object, put_object, scrub_object
 
@@ -217,7 +217,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         not flag.get("resolved", True) for flag in storybook.get("review_flags", [])
     ):
         raise HTTPException(status_code=409, detail="Your storybook must pass illustration review before print")
-    if storybook.get("page_count") != STORYBOOK_PAGE_COUNT or len(storybook.get("pages") or []) != STORYBOOK_PAGE_COUNT:
+    if storybook.get("page_count") != STORYBOOK_PAGE_COUNT or len(storybook.get("pages") or []) != STORYBOOK_STORY_PAGES:
         raise HTTPException(
             status_code=409,
             detail="This storybook was made in an earlier format that we no longer print. Please contact support.",

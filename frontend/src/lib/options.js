@@ -61,9 +61,11 @@ export const HERO_OCCASIONS = OCCASION_DETAILS
     .sort((a, b) => HERO_OCCASION_TITLES.indexOf(a.title) - HERO_OCCASION_TITLES.indexOf(b.title))
     .map((o) => ({ title: o.title, desc: o.desc, url: o.image }));
 
-// Stories We Wrote offers exactly one product: the 20-page printed Storybook.
+// Stories We Wrote offers exactly one product: the printed Storybook — 20 pages
+// in total including the front and back covers (18 illustrated story pages).
 // Keep in sync with backend/pricing.py (STORYBOOK_PAGE_COUNT / STORYBOOK_RETAIL_PRICE).
-export const STORYBOOK_PAGE_COUNT = 20;
+export const STORYBOOK_PAGE_COUNT = 20; // total pages including both covers
+export const STORYBOOK_STORY_PAGES = STORYBOOK_PAGE_COUNT - 2; // illustrated story pages
 export const STORYBOOK_PRICE = 35.99;
 export const BACK_COVER_MESSAGE_MAX = 300;
 
@@ -71,9 +73,10 @@ export const STORYBOOK = {
     id: "storybook",
     name: "Storybook",
     pages: STORYBOOK_PAGE_COUNT,
+    storyPages: STORYBOOK_STORY_PAGES,
     price: STORYBOOK_PRICE,
     features: [
-        "20 illustrated story pages, printed",
+        `${STORYBOOK_STORY_PAGES} illustrated story pages, printed`,
         "Front cover with your photo and their name",
         "Back cover with a photo and your occasion message",
         "Standard shipping included",

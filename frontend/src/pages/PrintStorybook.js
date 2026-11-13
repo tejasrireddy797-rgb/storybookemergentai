@@ -271,7 +271,7 @@ export default function PrintStorybook() {
                                 <Input id="print-phone" value={form.phone_number} onChange={(e) => setField("phone_number", e.target.value)} data-testid="print-phone" />
                             </div>
                             <div className="sm:col-span-2 rounded-xl bg-brand-bgAlt p-4">
-                                <Link to={`/book/${id}`} className="text-sm underline">Review all 20 pages and covers</Link>
+                                <Link to={`/book/${id}`} className="text-sm underline">Review all {book.page_count} pages and covers</Link>
                                 <label htmlFor="print-approval" className="mt-3 flex items-start gap-3 text-sm">
                                     <input id="print-approval" type="checkbox" required checked={form.approved_for_print} onChange={(e) => setField("approved_for_print", e.target.checked)} data-testid="print-approval" className="mt-1" />
                                     I have reviewed the completed storybook, including all pages and covers, and approve this exact version for printing.
