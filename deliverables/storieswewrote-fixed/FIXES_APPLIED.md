@@ -75,3 +75,6 @@
 38. Zoom-level forehead audit: after the main review passes, the reviewer now localizes each person's head, crops and enlarges each forehead 3x, and re-checks for deliberate marks — calibrated to ignore watercolor paint texture (verified: catches the bindis on the user's page 18 that passed twice before; clean pages still pass).
 39. One-click "Re-check every page" button in the reader: re-reviews all illustrations with the latest reviewer and auto-repaints failures (up to 3 attempts each). Used it to repair the user's stuck preview books in place.
 40. Known limit (preview only): the preview painter (Gemini) has a strong bias toward forehead marks on Indian families, so a few pages can need several repaint rounds; the production painter (gpt-image-1) follows negative instructions far more reliably.
+
+## Update 13 (2026-12-13)
+41. Landing page style pass: storybook chapter ornaments (open-book flourish) under every section heading, a subtle paper-grain texture over the whole page, and a gentle floating motion on the hero quote card.

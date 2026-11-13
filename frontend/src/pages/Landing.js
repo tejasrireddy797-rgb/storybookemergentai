@@ -5,6 +5,7 @@ import Footer from "@/components/Footer";
 import CookieBanner from "@/components/CookieBanner";
 import { Button } from "@/components/ui/button";
 import { HERO_OCCASIONS, STORYBOOK } from "@/lib/options";
+import ChapterMark from "@/components/ChapterMark";
 import useStorybookPricing from "../lib/useStorybookPricing";
 import { Heart, ShieldCheck, Sparkles, BookOpen, Feather, ArrowRight, HandHeart, Lock, Trash2 } from "lucide-react";
 
@@ -18,6 +19,7 @@ export default function Landing() {
     const paymentCopy = price === null ? "Current print pricing will be shown before checkout." : `Pay ${priceLabel} when ready to print.`;
     return (
         <div className="min-h-screen bg-brand-bg text-brand-ink">
+            <div className="grain-overlay" aria-hidden="true" />
             <Navbar />
 
             {/* Hero */}
@@ -77,7 +79,7 @@ export default function Landing() {
                                 className="w-full h-auto aspect-square object-cover"
                             />
                         </div>
-                        <div className="absolute top-6 -left-2 sm:-left-6 z-10 bg-white rounded-2xl p-4 soft-shadow border border-black/5 max-w-[150px] hidden sm:block">
+                        <div className="absolute top-6 -left-2 sm:-left-6 z-10 bg-white rounded-2xl p-4 soft-shadow border border-black/5 max-w-[150px] hidden sm:block animate-float-slow">
                             <Feather className="w-5 h-5 text-brand-gold mb-2" />
                             <p className="font-serif text-lg leading-snug">Where memories become stories.</p>
                         </div>
@@ -106,6 +108,7 @@ export default function Landing() {
                 <div className="max-w-xl mb-12">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">For every occasion</p>
                     <h2 className="font-serif text-4xl font-medium tracking-tight">A story for the moments that matter</h2>
+                        <ChapterMark />
                 </div>
                 <div className="grid md:grid-cols-3 gap-6">
                     {HERO_OCCASIONS.map((o, i) => (
@@ -138,6 +141,7 @@ export default function Landing() {
                         <Heart className="w-7 h-7 text-brand-gold mb-5" strokeWidth={1.5} />
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sageLight font-medium mb-3">Made with care</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight leading-tight">Every story is designed to celebrate family, gratitude, love, hope, and kindness.</h2>
+                        <ChapterMark dark />
                         <p className="mt-5 text-white/75 leading-relaxed">Created to be warm, respectful, and meaningful for a wide range of families and milestones.</p>
                     </div>
                     <div className="grid sm:grid-cols-2 gap-5">
@@ -162,6 +166,7 @@ export default function Landing() {
                 <div className="max-w-xl mb-12">
                     <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">For the people you love</p>
                     <h2 className="font-serif text-4xl font-medium tracking-tight">A gift they'll remember</h2>
+                        <ChapterMark />
                     <p className="mt-4 text-brand-ink2 leading-relaxed">Some gifts are opened once. Some become part of a family's story.</p>
                 </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -189,6 +194,7 @@ export default function Landing() {
                     <div>
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Your memories stay yours</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">Private and respectful</h2>
+                        <ChapterMark />
                         <p className="mt-4 text-brand-ink2 leading-relaxed">The names, memories, and details you share are used only to create your story. We don't sell your information, and we never use your personal memories for advertising without your permission.</p>
                     </div>
                     <div className="grid grid-cols-2 gap-4">
@@ -214,6 +220,7 @@ export default function Landing() {
                     <div className="max-w-xl mb-12">
                         <p className="text-xs tracking-[0.3em] uppercase text-brand-sage font-medium mb-3">Simple and thoughtful</p>
                         <h2 className="font-serif text-4xl font-medium tracking-tight">How it works</h2>
+                        <ChapterMark />
                     </div>
                     <div className="grid md:grid-cols-4 gap-8">
                         {[
@@ -263,6 +270,7 @@ export default function Landing() {
             <section className="max-w-4xl mx-auto px-6 py-24 text-center border-t border-black/5">
                 <ShieldCheck className="w-8 h-8 text-brand-sage mx-auto mb-6" strokeWidth={1.5} />
                 <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight leading-snug">
+                <div className="flex justify-center mt-2"><ChapterMark /></div>
                     Our content promise
                 </h2>
                 <p className="mt-6 text-lg text-brand-ink2 leading-relaxed">
