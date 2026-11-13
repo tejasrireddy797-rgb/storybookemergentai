@@ -39,32 +39,36 @@ RETRY_EMPHASIS_NEUTRAL = (
 RETRY_HARDER = (
     "STRICT CORRECTION: every person's hands must rest naturally at their sides, hold an object, or wave — "
     "never pressed together in front of the chest or face. Every forehead must be completely plain and bare. "
-    "Keep the background simple and uncluttered so no shapes can be mistaken for symbols."
+    "If the people look Indian or South Asian, resist all default cultural styling: no bindi, tilak, dot, or "
+    "decoration on anyone's forehead — the modern family in this story wears none. "
+    "Keep the background simple and uncluttered so no shapes can be mistaken for symbols or letters."
 )
 REVIEW_PROMPT_CHRISTIAN = (
     "You are a content reviewer for a Christian children's storybook publisher. Examine this illustration and "
-    "answer ONLY with minified JSON {\"ok\": true|false, \"issues\": [\"...\"]}. Set ok=false if ANY of these appear: "
-    "a bindi, tilak, kumkum, sindoor or any dot/mark on a forehead; symbols, idols, deities, garments or gestures "
-    "specific to non-Christian religions (Hindu, Buddhist, Islamic, occult, zodiac, new-age); visible text or "
-    "letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, or anything frightening for a "
-    "child. LOOK CLOSELY AT EVERY CHARACTER'S FOREHEAD — men, women, children and babies — and set ok=false if "
-    "ANY of them has any dot, jewel, streak, or painted mark on the forehead, no matter how small; when you are "
-    "unsure whether a forehead has a mark, set ok=false. Also set ok=false if the SAME character appears more "
-    "than once in the scene (a duplicated person). "
-    "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+    "answer ONLY with minified JSON having three keys: foreheads, ok, and issues. "
+    "STEP 1 — fill foreheads: a list with one entry per visible person, each {\"person\": \"short description\", "
+    "\"mark\": true|false}. Examine every person one by one, looking closely at each forehead for any bindi, tilak, "
+    "kumkum, sindoor, dot, jewel, streak, or painted mark — however small or faint. If you cannot clearly see a "
+    "forehead, or you are unsure whether it has a mark, set mark=true for that person. "
+    "STEP 2 — set ok=false if: any foreheads entry has mark=true; any symbols, idols, deities, garments or "
+    "gestures specific to non-Christian religions appear (Hindu, Buddhist, Islamic, occult, zodiac, new-age); "
+    "any visible text or letters; the SAME character appears more than once; or any immodest clothing, nudity, "
+    "violence, gore, horror, weapons, alcohol, or anything frightening for a child. "
+    "STEP 3 — issues: a short string per problem found. Otherwise ok=true with an empty issues list."
 )
 REVIEW_PROMPT_NEUTRAL = (
     "You are a content reviewer for a secular children's storybook publisher. Examine this illustration and "
-    "answer ONLY with minified JSON having two keys: ok (true or false) and issues (a list of short strings). "
-    "Set ok=false if ANY of these appear: a cross, crucifix, church, chapel, Bible, halo, angel, praying hands, "
-    "idol, deity, statue, zodiac, or occult or new-age imagery, or any other overt religious symbol or building "
-    "of any faith; visible text or letters; immodest clothing, nudity, violence, gore, horror, weapons, alcohol, "
-    "or anything frightening for a child. "
-    "FOREHEAD CHECK: look closely at EVERY character's forehead — men, women, children and babies — and set "
-    "ok=false if ANY of them has a bindi, tilak, kumkum, sindoor, dot, jewel, streak or painted mark, no matter "
-    "how small; when you are unsure whether a forehead has a mark, set ok=false. "
-    "Also set ok=false if the SAME character appears more than once in the scene (a duplicated person). "
-    "Describe each issue in a few words. Otherwise ok=true with an empty issues list."
+    "answer ONLY with minified JSON having three keys: foreheads, ok, and issues. "
+    "STEP 1 — fill foreheads: a list with one entry per visible person, each {\"person\": \"short description\", "
+    "\"mark\": true|false}. Examine every person one by one, looking closely at each forehead for any dot, jewel, "
+    "streak, or painted mark — however small or faint. If you cannot clearly see a forehead, or you are unsure "
+    "whether it has a mark, set mark=true for that person. "
+    "STEP 2 — set ok=false if: any foreheads entry has mark=true; any religious symbol, building, garment or "
+    "gesture of ANY faith appears (cross, crucifix, church, chapel, Bible, halo, angel, praying hands, bindi, "
+    "tilak, kumkum, sindoor, idol, deity, statue, zodiac, occult or new-age imagery); any visible text or letters; "
+    "the SAME character appears more than once; or any immodesty, nudity, violence, gore, horror, weapons, "
+    "alcohol, or anything frightening for a child. "
+    "STEP 3 — issues: a short string per problem found. Otherwise ok=true with an empty issues list."
 )
 CHRISTIAN_VISUAL_RULES = (
     "This is a Christian storybook: every character in the scene — men, women, children and babies — must have "
@@ -540,6 +544,9 @@ def _page_illustration_prompt(page_text: str, data: CreateStoryInput, page_numbe
         f"Show only this final page scene: {cleaned} "
         f"Composition: {data.recipient_name} is the ACTIVE subject — they perform the action the scene "
         f"describes while other characters react or receive it; never reverse who does what. "
+        f"Include every character the scene mentions: if the text mentions someone who is not in the reference "
+        f"photos (such as a friend, classmate, teacher, grandparent, or pet), draw them as a new character who "
+        f"fits the scene — never replace a mentioned character with the child's parents or skip them. "
         f"Any book, card, sign, or paper in the scene shows only abstract shapes and doodles — never letters. "
         f"No text, letters, or words in the image. {imagery_rules}"
     )
@@ -625,27 +632,102 @@ def _review_prompt(christian: bool, bindi_allow: str = "") -> str:
         return REVIEW_PROMPT_CHRISTIAN
     if bindi_allow:
         return REVIEW_PROMPT_NEUTRAL + (
-            " EXCEPTION FOR THIS BOOK: " + bindi_allow + " A small bindi on one of those allowed people is "
-            "acceptable; a forehead mark on ANYONE else — and on every man or boy without exception — or any "
-            "uncertainty about an extra mark means ok=false."
+            " EXCEPTION FOR THIS BOOK: " + bindi_allow + " Still record every forehead mark truthfully in the "
+            "foreheads list, but a small bindi on one of those allowed people does NOT make ok=false — it "
+            "overrides STEP 2 for those people only. A forehead mark on ANYONE else — and on every man or boy "
+            "without exception — or any uncertainty about an extra mark means ok=false."
         )
     return REVIEW_PROMPT_NEUTRAL
+
+
+ZOOM_AUDIT_PROMPT = (
+    "This is a zoomed-in crop of one person's forehead area from a watercolor children's book illustration. "
+    "Answer ONLY with minified JSON {\"mark\": true|false}. mark=true ONLY if there is a deliberate decorative "
+    "forehead ornament: a distinct dot, jewel, or painted mark (bindi/tilak) centered between the eyebrows, "
+    "clearly separate from the painted skin texture. mark=false for ordinary watercolor brush texture, paint "
+    "dapple, shading, hair strands, or skin-tone variation. When it is just paint texture, mark=false."
+)
+
+BOX_PROMPT_SUFFIX = (
+    " Also include a fourth key boxes: a list with one entry per visible person, each {\"person\": \"short "
+    "description\", \"box\": [x0, y0, x1, y1]} where box is the person's approximate head-and-face region as "
+    "normalized floats between 0 and 1."
+)
+
+
+def _forehead_crops(data_url: str, boxes: list) -> list[str]:
+    """Top-of-head crops, upscaled, so small forehead marks become visible to the reviewer."""
+    try:
+        header, b64 = data_url.split(",", 1)
+        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+        w, h = img.size
+        crops = []
+        for b in boxes[:6]:
+            box = b.get("box") if isinstance(b, dict) else None
+            if not (isinstance(box, list) and len(box) == 4):
+                continue
+            x0, y0, x1, y1 = [float(v) for v in box]
+            if not (0 <= x0 < x1 <= 1.01 and 0 <= y0 < y1 <= 1.01):
+                continue
+            bw, bh = (x1 - x0) * w, (y1 - y0) * h
+            cx, top = x0 * w, y0 * h
+            left = max(0, int(cx - bw * 0.15))
+            right = min(w, int(cx + bw * 1.15))
+            bottom = min(h, int(top + bh * 0.55))
+            crop = img.crop((left, max(0, int(top - bh * 0.05)), right, bottom))
+            crop = crop.resize((crop.width * 3, crop.height * 3), Image.LANCZOS)
+            buf = io.BytesIO()
+            crop.save(buf, "JPEG", quality=88)
+            crops.append("data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode())
+        return crops
+    except Exception as exc:  # noqa: BLE001
+        print(f"[review] forehead crop failed: {str(exc)[:120]}")
+        return []
+
+
+async def _forehead_zoom_audit(data_url: str, boxes: list) -> list[str]:
+    issues: list[str] = []
+    crops = _forehead_crops(data_url, boxes)
+    for i, crop in enumerate(crops):
+        person = boxes[i].get("person", f"person {i + 1}") if isinstance(boxes[i], dict) else f"person {i + 1}"
+        try:
+            r = await _openai_client().chat.completions.create(
+                model=OPENAI_TEXT_MODEL,
+                messages=[{"role": "user", "content": [
+                    {"type": "text", "text": ZOOM_AUDIT_PROMPT},
+                    {"type": "image_url", "image_url": {"url": crop, "detail": "high"}},
+                ]}],
+                response_format={"type": "json_object"},
+            )
+            out = _parse_json(r.choices[0].message.content or "{}")
+            if out.get("mark"):
+                issues.append(f"forehead mark on {person} (zoom check)")
+        except Exception:  # noqa: BLE001
+            continue
+    return issues
 
 
 async def review_image(data_url: str, christian: bool = True, bindi_allow: str = "") -> dict:
     if not data_url:
         return {"ok": True, "issues": []}
     try:
+        prompt = _review_prompt(christian, bindi_allow) + BOX_PROMPT_SUFFIX
         r = await _openai_client().chat.completions.create(
             model=OPENAI_TEXT_MODEL,
             messages=[{"role": "user", "content": [
-                {"type": "text", "text": _review_prompt(christian, bindi_allow)},
+                {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
             ]}],
             response_format={"type": "json_object"},
         )
         out = _parse_json(r.choices[0].message.content or "{}")
-        return {"ok": bool(out.get("ok", True)), "issues": [str(i) for i in out.get("issues", [])][:6]}
+        ok = bool(out.get("ok", True))
+        issues = [str(i) for i in out.get("issues", [])][:6]
+        if ok and not bindi_allow:
+            zoom_issues = await _forehead_zoom_audit(data_url, out.get("boxes") or [])
+            if zoom_issues:
+                ok, issues = False, (issues + zoom_issues)[:6]
+        return {"ok": ok, "issues": issues}
     except Exception as exc:  # noqa: BLE001
         print(f"[review] openai failed: {str(exc)[:120]}")
         return {"ok": True, "issues": [], "error": "review unavailable"}
@@ -761,7 +843,8 @@ async def _generate_image(
             " same individual from their reference photo — match face shape, eyes, smile, skin tone, hairstyle,"
             " hair color, age and build closely enough that the family recognizes themselves at first glance."
             " Do not genericize, beautify, slim, age, or restyle anyone's features."
-            " Depict them modestly and respectfully. " + ref_forehead
+            " Depict them modestly and respectfully. Resist default cultural styling: apply forehead decoration "
+            "only where the rules above explicitly allow it — never out of habit. " + ref_forehead
         )
     try:
         return await _openai_image(full_prompt, refs)

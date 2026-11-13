@@ -82,6 +82,20 @@ export default function Viewer() {
         }
     };
 
+    const recheckAll = async () => {
+        setRepainting(true);
+        setRetryError("");
+        try {
+            await api.post(`/storybooks/${id}/recheck-illustrations`);
+            setTick(0);
+            setReload((r) => r + 1);
+        } catch (err) {
+            setRetryError(formatApiErrorDetail(err));
+        } finally {
+            setRepainting(false);
+        }
+    };
+
     if (loadError)
         return (
             <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-brand-bg" data-testid="viewer-notfound">
@@ -179,7 +193,7 @@ export default function Viewer() {
                 <BookReader book={displayBook} locked={locked} initialIndex={progress[0]} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
             {!book.is_paid && book.status !== "generating" && progress[0] <= (book.pages || []).length && (
-                <div className="pb-5 flex justify-center px-4" data-testid="repaint-row">
+                <div className="pb-5 flex flex-col items-center gap-2 px-4" data-testid="repaint-row">
                     <button
                         type="button"
                         onClick={repaintPage}
@@ -193,6 +207,16 @@ export default function Viewer() {
                             <><RefreshCw className="w-3.5 h-3.5" /> Repaint this illustration{progress[0] === 0 ? " (cover)" : ""} · {Math.max(0, 5 - (book.repaint_count || 0))} left</>
                         )}
                     </button>
+                    <button
+                        type="button"
+                        onClick={recheckAll}
+                        disabled={repainting || book.repainting_page != null}
+                        data-testid="recheck-button"
+                        className="text-[11px] text-white/50 underline underline-offset-2 hover:text-white/80 transition-colors disabled:opacity-40"
+                    >
+                        Still seeing a mark or issue? Re-check every page automatically
+                    </button>
+                    {retryError && <p role="alert" className="text-sm text-destructive" data-testid="viewer-repaint-error">{retryError}</p>}
                 </div>
             )}
             {book.status === "failed" && (

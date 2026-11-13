@@ -31,7 +31,7 @@ from print_orders import _cover_photo_ids, print_orders_router  # noqa: E402
 from pricing import STORYBOOK_PAGE_COUNT, configured_pricing, public_pricing, tier_for_pages  # noqa: E402
 from rpiprint_service import config_problems as rpi_config_problems, missing_webhook_env_vars as rpi_webhook_missing  # noqa: E402
 from storage import APP_NAME, get_object, init_storage, put_object, scrub_object  # noqa: E402
-from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_policy, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, detect_photo_bindis, generate_storybook, regenerate_page_image, retry_failed_illustrations  # noqa: E402
+from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_policy, _bounded_edit_text, _count_words, _generate_image, _is_christian, complete_storybook, detect_photo_bindis, generate_storybook, regenerate_page_image, retry_failed_illustrations, review_image  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -920,6 +920,84 @@ async def repaint_storybook_page(book_id: str, page_index: int, current=Depends(
     task = asyncio.create_task(_run_repaint(claimed["_id"], page_index))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
+
+async def _run_recheck(book_id, previous_status: str):
+    try:
+        doc = await db.storybooks.find_one({"_id": book_id})
+        if not doc:
+            return
+        refs = await _load_refs(doc.get("photo_ids", []), str(doc["user_id"]))
+        christian = _is_christian(doc.get("tradition", "Christian"))
+        bindi_policy = ""
+        if not christian and refs and not (doc.get("generation_input") or {}).get("no_forehead_marks"):
+            bindi_map = await detect_photo_bindis(refs, doc.get("photo_metadata", []))
+            bindi_policy = _bindi_policy(bindi_map, doc.get("photo_metadata", []))
+
+        flags = [f for f in doc.get("review_flags", [])]
+        bad: list[int] = []
+
+        async def _skip():
+            return None
+
+        jobs = []
+        jobs.append(review_image(doc.get("cover_image", ""), christian=christian, bindi_allow=bindi_policy) if doc.get("cover_image") else _skip())
+        for p in doc.get("pages", []):
+            jobs.append(review_image(p.get("image_base64", ""), christian=christian, bindi_allow=bindi_policy) if p.get("image_base64") else _skip())
+        results = await asyncio.gather(*jobs)
+        for pn, rev in enumerate(results):
+            if rev is not None and not rev.get("ok", True):
+                bad.append(pn)
+
+        for pn in bad:
+            resolved_page = False
+            review = {"ok": False, "issues": ["generation failed"]}
+            image = ""
+            for _attempt in range(3):
+                image, review = await regenerate_page_image(doc, pn, refs)
+                if image and review.get("ok", True):
+                    resolved_page = True
+                    break
+            flags = [f for f in flags if f.get("page") != pn]
+            if resolved_page:
+                if pn == 0:
+                    await db.storybooks.update_one({"_id": book_id}, {"$set": {"cover_image": image}})
+                else:
+                    await db.storybooks.update_one({"_id": book_id}, {"$set": {f"pages.{pn - 1}.image_base64": image}})
+            else:
+                flags.append({"page": pn, "issues": review.get("issues", ["generation failed"]), "regenerated": bool(image), "resolved": False})
+
+        unresolved = any(not f.get("resolved", True) for f in flags)
+        await db.storybooks.update_one({"_id": book_id}, {"$set": {
+            "review_flags": flags,
+            "needs_review": unresolved,
+            "status": "ready" if not unresolved else "failed",
+            "error": "" if not unresolved else "Some illustrations still need a touch-up — press Re-check again or repaint the page.",
+        }})
+        logger.info("recheck finished for book %s: %d pages repainted, unresolved=%s", book_id, len(bad), unresolved)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("recheck failed for book %s: %s", book_id, str(exc)[:150])
+        await db.storybooks.update_one({"_id": book_id}, {"$set": {"status": previous_status}})
+
+
+@api_router.post("/storybooks/{book_id}/recheck-illustrations", status_code=202)
+async def recheck_illustrations(book_id: str, current=Depends(get_current_user)):
+    doc = await _owned_book(book_id, current)
+    if doc.get("is_paid"):
+        raise HTTPException(status_code=409, detail="Paid storybooks are completed by our support team. Please contact support.")
+    if doc.get("status") == "generating" or doc.get("repainting_page") is not None:
+        raise HTTPException(status_code=429, detail="Please wait for the current illustration work to finish.")
+    claimed = await db.storybooks.find_one_and_update(
+        {"_id": doc["_id"], "status": doc.get("status"), "repainting_page": None},
+        {"$set": {"status": "generating"}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not claimed:
+        raise HTTPException(status_code=409, detail="Another illustration job is already running. Please wait.")
+    task = asyncio.create_task(_run_recheck(claimed["_id"], doc.get("status", "ready")))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return {"ok": True}
+
     return {"ok": True, "repaints_used": claimed.get("repaint_count", 1), "repaints_limit": MAX_REPAINTS_PER_BOOK}
 
 
