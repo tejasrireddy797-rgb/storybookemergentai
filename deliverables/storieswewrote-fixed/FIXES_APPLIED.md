@@ -78,3 +78,6 @@
 
 ## Update 13 (2026-12-13)
 41. Landing page style pass: storybook chapter ornaments (open-book flourish) under every section heading, a subtle paper-grain texture over the whole page, and a gentle floating motion on the hero quote card.
+
+## Update 14 (2026-12-13)
+42. Production image fixes from live Render logs: (a) removed response_format from images.edit calls — the edits endpoint rejects it with a 400, which killed every photo-based image on the live site; (b) when a photo edit fails, generation now falls back to a plain illustration instead of returning a blank page. NOTE: the main live-site cause was account-side — gpt-image-1 requires a VERIFIED OpenAI org and prepaid billing credit.

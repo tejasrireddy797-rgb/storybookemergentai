@@ -64,7 +64,7 @@ def test_openai_image_with_one_reference_uses_edit_endpoint(monkeypatch):
     assert images.generate_calls == []
     assert images.edit_calls[0]["input_fidelity"] == "high"
     assert images.edit_calls[0]["quality"] == "high"
-    assert images.edit_calls[0]["response_format"] == "b64_json"
+    assert "response_format" not in images.edit_calls[0]  # edits endpoint rejects response_format (production 400)
     ref = images.edit_calls[0]["image"][0]
     assert ref.name == "reference-1.png"
     assert ref.getvalue() == base64.b64decode(_PNG_B64)

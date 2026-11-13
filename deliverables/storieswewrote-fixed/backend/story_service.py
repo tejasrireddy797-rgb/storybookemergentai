@@ -393,6 +393,7 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
         return decoded
 
     async with IMAGE_CONCURRENCY:
+        res = None
         if refs:
             reference_files = _decoded_reference_files()
             if reference_files:
@@ -402,31 +403,12 @@ async def _openai_image(full_prompt: str, refs: list[str] | None) -> str:
                         **edit_req,
                         image=reference_files,
                         input_fidelity="high",
-                        response_format="b64_json",
                     )
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("[image_gen] b64 edit request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
-                    try:
-                        res = await client.images.edit(
-                            **edit_req,
-                            image=reference_files,
-                            input_fidelity="high",
-                        )
-                    except Exception as retry_exc:  # noqa: BLE001
-                        logger.warning("[image_gen] openai image edit failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
-                        return ""
+                    logger.warning("[image_gen] photo edit failed for model %s, falling back to plain generation: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
             else:
                 logger.warning("[image_gen] no usable reference image payloads; falling back to text-only image generation")
-                try:
-                    res = await client.images.generate(**req, response_format="b64_json")
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("[image_gen] b64 response request failed for model %s: %s", OPENAI_IMAGE_MODEL, str(exc)[:180])
-                    try:
-                        res = await client.images.generate(**req)
-                    except Exception as retry_exc:  # noqa: BLE001
-                        logger.warning("[image_gen] openai image generation failed for model %s: %s", OPENAI_IMAGE_MODEL, str(retry_exc)[:180])
-                        return ""
-        else:
+        if res is None:
             try:
                 res = await client.images.generate(**req, response_format="b64_json")
             except Exception as exc:  # noqa: BLE001
