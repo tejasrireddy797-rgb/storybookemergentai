@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import requests
 
-from pricing import STORYBOOK_STORY_PAGES
+from pricing import STORYBOOK_PAGE_COUNT
 
 logger = logging.getLogger(__name__)
 
@@ -165,10 +165,10 @@ def load_product_spec() -> RpiProductSpec:
         except ValueError:
             problems.append("RPI_PRINT_SKU_PAGE_COUNT must be an integer")
         else:
-            if page_count != STORYBOOK_STORY_PAGES:
+            if page_count != STORYBOOK_PAGE_COUNT:
                 problems.append(
-                    f"RPI_PRINT_SKU_PAGE_COUNT must be {STORYBOOK_STORY_PAGES} (the Storybook interior story page count); "
-                    "configure a SKU/template generated for 18 interior pages"
+                    f"RPI_PRINT_SKU_PAGE_COUNT must be {STORYBOOK_PAGE_COUNT} (the Storybook interior page count including the title and closing leaves); "
+                    "configure a SKU/template generated for 20 interior pages"
                 )
 
     interior_w = _inches("RPI_PRINT_INTERIOR_WIDTH_IN", problems, low=2, high=30)

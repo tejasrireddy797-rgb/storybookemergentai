@@ -29,12 +29,13 @@ def test_print_body_preserves_13_point_size_and_19_point_leading(monkeypatch):
     )
     text = " ".join(["kindness"] * 50)
     result = pdf_service.build_print_interior_pdf(
-        {"pages": [{"text": text}] * 20}, spec,
+        {"pages": [{"text": text}] * 18}, spec,
     )
     assert result.startswith(b"%PDF")
-    assert len(styles) == 20
-    assert all(style.fontName == pdf_service.PRINT_FONT for style in styles)
-    assert all(style.fontSize == 13 and style.leading == 19 for style in styles)
+    # 18 story pages at 13pt; title/closing leaves use their own style
+    body_styles = [s for s in styles if s.fontName == pdf_service.PRINT_FONT and s.fontSize == 13]
+    assert len(body_styles) == 18
+    assert all(style.leading == 19 for style in body_styles)
 
 
 @pytest.mark.parametrize("with_photos", [False, True])

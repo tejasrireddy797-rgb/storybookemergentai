@@ -23,13 +23,13 @@ def test_confirmed_8x8_template_builds_correct_print_files(monkeypatch):
 
     _set_rpi_env(monkeypatch)
     spec = load_product_spec()
-    assert spec.sku == "TEST_SKU_18PG"
-    assert spec.page_count == 18
+    assert spec.sku == "TEST_SKU_20PG"
+    assert spec.page_count == 20
     assert spec.panel_width == pytest.approx(8.5 * 72)
     assert spec.spine_width == pytest.approx(0.25 * 72)
-    interior = build_print_interior_pdf(_book(page_count=18), spec)
+    interior = build_print_interior_pdf(_book(story_pages=18), spec)
     cover = build_print_cover_pdf(_book(), spec)
-    assert _pdf_page_count(interior) == 18
+    assert _pdf_page_count(interior) == 20
     assert _pdf_page_count(cover) == 1
     assert _media_box(interior) == pytest.approx([0, 0, 8.75 * 72, 8.75 * 72])
     assert _media_box(cover) == pytest.approx([0, 0, 18.75 * 72, 10 * 72])

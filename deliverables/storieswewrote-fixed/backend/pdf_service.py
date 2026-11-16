@@ -222,8 +222,36 @@ def _fit_font_size(text: str, font: str, max_w: float, start: float, min_size: f
     return size
 
 
+def _text_leaf(c, width, height, inset, safe_w, safe_h, heading, sub, body_text, folio):
+    """A text-only interior page (title/dedication front leaf, or closing/blessing back leaf)."""
+    c.setFillColor(PAPER)
+    c.rect(0, 0, width, height, stroke=0, fill=1)
+    mid_y = inset + safe_h * 0.62
+    if heading:
+        size = _fit_font_size(heading, PRINT_FONT_BOLD, safe_w, 26, 12)
+        c.setFillColor(INK)
+        c.setFont(PRINT_FONT_BOLD, size)
+        c.drawCentredString(width / 2, mid_y, heading)
+        mid_y -= size * 1.4
+    if sub:
+        c.setFillColor(INK2)
+        c.setFont(PRINT_FONT_ITALIC, 13)
+        c.drawCentredString(width / 2, mid_y, sub)
+        mid_y -= 24
+    if body_text:
+        body = ParagraphStyle("leaf-body", fontName=PRINT_FONT, fontSize=12, leading=18,
+                              textColor=INK, alignment=TA_CENTER)
+        para, para_h = _fit_paragraph(body_text, body, safe_w * 0.8, mid_y - inset - 18)
+        para.drawOn(c, (width - safe_w * 0.8) / 2, mid_y - para_h)
+    c.setFillColor(INK2)
+    c.setFont(PRINT_FONT, 9)
+    c.drawCentredString(width / 2, inset, str(folio))
+    c.showPage()
+
+
 def build_print_interior_pdf(book: dict, spec) -> bytes:
-    """Guts PDF: exactly spec.page_count story pages at the SKU template page size."""
+    """Guts PDF: exactly spec.page_count pages = front title/dedication leaf, the story
+    pages, and a closing/blessing back leaf (covers are a separate wraparound file)."""
     _register_print_fonts()
     buf = io.BytesIO()
     width, height = spec.interior_size
@@ -234,9 +262,16 @@ def build_print_interior_pdf(book: dict, spec) -> bytes:
     safe_w = width - 2 * inset
     safe_h = height - 2 * inset
     body = ParagraphStyle("print-body", fontName=PRINT_FONT, fontSize=13, leading=19, textColor=INK)
-    pages = list(book.get("pages") or [])[: spec.page_count]
+    story_count = spec.page_count - 2
+    pages = list(book.get("pages") or [])[: story_count]
 
-    for idx in range(spec.page_count):
+    # Front leaf: title + dedication
+    _text_leaf(c, width, height, inset, safe_w, safe_h,
+               (book.get("title") or "").strip(),
+               f"For {book.get('recipient_name', '').strip()}" if book.get("recipient_name") else "",
+               (book.get("dedication") or "").strip(), 1)
+
+    for idx in range(story_count):
         page = pages[idx] if idx < len(pages) else {}
         c.setFillColor(PAPER)
         c.rect(0, 0, width, height, stroke=0, fill=1)
@@ -253,8 +288,15 @@ def build_print_interior_pdf(book: dict, spec) -> bytes:
             para.drawOn(c, inset, text_top - para_h)
         c.setFillColor(INK2)
         c.setFont(PRINT_FONT, 9)
-        c.drawCentredString(width / 2, inset, str(idx + 1))
+        c.drawCentredString(width / 2, inset, str(idx + 2))
         c.showPage()
+
+    # Back leaf: closing blessing / custom prayer
+    closing = (book.get("closing_blessing") or book.get("custom_prayer") or "").strip()
+    _text_leaf(c, width, height, inset, safe_w, safe_h,
+               "With love",
+               "",
+               closing, spec.page_count)
 
     if c.getPageNumber() - 1 != spec.page_count:
         raise ValueError("interior PDF page count does not match the configured SKU")
