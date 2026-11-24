@@ -33,6 +33,11 @@
 - Tests updated: test_story_service_unit, test_preview_lifecycle_unit, test_print_orders, test_rpi_print, test_pdf_typography_unit. Backend unit suites: 9 pre-existing live-API failures only (same as baseline).
 - Deliverable zip rebuilt: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
 
+## Auth page redesign (2026-11-24)
+- User asked for sign-in page "as creative as possible, not with original person pictures" and later "not animals". Replaced the real-person stock photo with a generated watercolor storybook illustration (glowing open book, arched window, castles, paper boats — no people, no animals).
+- Generated asset: /app/frontend/public/auth-illustration.jpg via gpt-image-2 through the Emergent proxy (script /app/scripts/generate_auth_art.py). Note: gpt-image-1 and vertex_ai/gemini models failed in this env; gpt-image-2 works via https://integrations.emergentagent.com/llm/images/generations with the backend OPENAI_API_KEY.
+- Rewrote Login.js and Register.js: arched (rounded-t-full) illustration frame with a slow "breathe" scale animation (auth-breathe keyframe in index.css), paper-grain overlay, faith-quote caption, sage-dark pill buttons. Register mirrors the layout with form on the left. Both pages verified via screenshot.
+
 ## Backlog
 - P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services. Existing RPI_PRINT_SKU_PAGE_COUNT=20 stays valid. Note: live DB keeps old 20-interior-page books (they'll show as "earlier format" for print ordering; only new books get the 20-page total layout).
 - P0 (from earlier, unverified): Face-consistency across interior pages (cover-first reference approach in story_service.py) — not user-confirmed; gpt-image-1 availability on the user's OpenAI account still unverified.

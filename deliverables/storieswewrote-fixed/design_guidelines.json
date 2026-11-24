@@ -1,104 +1,86 @@
 {
-  "theme": "light",
   "typography": {
-    "heading_font": "Playfair Display",
-    "body_font": "Manrope",
-    "pairing_strategy": "The 'Old Money Tech' variant: Classic, whimsical editorial serif for headings combined with a clean, approachable, and highly readable geometric/humanist sans for body and utility text.",
-    "scale": {
-      "h1": "text-5xl sm:text-6xl tracking-tight leading-none",
-      "h2": "text-4xl sm:text-5xl tracking-tight",
-      "h3": "text-2xl sm:text-3xl",
-      "body": "text-base leading-relaxed",
-      "labels": "text-xs tracking-[0.2em] uppercase font-bold"
-    }
+    "headings": "Cormorant Garamond, serif",
+    "body": "Figtree, sans-serif",
+    "rules": [
+      "Use Cormorant Garamond for all headings (H1, H2) to maintain the elegant, storybook feel.",
+      "Use Figtree for form labels, inputs, buttons, and body text for clean readability.",
+      "Tagline ('Start children off on the way they should go') should be Cormorant Garamond, italicized, text-brand-ink2, text-lg or text-xl."
+    ]
   },
   "colors": {
-    "palette_archetype": "ORGANIC & EARTHY (Warm, nostalgic, premium)",
-    "background": "#FDFBF7",
-    "text_primary": "#2C363F",
-    "text_secondary": "#59646D",
-    "accent_primary": "#3A5A40",
-    "accent_secondary": "#D97757",
-    "surface": "#FFFFFF",
-    "border": "rgba(44, 54, 63, 0.1)",
+    "background": "brand-bg (Cream/Off-white)",
+    "primary": "brand-sageDark (Sage Green - used for primary buttons and focus rings)",
+    "secondary": "brand-sand (Sand/Amber - used for borders and subtle accents)",
+    "secondary_dark": "brand-sandDark (Used for hover states on secondary elements)",
+    "text_main": "brand-ink (Deep charcoal/brown for primary text)",
+    "text_muted": "brand-ink2 (Lighter charcoal/brown for placeholders and secondary text)",
     "rules": [
-      "No pure black or pure white backgrounds. Use the tinted bone-white (#FDFBF7) for warmth.",
-      "Use Accent Primary (Forest Green) for primary CTAs.",
-      "Use Accent Secondary (Terracotta) for highlighting specific magical words or small badges.",
-      "Hover states should increase color saturation and use a lighter hue."
+      "Never use pure black or pure white. Always rely on the brand tokens.",
+      "Ensure text contrast meets APCA standards."
     ]
   },
   "visual_enhancers": {
-    "textures": "Apply a very subtle SVG noise overlay across the entire page (opacity: 0.03) to give it a 'premium printed paper' feel.",
-    "glassmorphism": "Use 'Crystal' variant (backdrop-blur-xl bg-[#FDFBF7]/80 with a 1px solid border-white/40) for the sticky navigation.",
-    "shadows": "Ambient, diffuse shadows. shadow-[0_8px_32px_rgba(44,54,63,0.05)] for cards.",
-    "borders": "Soft, elegant 1px borders using the defined border color to separate bento grid items."
+    "textures": "Apply a subtle SVG noise/grain overlay (mix-blend-multiply, opacity 0.05) across the entire page to simulate storybook paper.",
+    "borders": "Use rounded-2xl or rounded-3xl for buttons and form elements to keep them soft and approachable.",
+    "shapes": "Use an arched frame (rounded-t-full) for the illustration panel on the left to break the rigid 50/50 split and evoke a 'storybook window' or 'portal'."
   },
-  "layouts": {
-    "spacing": "Generous spacing. Use py-24 or py-32 for sections. Element gaps should be gap-8 to gap-12.",
-    "hero": "Asymmetrical split. Left: Large typography with a line-by-line reveal. Right: Hero image with slight parallax and rounded-2xl corners. Padding pt-32 pb-20.",
-    "bento_grid": "For 'How it works'. A 3-column irregular grid where the first step spans 2 rows, or an overlapping editorial layout (MODE A: TETRIS GRID).",
-    "hardware_section": "Centered large typography followed by a massive, edge-to-edge max-w-5xl image of the desk setup, slightly rounded with soft lighting.",
-    "footer": "Dark mode flip. Background #2C363F, text #FDFBF7. Massive CTA text at text-[8vw] 'Start Their Story'."
+  "component_name": "AuthPages (Login & Register)",
+  "grids_and_layouts": {
+    "desktop": "grid grid-cols-1 lg:grid-cols-2 min-h-screen bg-brand-bg",
+    "left_panel": "hidden lg:flex flex-col justify-center p-8 lg:p-12 relative. Contains a large arched image container (w-full h-full max-h-[85vh] rounded-t-full rounded-b-3xl overflow-hidden shadow-2xl shadow-brand-ink/5).",
+    "right_panel": "flex flex-col justify-center px-8 sm:px-16 lg:px-24 w-full max-w-2xl mx-auto",
+    "form_container": "w-full max-w-md space-y-8"
   },
   "motion": {
-    "scroll": "MANDATORY: Use `lenis` for buttery smooth scrolling.",
-    "hero_reveal": "Use framer-motion. Split text into lines, overflow-hidden wrapper, and animate y from 100% to 0% with a spring ease.",
-    "parallax": "Apply subtle y-axis translation (e.g., y: [0, 50]) mapped to scroll position for hero images and floating decorative elements.",
-    "hover": "Buttons should lift slightly (-translate-y-1) and shadow should expand. Images in the showcase should slightly scale up (scale-105) inside a hidden overflow container."
-  },
-  "components": {
-    "buttons": "Pill-shaped (rounded-full). Padding px-8 py-3. Primary: bg-[#3A5A40] text-white hover:bg-[#2C4A32]. Secondary: bg-transparent border border-[#2C363F] text-[#2C363F] hover:bg-[#2C363F] hover:text-[#FDFBF7].",
-    "cards": "Subtle border-radius (rounded-xl), flat white background, subtle border, no heavy drop shadows unless hovered.",
-    "marquee": "Use `react-fast-marquee`. 'The Editorial Ribbon' approach. Pale background, serif font, huge spacing (gap-24), very slow speed. Words: Personalized • Magical • AI-Crafted • Raspberry Pi Powered • Heirloom Quality."
+    "page_load": "Fade in the form panel smoothly over 0.8s with a slight upward translation (translate-y-4 to translate-y-0).",
+    "illustration": "Subtle slow-breathing scale animation (1 to 1.03 over 15s, infinite alternate, ease-in-out) on the watercolor image to make it feel alive.",
+    "hover_states": "Buttons should lift slightly (-translate-y-0.5) and add a soft shadow. Inputs should transition border color smoothly."
   },
   "accessibility": {
-    "contrast": "Ensure all text meets APCA/WCAG AA standards. The #2C363F text on #FDFBF7 background provides excellent contrast.",
-    "motion": "Wrap Framer Motion animations with useReducedMotion hook to disable if user prefers reduced motion.",
-    "aria": "Add aria-hidden='true' to decorative icons and the SVG noise texture.",
-    "testing": "All interactive elements (buttons, form inputs, links) MUST have a `data-testid` attribute (e.g., data-testid='hero-cta-button')."
+    "focus": "All interactive elements must have a clear focus-visible ring (ring-2 ring-brand-sageDark ring-offset-2 ring-offset-brand-bg).",
+    "aria": "Use proper aria-labels for the forms.",
+    "testing": "Add data-testid attributes to all inputs (e.g., 'login-email-input'), buttons ('login-submit-button'), and links ('create-account-link')."
   },
   "media": {
-    "icons": "Use `lucide-react` with a stroke-width of 1.5 for a delicate, editorial feel.",
-    "image_urls": {
-      "hero_child_reading": {
-        "url": "https://images.unsplash.com/photo-1599689868384-59cb2b01bb21?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2OTF8MHwxfHNlYXJjaHwxfHxjaGlsZCUyMHJlYWRpbmclMjBib29rJTIwd2FybSUyMGxpZ2h0fGVufDB8fHx8MTc5NDQxMjg1NXww&ixlib=rb-4.1.0&q=85",
-        "description": "Child reading a book at a wooden table in warm light. Place in the right half of the hero section."
-      },
-      "storybook_showcase": {
-        "url": "https://images.unsplash.com/photo-1512331455279-c8ae8178f586?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwyfHxvcGVuJTIwZmFpcnklMjB0YWxlJTIwYm9va3xlbnwwfHx8fDE3OTQ0MTI4NTV8MA&ixlib=rb-4.1.0&q=85",
-        "description": "Open fairy tale book surrounded by magical lights. Use in the product showcase/carousel section."
-      },
-      "hardware_desk": {
-        "url": "https://images.unsplash.com/photo-1601642964568-1917224f4e4d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODF8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwZGVzayUyMGRldmljZSUyMHdhcm0lMjBsaWdodHxlbnwwfHx8fDE3OTQ0MTI4NTV8MA&ixlib=rb-4.1.0&q=85",
-        "description": "Warm minimalist desk representing the home printing station. Use for the 'Raspberry Pi Powered' section."
+    "image_urls": [
+      {
+        "url": "https://images.unsplash.com/photo-1627229045047-b53784b1c121?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzR8MHwxfHNlYXJjaHwzfHx3YXRlcmNvbG9yJTIwY2hpbGRyZW4lMjBzdG9yeWJvb2slMjBpbGx1c3RyYXRpb258ZW58MHx8fHwxNzk1NTQzNDg2fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Placeholder watercolor art to be used in the arched left panel.",
+        "category": "illustration_placeholder"
       }
-    }
+    ],
+    "generation_prompts": [
+      {
+        "asset": "Hero Illustration for Auth Pages",
+        "prompt": "A whimsical, heartwarming watercolor illustration in the style of classic children's storybooks (like Beatrix Potter or E.H. Shepard). A magical forest scene where a wise old bear and a tiny bunny are sitting on a cozy mossy log, reading a glowing, oversized storybook together. Soft, earthy color palette featuring sage greens, warm sand, and cream. Organic, loose watercolor brushstrokes, paper texture visible. No humans, only anthropomorphic animals. Dreamy, nostalgic, and safe atmosphere."
+      }
+    ]
   },
-  "3d_libraries": {
-    "recommendation": "Use framer-motion for 2.5D parallax (scroll-linked transforms). No heavy WebGL/ThreeJS needed, as the focus should remain on the editorial typography and print-quality imagery."
+  "instructions_to_main_agent": {
+    "step_1": "Set up the main layout as a min-h-screen grid with 1 column on mobile, 2 on lg screens. Apply bg-brand-bg to the root.",
+    "step_2": "Implement the left panel (hidden on mobile). Create a tall arched container (rounded-t-full rounded-b-3xl) to hold the illustration. Add a subtle floating animation to the image and overlay a noise texture div over the entire left panel for a tactile feel.",
+    "step_3": "Implement the right panel for the form. Center it vertically and horizontally. Add the brand logo at the top (use a text-based logo 'Stories We Wrote' in Cormorant Garamond text-4xl text-brand-ink).",
+    "step_4": "Build the LoginForm and RegisterForm components. Use Figtree for inputs. Inputs should have bg-transparent, border-brand-sand, text-brand-ink, and focus:border-brand-sageDark focus:ring-1 focus:ring-brand-sageDark. Add generous padding (p-4).",
+    "step_5": "Style the submit button as a solid pill (rounded-full) with bg-brand-sageDark, text-brand-bg, py-4, and a hover effect that scales it slightly.",
+    "step_6": "Place the tagline 'Start children off on the way they should go' beautifully integrated under the logo or at the bottom of the form, using italic Cormorant Garamond, text-brand-ink2.",
+    "step_7": "Ensure the 'Create an account' / 'Sign in' toggle links are prominent but elegant, using text-brand-sageDark hover:text-brand-ink transition-colors font-medium.",
+    "step_8": "Include data-testid attributes on all interactive elements (e.g., data-testid='login-email-input')."
   },
-  "instructions_to_main_agent": [
-    "Install required dependencies: framer-motion, @studio-freight/react-lenis (or lenis), react-fast-marquee, lucide-react.",
-    "Apply fonts from Google Fonts: Playfair Display (400, 600, 700) and Manrope (400, 500, 600).",
-    "Create the landing page as a single cohesive flow. Use Tailwind for all styling. Use .js instead of .tsx for any React components.",
-    "Ensure `data-testid` is added to ALL buttons and interactable elements.",
-    "Do not use generic 'Inter' for headings. Stick strictly to Playfair Display for headers and Manrope for body text.",
-    "Build a custom Marquee component using react-fast-marquee for the editorial ribbon.",
-    "Do not add 🤖🧠💭 emojis. Keep it elegant.",
-    "Never use a fully transparent header over content. Use the defined glassmorphism style."
-  ],
-  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
     "You tend to converge toward generic, 'on distribution' outputs. Avoid this: make creative, distinctive frontends that surprise and delight.",
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients.",
     "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
     "Create depth through layered design elements with z-index hierarchy.",
     "Use glass-morphism effects with backdrop filters (12-24px blur).",
-    "You MUST NOT apply universal transition (e.g., transition: all). Add transitions for specific properties.",
-    "You MUST NOT center align the app container (.App { text-align: center; } is FORBIDDEN).",
-    "Always use modern button styles like pill-shaped, or sharp button with interaction animations.",
-    "NEVER use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 etc for icons.",
+    "You MUST NOT apply universal transition. Eg: transition: all. Always add transitions for specific interactive elements.",
+    "You MUST NOT center align the app container, ie do not add .App { text-align: center; } in the css file.",
+    "Always use modern button styles like pill-shaped, or sharp button with interaction animations & color relevant to the app style.",
+    "NEVER: use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 etc for icons.",
     "Every interaction needs micro-animations - hover states, transitions, parallax effects, and entrance animations.",
-    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
-    "Main agent relies on these image URLs. Missing categories = main agent will use placeholder text which is FORBIDDEN."
+    "Use 2-3x more spacing than feels comfortable.",
+    "Subtle grain textures, noise overlays, custom cursors, selection states, and loading animations: separates good from extraordinary.",
+    "Prioritize using pre-existing components from src/components/ui when applicable.",
+    "Use sonner for toasts, located in /app/src/components/ui/sonner.tsx"
   ]
 }

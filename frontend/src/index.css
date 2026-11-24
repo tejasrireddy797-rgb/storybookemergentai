@@ -10,6 +10,15 @@
 }
 .animate-float-slow { animation: float-slow 6s ease-in-out infinite; }
 
+@keyframes auth-breathe {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.03); }
+}
+.auth-illustration-breathe {
+    animation: auth-breathe 15s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
 .grain-overlay {
     position: fixed;
     inset: 0;
