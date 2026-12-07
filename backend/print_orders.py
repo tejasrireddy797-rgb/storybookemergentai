@@ -50,20 +50,26 @@ def calculate_costs(page_count: int, quantity: int, unit_price: float = STORYBOO
     }
 
 
-def _asset_url(path: str, storage_result: dict) -> str:
+def _asset_url(path: str, storage_result: dict, token: str) -> str:
     if storage_result.get("url"):
         return str(storage_result["url"])
     if storage_result.get("public_url"):
         return str(storage_result["public_url"])
     base = (os.environ.get("PRINT_ASSET_BASE_URL") or "").rstrip("/")
-    if not base:
-        raise RuntimeError("PRINT_ASSET_BASE_URL is required when storage does not return a public URL")
-    return f"{base}/{path}"
+    if base:
+        return f"{base}/{path}"
+    # Fall back to serving the PDF through our own backend with a signed token.
+    backend = (os.environ.get("BACKEND_PUBLIC_URL") or os.environ.get("REACT_APP_BACKEND_URL") or "").rstrip("/")
+    if not backend:
+        raise RuntimeError("No public asset URL: set PRINT_ASSET_BASE_URL or BACKEND_PUBLIC_URL")
+    filename = path.rsplit("/", 1)[-1]
+    kind = "cover" if filename.startswith("cover") else "interior"
+    return f"{backend}/api/print-orders/assets/{kind}/{token}/{filename}"
 
 
-async def _upload_pdf(path: str, data: bytes) -> tuple[str, str]:
+async def _upload_pdf(path: str, data: bytes, token: str) -> tuple[str, str]:
     result = await asyncio.to_thread(put_object, path, data, "application/pdf")
-    return _asset_url(path, result), pdf_md5sum(data)
+    return _asset_url(path, result, token), pdf_md5sum(data)
 
 
 def _require_webhook_secret(request: Request) -> None:
@@ -260,9 +266,10 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         raise HTTPException(status_code=502, detail="Could not prepare print files")
     interior_path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
     cover_path = f"{APP_NAME}/print-orders/{order_id}/cover.pdf"
+    asset_token = secrets.token_urlsafe(24)
     try:
-        interior_url, interior_md5 = await _upload_pdf(interior_path, interior_pdf)
-        cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf)
+        interior_url, interior_md5 = await _upload_pdf(interior_path, interior_pdf, asset_token)
+        cover_url, cover_md5 = await _upload_pdf(cover_path, cover_pdf, asset_token)
     except Exception:  # noqa: BLE001
         logger.exception("failed to upload print PDFs")
         await _release_claim(storybook["_id"], interior_path, cover_path)
@@ -324,6 +331,7 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         approved_at=approved_at,
         approved_by=owner_id,
         status="SUBMITTING",
+        asset_token=asset_token,
         tracking_info={},
     )
     try:
@@ -477,3 +485,25 @@ async def prodigi_webhook_alias(request: Request):
         status_code=410,
         detail="Prodigi webhooks are no longer supported. RPI Print sends events to /api/webhooks/rpiprint.",
     )
+
+
+@print_orders_router.get("/print-orders/assets/{kind}/{token}/{filename}")
+async def serve_print_asset(kind: str, token: str, filename: str):
+    """Serve a print PDF to RPI Print. The URL carries a signed random token (generated per
+    order) so the file is only fetchable by whoever holds the exact order URL RPI was given."""
+    if kind not in ("interior", "cover"):
+        raise HTTPException(status_code=404, detail="Not found")
+    order = await db.print_orders.find_one({"assetToken": token})
+    if not order or not secrets.compare_digest(order.get("assetToken", ""), token):
+        raise HTTPException(status_code=404, detail="Not found")
+    order_id = order.get("orderId") or ""
+    if filename not in ("interior.pdf", "cover.pdf"):
+        raise HTTPException(status_code=404, detail="Not found")
+    path = f"{APP_NAME}/print-orders/{order_id}/{filename}"
+    try:
+        data, content_type = await asyncio.to_thread(get_object, path)
+    except Exception:  # noqa: BLE001
+        logger.warning("print asset missing for order %s: %s", order_id, filename)
+        raise HTTPException(status_code=404, detail="Not found")
+    from fastapi.responses import Response
+    return Response(content=data, media_type=content_type or "application/pdf")

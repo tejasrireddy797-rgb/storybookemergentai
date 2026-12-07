@@ -1,0 +1,47 @@
+{
+  "summary": "End-to-end purchase-to-print flow tested against the preview backend. Auth + Stripe checkout work (real stripe.com session returned). Print order placement is BROKEN before RPI is ever called: PDF upload to the emergent object store does not expose a public URL and PRINT_ASSET_BASE_URL is not configured, so _asset_url() raises RuntimeError and the endpoint returns HTTP 502 'Could not prepare print files'. A second real bug blocks checkout from the preview origin: CORS_ORIGINS='*' collapses to an empty allow-list and the preview URL is not in DEFAULT_FRONTEND_ORIGINS, so POST /api/payments/checkout from the preview UI returns 400 'Invalid checkout origin URL' until FRONTEND_URL is set.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/print-orders",
+        "issue": "Always fails at PDF upload. storage.put_object returns a response without 'url' or 'public_url' keys, PRINT_ASSET_BASE_URL env var is not set, so _asset_url() raises 'PRINT_ASSET_BASE_URL is required when storage does not return a public URL'. Backend catches it and returns 502 'Could not prepare print files'. RPI Print is never contacted. The full purchase-to-print flow cannot complete end-to-end.",
+        "priority": "CRITICAL"
+      },
+      {
+        "endpoint": "POST /api/payments/checkout",
+        "issue": "Rejects the preview origin with 400 'Invalid checkout origin URL'. config.configured_frontend_origins() drops the '*' from CORS_ORIGINS, no FRONTEND_URL is set, so the allow-list falls back to DEFAULT_FRONTEND_ORIGINS which does not contain https://my-landing-6--4fqimewe.preview.emergentagent.com. A real customer starting checkout from the preview site cannot create a Stripe session. Test used origin_url=http://localhost:3000 (whitelisted by default) to prove checkout works.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "payments.py",
+        "issue": "Stripe first attempt fails with 400 'product tax code is missing' (managed_payments+automatic_tax path); code falls back silently to a plain session. Works, but every checkout makes an extra failing Stripe call and automatic tax is effectively disabled."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_purchase_to_print.py",
+    "/app/test_reports/pytest/purchase_to_print.xml"
+  ],
+  "action_items": [
+    "Fix print asset hosting: either make storage.put_object return a public URL in its response, or set PRINT_ASSET_BASE_URL to a base URL where the uploaded PDFs are served, or switch to a provider (S3/R2/GCS) that yields signed/public URLs. RPI Print requires publicly fetchable cover/interior URLs.",
+    "Set FRONTEND_URL=https://my-landing-6--4fqimewe.preview.emergentagent.com (or add it to CORS_ORIGINS as an explicit origin instead of '*'). With CORS_ORIGINS='*' the checkout origin allow-list is empty and preview checkout is rejected.",
+    "Investigate the Stripe product tax code warning so managed_payments / automatic_tax actually succeed on first try instead of silently falling back."
+  ],
+  "critical_code_review_comments": [
+    "print_orders._asset_url assumes the storage backend returns a URL; emergent objstore does not. The current failure is masked by a generic 502 'Could not prepare print files' — add the underlying reason to the log so configuration misses are obvious.",
+    "config.configured_frontend_origins strips '*' from CORS_ORIGINS and then falls back to a hardcoded default list; this silently removes the deployment's own origin. Either preserve configured origins or require FRONTEND_URL at startup.",
+    "payments._create_session relies on exception-driven fallback across three Stripe modes; log the first failure with a one-liner (not stacktrace) so ops can see 'tax code missing' without chasing it.",
+    "Register flow returned 200 (not 201) for new users — minor but inconsistent with print-orders POST returning 201."
+  ],
+  "updated_files": ["/app/backend/tests/test_purchase_to_print.py"],
+  "success_rate": {"backend": "Stripe checkout: PASS (real stripe.com session cs_test_... returned). Print orders: FAIL (502 before RPI is called). Overall purchase-to-print: BROKEN."},
+  "test_credentials": "Registered fresh TEST_p2p_<uuid>@storieswewrote.com / TestPass123! for each run; cleaned up on teardown.",
+  "seed_data_creation": "Tests seed storybooks directly in Mongo (localhost:27017, db=test_database) with 18 ready pages + 1x1 PNG images, and a paid orders doc, then delete them in the module teardown fixture. Also create/delete the TEST_ user.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Preview backend has Stripe + RPI creds in env (sk_test_... and api_key-202834ac-3112-428b-8b3d-6463826b97bb). Mongo is local to the backend container. Reusable regression test at /app/backend/tests/test_purchase_to_print.py: it registers a user, seeds storybooks, exercises /api/payments/checkout and /api/print-orders end-to-end. Rerun with: cd /app && pytest backend/tests/test_purchase_to_print.py -v -s. After fixing PRINT_ASSET_BASE_URL (or storage public URL), test_03 should reach RPI and return either an rpiOrderId or a captured RPI error.",
+  "rca of the issue": "1) Print order 502 RCA: storage.put_object() calls emergent objstore /objects/{path} which returns JSON lacking 'url'/'public_url'. print_orders._asset_url falls through to require PRINT_ASSET_BASE_URL env var; it is not set, so RuntimeError fires inside _upload_pdf, caught as a generic 502 'Could not prepare print files'. RPI Print is never contacted. Fix: set PRINT_ASSET_BASE_URL to a public base URL for uploaded PDFs, or switch storage to one that returns a public URL. 2) Checkout 400 RCA: configured_frontend_origins() strips '*' and returns {} → fallback to DEFAULT_FRONTEND_ORIGINS which lacks preview domain → _safe_origin_url() rejects the preview URL. Fix: set FRONTEND_URL to the preview URL (or include it explicitly in CORS_ORIGINS)."
+}
