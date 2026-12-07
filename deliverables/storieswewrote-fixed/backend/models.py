@@ -221,6 +221,7 @@ class PrintOrder(BaseDocument):
     approved_by: str = ""
     status: str = "CREATED"
     status_message: str = Field(default="", alias="statusMessage")
+    asset_token: str = Field(default="", alias="assetToken")
     tracking_info: dict = Field(default_factory=dict, alias="trackingInfo")
     created_at: str = Field(default_factory=utcnow_iso, alias="createdAt")
     updated_at: str = Field(default_factory=utcnow_iso, alias="updatedAt")

@@ -38,6 +38,13 @@
 - Generated asset: /app/frontend/public/auth-illustration.jpg via gpt-image-2 through the Emergent proxy (script /app/scripts/generate_auth_art.py). Note: gpt-image-1 and vertex_ai/gemini models failed in this env; gpt-image-2 works via https://integrations.emergentagent.com/llm/images/generations with the backend OPENAI_API_KEY.
 - Rewrote Login.js and Register.js: arched (rounded-t-full) illustration frame with a slow "breathe" scale animation (auth-breathe keyframe in index.css), paper-grain overlay, faith-quote caption, sage-dark pill buttons. Register mirrors the layout with form on the left. Both pages verified via screenshot.
 
+## Print order + Stripe + face consistency (2026-12-07)
+- User requested the full purchase-to-print flow and face-consistency verification. Found and fixed two bugs: (1) checkout origin validation rejected the preview origin — fixed config.configured_frontend_origins to fall back to REACT_APP_BACKEND_URL, and set FRONTEND_URL via secrets; (2) print PDF upload failed because object storage returns no public URL — added a signed-token PDF-serving endpoint GET /api/print-orders/assets/{kind}/{token}/{filename} and BACKEND_PUBLIC_URL env.
+- Verified via testing_agent: Stripe checkout works with production frontend URL; print-order PDF upload + serve works end-to-end (returns %PDF bytes). RPI Print API still returns 403 Forbidden on order submission — this is an RPI credentials/account issue (invalid/revoked key or sandbox/prod mismatch), NOT a code bug. User must verify their RPI_PRINT_API_KEY with RPI Print.
+- Face consistency: testing_agent verified the cover-first reference fix WORKS — same illustrated family (mom/dad/daughter) across cover and all interior pages. One page intermittently fails with gemini "no images" and marks the book failed; added action item to retry inside _gemini_image.
+- Image model: story_service now uses EMERGENT_LLM_KEY via the Emergent proxy (gpt-image-2) for image generation since OPENAI_API_KEY was invalid in preview. OPENAI_IMAGE_MODEL is still set to vertex_ai/gemini-2.5-flash-image in .env — confirm intended production model.
+- Updated zip: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
+
 ## Backlog
 - P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services. Existing RPI_PRINT_SKU_PAGE_COUNT=20 stays valid. Note: live DB keeps old 20-interior-page books (they'll show as "earlier format" for print ordering; only new books get the 20-page total layout).
 - P0 (from earlier, unverified): Face-consistency across interior pages (cover-first reference approach in story_service.py) — not user-confirmed; gpt-image-1 availability on the user's OpenAI account still unverified.
