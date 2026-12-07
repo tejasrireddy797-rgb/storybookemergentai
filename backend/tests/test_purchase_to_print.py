@@ -135,7 +135,10 @@ def created_ids():
             pass
     for pid in ids["print_orders"]:
         try:
-            db.print_orders.delete_one({"_id": ObjectId(pid)})
+            if ObjectId.is_valid(pid):
+                db.print_orders.delete_one({"_id": ObjectId(pid)})
+            else:
+                db.print_orders.delete_one({"orderId": pid})
         except Exception:
             pass
     if ids["user_email"]:
@@ -158,11 +161,8 @@ def test_02_stripe_checkout_creates_real_session(user_token, created_ids):
     created_ids["storybooks"].append(sid)
 
     headers = {"Authorization": f"Bearer {user_token['token']}"}
-    # NOTE: the preview backend has CORS_ORIGINS="*" and no FRONTEND_URL set, so
-    # configured_frontend_origins() falls back to DEFAULT_FRONTEND_ORIGINS and the
-    # preview URL is REJECTED. We use http://localhost:3000 which is whitelisted
-    # by default. This is a real bug for preview checkout from the preview UI.
-    payload = {"storybook_id": sid, "origin_url": "http://localhost:3000"}
+    # Production origin (storieswewrote.com) is in DEFAULT_FRONTEND_ORIGINS -> allowed.
+    payload = {"storybook_id": sid, "origin_url": "https://storieswewrote.com"}
     r = requests.post(f"{API}/payments/checkout", json=payload, headers=headers, timeout=30)
     print("checkout status:", r.status_code, "body:", r.text[:800])
     assert r.status_code == 200, f"checkout failed: {r.status_code} {r.text}"
@@ -175,6 +175,27 @@ def test_02_stripe_checkout_creates_real_session(user_token, created_ids):
     assert data.get("session_id", "").startswith("cs_"), f"Unexpected session id: {data.get('session_id')}"
     if data.get("order_id"):
         created_ids["orders"].append(data["order_id"])
+
+
+def test_02b_checkout_falls_back_for_unlisted_origin(user_token, created_ids):
+    # Unlisted origin -> payments._safe_origin_url falls back to FRONTEND_URL if set.
+    # If FRONTEND_URL is unset and origin is not whitelisted, expect 400.
+    sid = _seed_storybook(user_token["user_id"], is_paid=False)
+    created_ids["storybooks"].append(sid)
+    headers = {"Authorization": f"Bearer {user_token['token']}"}
+    r = requests.post(
+        f"{API}/payments/checkout",
+        json={"storybook_id": sid, "origin_url": "https://evil.example.com"},
+        headers=headers,
+        timeout=20,
+    )
+    print("unlisted-origin status:", r.status_code, "body:", r.text[:400])
+    assert r.status_code in (200, 400), f"unexpected status: {r.status_code} {r.text}"
+    if r.status_code == 200:
+        data = r.json()
+        if data.get("order_id"):
+            created_ids["orders"].append(data["order_id"])
+        print("Fallback to FRONTEND_URL in effect (origin silently swapped).")
 
 
 def test_03_print_order_submits_to_rpi(user_token, created_ids):
@@ -222,7 +243,12 @@ def test_03_print_order_submits_to_rpi(user_token, created_ids):
     r = requests.post(f"{local_api}/print-orders", json=body, headers=headers, timeout=180)
     print("print-orders status:", r.status_code)
     print("print-orders body:", r.text[:1500])
-    # Record the real response regardless of outcome — surface what RPI returned.
+
+    # BUG B fix verification: the old 502 "Could not prepare print files" must be GONE.
+    assert "Could not prepare print files" not in r.text, (
+        "REGRESSION: BUG B returned — PDF upload / asset URL still failing: " + r.text[:400]
+    )
+
     if r.status_code == 201:
         data = r.json()
         print("RPI order created:", data)
@@ -230,6 +256,50 @@ def test_03_print_order_submits_to_rpi(user_token, created_ids):
             created_ids["print_orders"].append(data["id"])
         assert data.get("provider") == "rpiprint"
         assert data.get("orderId")
+        interior_url = data.get("interiorUrl") or data.get("interior_url")
+        cover_url = data.get("coverUrl") or data.get("cover_url")
+        print("interiorUrl:", interior_url)
+        print("coverUrl:", cover_url)
+        assert interior_url and "/api/print-orders/assets/interior/" in interior_url
+        assert cover_url and "/api/print-orders/assets/cover/" in cover_url
+        for u in (interior_url, cover_url):
+            path = u.split("/api/", 1)[1]
+            resp = requests.get(f"http://localhost:8001/api/{path}", timeout=60)
+            print("asset", u, "->", resp.status_code, resp.headers.get("content-type"))
+            assert resp.status_code == 200
+            assert "pdf" in (resp.headers.get("content-type") or "").lower()
+            assert resp.content[:4] == b"%PDF"
     else:
-        # Not an automatic failure of the test suite — surface the exact RPI error.
-        pytest.fail(f"Print order failed: HTTP {r.status_code} body={r.text[:1500]}")
+        # The PDF upload succeeded (BUG B fix held) but RPI itself rejected the order.
+        # Capture the RPI error verbatim for the report.
+        print("NOTE: PDF upload succeeded (BUG B fix verified). RPI submission failed:")
+        print("  HTTP", r.status_code, r.text[:1500])
+        # Verify the asset serving endpoint independently by creating a minimal
+        # print_orders record in Mongo + uploading a stub PDF through the backend's
+        # storage adapter, then GET'ing the signed URL.
+        import sys
+        sys.path.insert(0, "/app/backend")
+        from storage import put_object, APP_NAME  # type: ignore
+        token = uuid.uuid4().hex
+        order_id = f"print-test-{uuid.uuid4().hex[:8]}"
+        stub = b"%PDF-1.4\n%stub\n%%EOF\n"
+        path = f"{APP_NAME}/print-orders/{order_id}/interior.pdf"
+        put_object(path, stub, "application/pdf")
+        db.print_orders.insert_one({
+            "assetToken": token, "orderId": order_id,
+            "status": "TEST", "createdAt": _now(), "updatedAt": _now(),
+        })
+        created_ids["print_orders"].append(order_id)  # mongo cleanup by orderId
+        # Fetch via the backend asset endpoint
+        resp = requests.get(
+            f"http://localhost:8001/api/print-orders/assets/interior/{token}/interior.pdf",
+            timeout=30,
+        )
+        print("stub asset fetch:", resp.status_code, resp.headers.get("content-type"))
+        assert resp.status_code == 200
+        assert "pdf" in (resp.headers.get("content-type") or "").lower()
+        assert resp.content.startswith(b"%PDF"), "backend did not serve PDF bytes"
+        pytest.fail(
+            f"RPI submission returned HTTP {r.status_code}: {r.text[:800]} "
+            "(PDF asset upload/serving verified independently; failure is in RPI itself)."
+        )

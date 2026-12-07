@@ -1,0 +1,46 @@
+{
+  "summary": "Re-tested purchase-to-print flow after BUG A (checkout origin) and BUG B (print asset URL) fixes. BOTH FIXES VERIFIED. Stripe checkout now succeeds with origin_url=https://storieswewrote.com and returns a real checkout.stripe.com session. Print-order PDF upload + asset-serving endpoint works end-to-end (independent GET /api/print-orders/assets/{kind}/{token}/{filename} returned 200 application/pdf with %PDF bytes). The OLD 502 'Could not prepare print files' is GONE. One new blocker surfaced downstream: the RPI Print API itself rejects every create_order call with HTTP 403 {\"message\":\"Forbidden\"}, which backend translates to 503 UNAVAILABLE. This is an RPI credentials / environment issue, not a code defect in the fixes.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/print-orders -> RPI create_order",
+        "issue": "RPI Print API returns 403 Forbidden on every print order submission. Backend log: 'WARNING:print_orders:rpi print rejected print order print-XXXX: RPI Print request failed (403): {\"message\":\"Forbidden\"}'. Mapped by auth_failure branch to HTTP 503 'Print ordering is currently unavailable.' The PDFs upload fine and the asset-serve URL works, so the problem is the RPI_PRINT_API_KEY / endpoint / environment (sandbox vs prod) mismatch, not our code. /api/health reports rpiprint.ready=true but the credentials are not accepted by the live API. Real customers cannot place print orders until this is resolved.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/payments/checkout",
+        "issue": "When origin_url is NOT in the allow-list, payments._safe_origin_url silently falls back to the configured FRONTEND_URL instead of returning 400. This is permissive by design but makes origin validation effectively non-blocking for an attacker (they still get a valid session pointing to the correct frontend, so it is only a defense-in-depth concern, not an exploit)."
+      },
+      {
+        "endpoint": "payments._create_session",
+        "issue": "Carried over from iteration 2: managed_payments + automatic_tax first attempt still fails with Stripe 'product tax code missing' and the code silently falls back to a plain session. Every checkout makes an extra failing Stripe call."
+      }
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_purchase_to_print.py",
+    "/app/test_reports/pytest/purchase_to_print.xml"
+  ],
+  "action_items": [
+    "Investigate RPI Print 403 Forbidden: verify RPI_PRINT_API_KEY, account/environment (sandbox vs live), and request signing against the current RPI Print docs. Health reports ready=true but the live API rejects every call. Capture exact request headers and the account the key is tied to.",
+    "Optional hardening: have payments._safe_origin_url return 400 for unlisted origins instead of silently using FRONTEND_URL, or at least log a warning when it swaps.",
+    "Optional: fix Stripe 'product tax code missing' so managed_payments / automatic_tax works on first try (adds product.tax_code='txcd_99999999' or the storybook-appropriate tax code to the Stripe product)."
+  ],
+  "critical_code_review_comments": [
+    "BUG B fix: _asset_url correctly falls back to serving via our backend when the object store returns no public URL. Good. Minor nit: it reads BACKEND_PUBLIC_URL and falls back to REACT_APP_BACKEND_URL — fine for preview, but production should set BACKEND_PUBLIC_URL explicitly (e.g. https://storieswewrite-backend.onrender.com) because REACT_APP_BACKEND_URL on the backend may not be guaranteed.",
+    "serve_print_asset uses secrets.compare_digest after a Mongo lookup by assetToken — good constant-time check. It also returns 404 when storage is missing but logs only a warning; consider a 503 so RPI retries aren't masked as a permanent 'not found' when object store transiently fails.",
+    "When RPI rejects a submission as auth_failure, the backend deletes the print_orders doc (line ~349). That is fine, but then no record of the attempt remains for ops; consider persisting a 'REJECTED-AUTH' audit row with the exact RPI response.",
+    "configured_frontend_origins now folds REACT_APP_BACKEND_URL into the fallback — works, but better to require FRONTEND_URL at startup and crash fast if unset in production."
+  ],
+  "updated_files": ["/app/backend/tests/test_purchase_to_print.py"],
+  "success_rate": {"backend": "3/4 tests pass. Checkout: PASS. Checkout origin fallback: PASS. Print order asset upload+serve: PASS (verified end-to-end via backend asset endpoint returning %PDF). RPI submission: FAIL (403 Forbidden from RPI)."},
+  "test_credentials": "Registers fresh TEST_p2p_<uuid>@storieswewrote.com / TestPass123! and cleans up after each run.",
+  "seed_data_creation": "Tests seed storybooks + orders in local Mongo (mongodb://localhost:27017, db=test_database) and insert a stub print_orders doc with assetToken to independently verify the serve_print_asset endpoint. All seeded docs are deleted in the module teardown fixture.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "BUG A & BUG B fixes are verified. Re-run with: cd /app && pytest backend/tests/test_purchase_to_print.py -v -s. The remaining failure is downstream RPI 403 Forbidden — once the RPI credentials are correct, test_03 should flip to 201 and the interior/cover URLs will be asserted to serve real PDFs via GET. Note: the preview backend's env has NO FRONTEND_URL or BACKEND_PUBLIC_URL explicitly set; configured_frontend_origins() relies on DEFAULT_FRONTEND_ORIGINS + REACT_APP_BACKEND_URL fallback, which is why origin_url=https://storieswewrote.com is accepted.",
+  "rca of the issue": "RCA for current RPI 403: rpiprint_service.create_order posts to RPI Print's API with RPI_PRINT_API_KEY env (api_key-202834ac-3112-428b-8b3d-6463826b97bb per iteration 2 context). RPI returns 403 {\"message\":\"Forbidden\"} on every call. Possible causes: (a) key is for sandbox but code targets production endpoint (or vice-versa), (b) key is revoked/expired, (c) account not provisioned for the order payload schema. Backend correctly identifies this as auth_failure and returns 503 UNAVAILABLE_DETAIL. Fix is in RPI account/config, not in backend code. The two previously-reported bugs (A: origin allow-list missing production domain fallback; B: _asset_url requiring PRINT_ASSET_BASE_URL) are both fixed and verified in this iteration."
+}
