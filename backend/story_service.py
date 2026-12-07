@@ -170,16 +170,20 @@ async def detect_photo_bindis(refs: list[str] | None, photo_metadata: list[objec
     return list(await asyncio.gather(*[one(i, ref) for i, ref in enumerate(refs)]))
 
 
-OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "")
+# Use EMERGENT_LLM_KEY for image generation (the platform-managed key that works through the
+# Emergent proxy). Fall back to OPENAI_API_KEY for text if set, since the proxy also accepts it.
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
+OPENAI_KEY = EMERGENT_LLM_KEY or os.environ.get("OPENAI_API_KEY", "")
 OPENAI_TEXT_MODEL = os.environ.get("OPENAI_TEXT_MODEL", "gpt-4o")
-OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "gpt-image-2")
+OPENAI_API_BASE = os.environ.get("OPENAI_API_BASE", "https://integrations.emergentagent.com/llm/v1")
 MIN_PAGE_WORDS = 35
 MAX_PAGE_WORDS = 50
 
 
 def _openai_client():
     from openai import AsyncOpenAI
-    return AsyncOpenAI(api_key=OPENAI_KEY, timeout=180.0, max_retries=1)
+    return AsyncOpenAI(api_key=OPENAI_KEY, base_url=OPENAI_API_BASE, timeout=180.0, max_retries=1)
 
 
 def _compress(mime: str, b64: str) -> str:
