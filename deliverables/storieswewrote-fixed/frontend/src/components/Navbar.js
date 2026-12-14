@@ -26,12 +26,13 @@ export default function Navbar() {
                 <Link to="/" className="flex items-center gap-2.5 group" data-testid="brand-logo">
                     <BookHeart className="w-6 h-6 text-brand-sand transition-transform group-hover:-translate-y-0.5" strokeWidth={1.75} />
                     <span className="font-serif text-2xl font-medium text-brand-ink tracking-tight whitespace-nowrap">Stories We Wrote</span>
+
                 </Link>
 
                 <div className="hidden lg:flex items-center gap-7">
                     {user?.role !== "admin" && LINKS.map(([label, to]) => (
                         <NavLink key={to} to={to} end={to === "/"} className={navClass}
-                            data-testid={`nav-${label.toLowerCase()}`}>
+                            data-testid={`nav-${label.toLowerCase().replace(/\s+/g, "-")}`}>
                             {label}
                         </NavLink>
                     ))}
@@ -58,13 +59,8 @@ export default function Navbar() {
                                 data-testid="nav-orders">
                                 My Orders
                             </Link>
-                            {user.role === "admin" && (
-                                <Link to="/admin" className="hidden sm:inline text-sm font-medium text-brand-gold hover:text-brand-sandDark transition-colors" data-testid="nav-admin">
-                                    Admin
-                                </Link>
-                            )}
                             <Button onClick={() => navigate("/create")}
-                                className="bg-brand-sand hover:bg-brand-sandDark text-white rounded-full px-5" data-testid="nav-create">
+                                className="bg-brand-sand hover:bg-brand-sandDark text-white rounded-full px-5" data-testid="nav-create-a-story">
                                 Create a Story
                             </Button>
                             <button onClick={logout} className="p-2 text-brand-ink2 hover:text-brand-ink transition-colors"

@@ -94,9 +94,15 @@ async def reply_message(msg_id: str, body: dict, current=Depends(require_admin))
         raise HTTPException(status_code=404, detail="Message not found")
     subject = subject.strip() if subject is not None else f"Re: {message.get('subject') or 'Your support request'}"
     subject = subject.replace("\r", " ").replace("\n", " ")[:200]
-    from email_service import send_email
+    from email_service import send_support_reply
     try:
-        sent = await send_email(message["email"], subject, text.strip())
+        sent = await send_support_reply(
+            message["email"],
+            message.get("name") or "there",
+            message.get("subject") or "Your support request",
+            message.get("message") or "",
+            text.strip(),
+        )
     except Exception:
         sent = False
     if not sent:

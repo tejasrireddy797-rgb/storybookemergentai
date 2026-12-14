@@ -127,7 +127,7 @@ export default function Download() {
                             </div>
                         </div>
                     </div>
-                    <Link to={`/preview/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2" data-testid="download-read-online">
+                    <Link to={`/book/${id}`} className="inline-flex items-center gap-2 text-sm text-brand-ink2 hover:text-brand-ink mt-2" data-testid="download-read-online">
                         <BookOpen className="w-4 h-4" /> Read online
                     </Link>
                 </div>

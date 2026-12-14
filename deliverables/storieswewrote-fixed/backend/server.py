@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
+from contextlib import asynccontextmanager
 from PIL import Image, ImageOps
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -36,7 +37,26 @@ from story_service import MAX_PAGE_WORDS, MIN_PAGE_WORDS, RefusalError, _bindi_p
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Stories We Wrote API")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_storage()
+    try:
+        await _ping_database()
+        await _initialize_database()
+        app.state.database_available = True
+        _start_completion_recovery()
+    except PyMongoError as exc:
+        app.state.database_available = False
+        logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
+    yield
+    tasks = list(_bg_tasks)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    client.close()
+
+
+app = FastAPI(title="Stories We Wrote API", lifespan=lifespan)
 app.state.database_available = True
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
@@ -713,7 +733,7 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
     generation_input = body.model_copy(update={
         "photo_ids": limited_photo_ids,
         "photo_metadata": normalized_photo_metadata,
-        "custom_prayer_request": "",
+        "custom_prayer_request": (body.custom_prayer_request or "").strip(),
         "back_cover_message": " ".join(body.back_cover_message.split()),
     })
     book = Storybook(
@@ -735,6 +755,7 @@ async def create_storybook(body: CreateStoryInput, current=Depends(get_current_u
         front_cover_photo_id=body.front_cover_photo_id,
         back_cover_photo_id=body.back_cover_photo_id,
         back_cover_message=" ".join(body.back_cover_message.split()),
+        custom_prayer_request=(body.custom_prayer_request or "").strip(),
         status="generating",
         is_preview=False,
         generation_input=generation_input.model_dump(),
@@ -1083,24 +1104,3 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-async def on_startup():
-    try:
-        await _ping_database()
-        await _initialize_database()
-        app.state.database_available = True
-        _start_completion_recovery()
-    except PyMongoError as exc:
-        app.state.database_available = False
-        logger.warning("MongoDB unavailable during startup; starting in degraded mode: %s", exc)
-
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    tasks = list(_bg_tasks)
-    for task in tasks:
-        task.cancel()
-    await asyncio.gather(*tasks, return_exceptions=True)
-    client.close()

@@ -19,7 +19,7 @@ export default function Pricing() {
                 <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }}
                     data-testid={`pricing-tier-${book.id}`}
                     className="relative rounded-2xl p-8 border flex flex-col bg-brand-sageDark text-white border-brand-sageDark">
-                    <p className="text-xs tracking-[0.25em] uppercase font-medium text-brand-sageLight">{book.pages} printed pages + covers</p>
+                    <p className="text-xs tracking-[0.25em] uppercase font-medium text-brand-sageLight">{book.storyPages} illustrated story pages + photo covers</p>
                     <h2 className="font-serif text-4xl font-medium mt-2">{book.name}</h2>
                     {book.tagline && <p className="text-sm mt-1 text-white/75">{book.tagline}</p>}
                     <p className="text-xs uppercase tracking-[0.2em] mt-6 text-brand-sageLight">Printed keepsake</p>

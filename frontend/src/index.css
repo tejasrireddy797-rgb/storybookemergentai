@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Figtree:wght@400;500;600;700&display=swap");
+/* Google Fonts (Cormorant Garamond + Figtree) are loaded via <link> in public/index.html */
 
 @tailwind base;
 @tailwind components;
@@ -110,7 +110,7 @@
     inset: 0;
     z-index: 5;
     pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Ctext x='130' y='95' text-anchor='middle' transform='rotate(-24 130 95)' font-family='Georgia,serif' font-size='22' letter-spacing='4' fill='rgba(92,77,60,0.22)'%3ELIVING PAGES PREVIEW%3C/text%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180'%3E%3Ctext x='130' y='95' text-anchor='middle' transform='rotate(-24 130 95)' font-family='Georgia,serif' font-size='22' letter-spacing='4' fill='rgba(92,77,60,0.22)'%3ESTORIES WE WROTE PREVIEW%3C/text%3E%3C/svg%3E");
     background-repeat: repeat;
 }
 

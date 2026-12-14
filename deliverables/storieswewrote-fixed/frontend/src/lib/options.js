@@ -1,6 +1,3 @@
-const occasionImage = (id) =>
-    `https://images.unsplash.com/photo-${id}?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200`;
-
 export const OCCASION_DETAILS = [
     { title: "Birthday", group: "Celebrations", desc: "Celebrate another year with a joyful, personalized keepsake.", image: "/occasions/birthday.jpg" },
     { title: "Wedding / Anniversary", group: "Celebrations", desc: "Honor love, commitment, and shared memories.", image: "/occasions/wedding.jpg" },

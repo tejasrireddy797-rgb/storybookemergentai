@@ -133,21 +133,16 @@ def test_paid_order_retains_price_after_admin_price_change(monkeypatch):
     assert payloads[0]["orderItems"][0]["retailPrice"] == "42.50"
 
 
-def test_definitive_rejection_notifies_then_releases_claim(monkeypatch):
+def test_definitive_rejection_releases_claim_without_email(monkeypatch):
     def reject(payload):
         raise RpiPrintRejected(400, "Invalid address")
 
     fake, _, _ = _patch_flow(monkeypatch, _book(), reject)
 
-    async def notify(order_id, status):
-        assert not fake.deleted
-        assert fake.placed
-        assert status == "REJECTED"
-
-    sender = AsyncMock(side_effect=notify)
+    sender = AsyncMock()
     monkeypatch.setattr(print_orders, "notify_order", sender)
     with pytest.raises(HTTPException) as exc:
         asyncio.run(print_orders.create_print_order(_body(), current={"_id": "u-1"}))
     assert exc.value.status_code == 502
-    sender.assert_awaited_once()
+    sender.assert_not_awaited()  # No "do not place a duplicate order" email on definitive rejection
     assert fake.deleted and not fake.placed

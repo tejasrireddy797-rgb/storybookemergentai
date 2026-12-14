@@ -117,7 +117,7 @@ export default function Dashboard() {
                                 </Link>
                                 <button onClick={() => setToDelete(b.id)}
                                     data-testid={`delete-book-${b.id}`}
-                                    className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-brand-ink2 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity soft-shadow">
+                                    className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-brand-ink2 hover:text-destructive opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity soft-shadow">
                                     <Trash2 className="w-4 h-4" />
                                 </button>
                             </motion.div>

@@ -345,7 +345,6 @@ async def create_print_order(body: CreatePrintOrderInput, current=Depends(get_cu
         rpi_resp = await asyncio.to_thread(rpiprint_service.create_order, rpi_payload)
     except RpiPrintRejected as exc:
         if exc.definitive:
-            await notify_order(inserted.inserted_id, "REJECTED")
             await db.print_orders.delete_one({"_id": inserted.inserted_id})
             await _release_claim(storybook["_id"], interior_path, cover_path)
             logger.warning("rpi print rejected print order %s: %s", order_id, exc)

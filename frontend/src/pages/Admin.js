@@ -210,8 +210,12 @@ function Orders({ items }) {
 function Flagged({ items, reload }) {
     const [busy, setBusy] = useState("");
     const review = async (b) => {
-        await api.patch(`/admin/flagged/${b.id}`, { reviewed: !b.reviewed });
-        reload();
+        try {
+            await api.patch(`/admin/flagged/${b.id}`, { reviewed: !b.reviewed });
+            reload();
+        } catch (err) {
+            toast.error(formatApiErrorDetail(err.response?.data?.detail) || "Could not update review status.");
+        }
     };
     const regen = async (b, page) => {
         setBusy(`${b.id}-${page}`);

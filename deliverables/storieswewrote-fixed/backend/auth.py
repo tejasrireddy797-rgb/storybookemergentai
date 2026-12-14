@@ -77,6 +77,8 @@ async def get_current_user(
         payload = jwt.decode(token, _secret(), algorithms=[JWT_ALGORITHM])
         if payload.get("type") != "access":
             raise HTTPException(status_code=401, detail="Invalid token type")
+        if not ObjectId.is_valid(payload.get("sub", "")):
+            raise HTTPException(status_code=401, detail="Invalid token")
         user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")

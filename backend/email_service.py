@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+import uuid
 from urllib.parse import urlsplit
 
 import requests
@@ -118,7 +119,7 @@ storieswewrote.com
         customer_email,
         f"Re: {subject}",
         text,
-        idempotency_key=f"reply-{customer_email}-{len(reply_text)}",
+        idempotency_key=f"reply-{customer_email}-{uuid.uuid4()}",
         reply_to=admin_email(),
     )
 

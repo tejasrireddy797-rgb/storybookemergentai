@@ -21,7 +21,7 @@ export const LEGAL_PAGES = {
                 "Information collected automatically: IP address, browser type, device type, operating system, Website pages visited, approximate location derived from IP address, date and time of access, and cookies and similar technologies.",
             ] },
             { h: "2. How We Use Information", p: [
-                "To create and personalize your requested story or animation; process orders and payments; deliver purchased Services; provide customer support; maintain customer accounts; improve the Website and Services; detect fraud, abuse, and security incidents; maintain and secure our systems; comply with legal obligations; communicate with you about your orders; and send marketing communications where permitted by law and subject to your choices.",
+                "To create and personalize your requested storybook; process orders and payments; deliver purchased Services; provide customer support; maintain customer accounts; improve the Website and Services; detect fraud, abuse, and security incidents; maintain and secure our systems; comply with legal obligations; communicate with you about your orders; and send marketing communications where permitted by law and subject to your choices.",
                 "We will not use uploaded customer photos to create unrelated advertising or publicly display them without an appropriate legal basis or permission.",
             ] },
             { h: "3. Photos and Uploaded Content", p: [

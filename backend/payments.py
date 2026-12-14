@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from datetime import datetime, timezone
@@ -55,20 +56,22 @@ def _require_stripe_configured():
     )
 
 
-def _create_session(kwargs: dict):
-    if TAX_MODE == "full":
-        try:
-            return stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
-        except stripe.error.InvalidRequestError:
-            pass
-    if TAX_MODE in ("full", "calc_only"):
-        try:
-            return stripe.checkout.Session.create(
-                **kwargs, automatic_tax={"enabled": True}, billing_address_collection="required"
-            )
-        except stripe.error.InvalidRequestError:
-            pass
-    return stripe.checkout.Session.create(**kwargs)
+async def _create_session(kwargs: dict):
+    def _create():
+        if TAX_MODE == "full":
+            try:
+                return stripe.checkout.Session.create(**kwargs, managed_payments={"enabled": True})
+            except stripe.error.InvalidRequestError:
+                pass
+        if TAX_MODE in ("full", "calc_only"):
+            try:
+                return stripe.checkout.Session.create(
+                    **kwargs, automatic_tax={"enabled": True}, billing_address_collection="required"
+                )
+            except stripe.error.InvalidRequestError:
+                pass
+        return stripe.checkout.Session.create(**kwargs)
+    return await asyncio.to_thread(_create)
 
 
 async def _mark_paid(session_id: str, payment_intent: Optional[str] = None):
@@ -164,7 +167,7 @@ async def create_checkout(req: CheckoutRequest, current=Depends(get_current_user
         metadata={"user_id": str(current["_id"]), "storybook_id": req.storybook_id, "order_id": order_id},
     )
     try:
-        session = _create_session(kwargs)
+        session = await _create_session(kwargs)
     except stripe.error.StripeError as exc:
         await db.orders.update_one({"_id": order_res.inserted_id}, {"$set": {"status": "failed", "updated_at": _now()}})
         logger.exception("stripe checkout failed")
@@ -187,7 +190,7 @@ async def payment_status(session_id: str, current=Depends(get_current_user)):
     if record.get("payment_status") not in {"paid", "failed", "expired", "refunded"}:
         _require_stripe_configured()
         try:
-            s = stripe.checkout.Session.retrieve(session_id)
+            s = await asyncio.to_thread(stripe.checkout.Session.retrieve, session_id)
             if s.payment_status == "paid":
                 await _mark_paid(session_id, s.payment_intent)
                 record = await db.payment_transactions.find_one({"session_id": session_id})

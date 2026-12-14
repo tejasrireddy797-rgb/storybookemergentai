@@ -190,7 +190,11 @@ def test_on_startup_marks_database_available(monkeypatch):
     monkeypatch.setattr(server, "_initialize_database", fake_initialize_database)
     server.app.state.database_available = False
 
-    asyncio.run(server.on_startup())
+    async def _run():
+        async with server.lifespan(server.app):
+            pass
+
+    asyncio.run(_run())
 
     assert server.app.state.database_available is True
 
@@ -202,7 +206,11 @@ def test_on_startup_enters_degraded_mode_without_mongo(monkeypatch):
     monkeypatch.setattr(server, "_ping_database", fake_ping)
     server.app.state.database_available = True
 
-    asyncio.run(server.on_startup())
+    async def _run():
+        async with server.lifespan(server.app):
+            pass
+
+    asyncio.run(_run())
 
     assert server.app.state.database_available is False
 
@@ -735,9 +743,9 @@ def test_create_storybook_defaults_to_20_pages_and_stores_cover_choices(monkeypa
     assert book["front_cover_photo_id"] == "507f1f77bcf86cd7994390aa"
     assert book["back_cover_photo_id"] == "507f1f77bcf86cd7994390bb"
     assert book["back_cover_message"] == "Happy birthday, Grace!"
-    assert book["custom_prayer_request"] == ""
+    assert book["custom_prayer_request"] == "please add a prayer"
     assert generation["body"].page_count == 20
-    assert generation["body"].custom_prayer_request == ""
+    assert generation["body"].custom_prayer_request == "please add a prayer"
     assert out["page_count"] == 20
 
 

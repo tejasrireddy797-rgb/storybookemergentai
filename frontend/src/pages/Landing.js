@@ -19,7 +19,6 @@ export default function Landing() {
     const paymentCopy = price === null ? "Current print pricing will be shown before checkout." : `Pay ${priceLabel} when ready to print.`;
     return (
         <div className="min-h-screen bg-brand-bg text-brand-ink">
-            <div className="grain-overlay" aria-hidden="true" />
             <Navbar />
 
             {/* Hero */}
@@ -54,10 +53,15 @@ export default function Landing() {
                         </motion.div>
                         <motion.div
                             variants={fadeUp} initial="hidden" animate="show" custom={4}
-                            className="mt-7"
+                            className="mt-7 flex flex-wrap items-center gap-3"
                         >
+                            <Link to="/create">
+                                <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-create">
+                                    Create your storybook
+                                </Button>
+                            </Link>
                             <Link to="/pricing">
-                                <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-pricing">
+                                <Button variant="outline" className="h-12 px-8 rounded-full text-base border-brand-sand text-brand-ink hover:bg-brand-sand/10" data-testid="hero-pricing">
                                     See pricing
                                 </Button>
                             </Link>
@@ -85,7 +89,7 @@ export default function Landing() {
                         </div>
                         {/* Real generated sample */}
                         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.6 }}
-                            className="relative z-20 -mt-16 ml-auto mr-4 w-full max-w-[290px] bg-[#fffdf9] rounded-2xl soft-shadow border border-black/5 overflow-hidden"
+                            className="relative z-20 mt-4 sm:-mt-10 ml-auto mr-4 w-full max-w-[290px] bg-[#fffdf9] rounded-2xl soft-shadow border border-black/5 overflow-hidden"
                             data-testid="hero-sample">
                             <div className="relative">
                                 <img src="/samples/sample-illustration.jpg" alt="A real storybook page illustrated from a family photo" className="w-full h-40 sm:h-48 object-cover" />
@@ -179,8 +183,7 @@ export default function Landing() {
                     ].map(([h, d, occ], i) => (
                         <Link key={h} to={`/create?occasion=${encodeURIComponent(occ)}`}
                             className={`group rounded-2xl border border-black/5 p-6 h-full flex flex-col transition-transform hover:-translate-y-1 ${i % 2 ? "bg-brand-bgAlt" : "bg-white soft-shadow"}`}>
-                            <span className="font-serif text-4xl text-brand-sandLight select-none">{i + 1}</span>
-                            <h3 className="font-serif text-2xl font-medium mt-2 leading-snug min-h-[2.6em]">{h}</h3>
+                            <h3 className="font-serif text-2xl font-medium leading-snug min-h-[2.6em]">{h}</h3>
                             <p className="mt-2 text-sm text-brand-ink2 leading-relaxed flex-1">{d}</p>
                             <span className="mt-4 inline-flex items-center gap-1 text-sm text-brand-sage font-medium">Start <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" /></span>
                         </Link>
@@ -227,7 +230,7 @@ export default function Landing() {
                             { icon: BookOpen, t: "Choose your occasion", d: "Birthday, wedding, anniversary, graduation, and more." },
                             { icon: Heart, t: "Share your memories", d: "Add names, special moments, and a message from your heart." },
                             { icon: Sparkles, t: "We create your story", d: "Your memories become a beautiful illustrated storybook." },
-                            { icon: ArrowRight, t: "Preview & order", d: `Preview your complete 20-page storybook for free. Edit names and wishes on the covers. ${paymentCopy}` },
+                            { icon: ArrowRight, t: "Preview & order", d: `Preview your complete storybook free, then order the printed keepsake. ${paymentCopy}` },
                         ].map((s, i) => (
                             <div key={s.t} className="relative pl-4">
                                 <div className="absolute left-0 top-1 h-full w-px bg-brand-sandLight" />
@@ -258,7 +261,7 @@ export default function Landing() {
                 <div className="max-w-xl" data-testid="landing-pricing">
                     <Link to="/create"
                         className="block rounded-2xl p-6 border transition-transform hover:-translate-y-1 bg-brand-sageDark text-white border-brand-sageDark">
-                        <p className="text-xs tracking-[0.2em] uppercase font-medium text-brand-sageLight">{STORYBOOK.pages} pages + photo covers</p>
+                        <p className="text-xs tracking-[0.2em] uppercase font-medium text-brand-sageLight">{STORYBOOK.storyPages} story pages + photo covers</p>
                         <p className="font-serif text-2xl font-medium mt-1">{STORYBOOK.name}</p>
                         <p className="font-serif text-4xl mt-4">{priceLabel}</p>
                         <p className="text-sm mt-2 text-white/75">Includes standard shipping</p>
@@ -270,9 +273,9 @@ export default function Landing() {
             <section className="max-w-4xl mx-auto px-6 py-24 text-center border-t border-black/5">
                 <ShieldCheck className="w-8 h-8 text-brand-sage mx-auto mb-6" strokeWidth={1.5} />
                 <h2 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight leading-snug">
-                <div className="flex justify-center mt-2"><ChapterMark /></div>
                     Our content promise
                 </h2>
+                <div className="flex justify-center mt-2"><ChapterMark /></div>
                 <p className="mt-6 text-lg text-brand-ink2 leading-relaxed">
                     We create wholesome stories that celebrate family, love, kindness, and hope.
                     We do not create vulgar, hateful, sexually explicit, violent, or otherwise

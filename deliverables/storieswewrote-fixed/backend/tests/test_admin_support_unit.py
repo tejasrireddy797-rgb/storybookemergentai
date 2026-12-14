@@ -128,12 +128,12 @@ def test_message_not_found_and_invalid_id(database):
 
 
 def test_reply_sends_before_persisting_and_stores_history(database, monkeypatch):
-    async def send(to, subject, text):
+    async def send(to, name, subject, original, reply):
         assert not database.contact_messages.updates
-        assert (to, subject, text) == ("customer@example.test", "Re: Help", "Thanks for contacting us.")
+        assert (to, name, subject, original, reply) == ("customer@example.test", "there", "Help", "", "Thanks for contacting us.")
         return True
     sender = AsyncMock(side_effect=send)
-    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender))
+    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_support_reply=sender))
     current = {"_id": ObjectId()}
     result = run(admin.reply_message(str(database.contact_messages.doc["_id"]), {"text": " Thanks for contacting us. "}, current))
     saved = database.contact_messages.doc
@@ -145,7 +145,7 @@ def test_reply_sends_before_persisting_and_stores_history(database, monkeypatch)
 @pytest.mark.parametrize("failure", [False, RuntimeError("provider failed")])
 def test_reply_delivery_failure_does_not_save(database, monkeypatch, failure):
     sender = AsyncMock(side_effect=failure) if isinstance(failure, Exception) else AsyncMock(return_value=False)
-    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender))
+    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender, send_support_reply=sender))
     with pytest.raises(HTTPException) as exc:
         run(admin.reply_message(str(database.contact_messages.doc["_id"]), {"text": "Reply"}, {"_id": ObjectId()}))
     assert exc.value.status_code == 502
@@ -159,7 +159,7 @@ def test_reply_delivery_failure_does_not_save(database, monkeypatch, failure):
 ])
 def test_reply_validation(database, monkeypatch, body):
     sender = AsyncMock()
-    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender))
+    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender, send_support_reply=sender))
     with pytest.raises(HTTPException) as exc:
         run(admin.reply_message(str(database.contact_messages.doc["_id"]), body, {"_id": ObjectId()}))
     assert exc.value.status_code == 422
@@ -198,7 +198,7 @@ def test_admin_can_get_and_update_price(database):
 
 def test_reply_missing_message_never_sends(database, monkeypatch):
     sender = AsyncMock()
-    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender))
+    monkeypatch.setitem(sys.modules, "email_service", SimpleNamespace(send_email=sender, send_support_reply=sender))
     database.contact_messages.doc = None
     with pytest.raises(HTTPException) as exc:
         run(admin.reply_message(str(ObjectId()), {"text": "Reply"}, {"_id": ObjectId()}))
