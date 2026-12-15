@@ -51,6 +51,10 @@
 - Two-edition setup: added Faith-Based Edition (/create?tradition=Christian) and Classic Family Edition (/create?tradition=Non-Christian) buttons on Landing.js; Create.js reads ?tradition=, hides Bible verse and "Bible-Inspired Fresco" style for Non-Christian, defaults values to ["Love","Family","Gratitude"], and shows the no_forehead_marks checkbox for all traditions. Made index.html, About.js, Dashboard.js, Contact.js welcoming to both editions. pdf_service.py and Gift.js now say "personalized Christian storybook" only when tradition=="Christian".
 - Updated zip: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
 
+## Test data cleanup (2026-12-15)
+- Cleaned up preview test data: deleted 77 test users (test_*, other_*, signin-test-, ui-test-, TEST_ patterns), 13 test storybooks (Akshadha, Anna, Emma titles), and kept 3 real users (demo@storieswewrote.com, mary@example.com, uitest1794415454@example.com) and 0 storybooks. Test contact messages already cleaned.
+- Updated zip: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
+
 ## Backlog
 - P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services. Existing RPI_PRINT_SKU_PAGE_COUNT=20 stays valid. Note: live DB keeps old 20-interior-page books (they'll show as "earlier format" for print ordering; only new books get the 20-page total layout).
 - P0 (from earlier, unverified): Face-consistency across interior pages (cover-first reference approach in story_service.py) — not user-confirmed; gpt-image-1 availability on the user's OpenAI account still unverified.
