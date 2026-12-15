@@ -39,7 +39,10 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_storage()
+    try:
+        init_storage()
+    except Exception as exc:  # noqa: BLE001 — storage init can fail in test/dev without real credentials
+        logger.warning("Storage init unavailable during startup (continuing): %s", exc)
     try:
         await _ping_database()
         await _initialize_database()
@@ -57,7 +60,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Stories We Wrote API", lifespan=lifespan)
-app.state.database_available = True
+app.state.database_available = False
 api_router = APIRouter(prefix="/api")
 _bg_tasks = set()
 MAX_PHOTOS = 5

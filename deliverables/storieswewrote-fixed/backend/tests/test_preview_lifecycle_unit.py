@@ -682,7 +682,7 @@ def test_name_only_four_field_save_preserves_custom_wishes(monkeypatch):
 ])
 def test_invalid_preview_edits_return_standard_422(monkeypatch, body):
     monkeypatch.setattr(server, "db", fake_db(preview()))
-    monkeypatch.setattr(server.app.state, "database_available", True)
+    server.app.state.database_available = True
 
     async def current():
         return {"_id": USER_ID}

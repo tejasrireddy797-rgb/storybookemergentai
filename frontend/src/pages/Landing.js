@@ -55,13 +55,18 @@ export default function Landing() {
                             variants={fadeUp} initial="hidden" animate="show" custom={4}
                             className="mt-7 flex flex-wrap items-center gap-3"
                         >
-                            <Link to="/create">
-                                <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-create">
-                                    Create your storybook
+                            <Link to="/create?tradition=Christian">
+                                <Button className="h-12 px-8 bg-brand-sand hover:bg-brand-sandDark text-white rounded-full text-base" data-testid="hero-create-faith">
+                                    Faith-Based Edition
+                                </Button>
+                            </Link>
+                            <Link to="/create?tradition=Non-Christian">
+                                <Button variant="outline" className="h-12 px-8 rounded-full text-base border-brand-sand text-brand-ink hover:bg-brand-sand/10" data-testid="hero-create-classic">
+                                    Classic Family Edition
                                 </Button>
                             </Link>
                             <Link to="/pricing">
-                                <Button variant="outline" className="h-12 px-8 rounded-full text-base border-brand-sand text-brand-ink hover:bg-brand-sand/10" data-testid="hero-pricing">
+                                <Button variant="ghost" className="h-12 px-6 text-base text-brand-ink2 hover:text-brand-ink" data-testid="hero-pricing">
                                     See pricing
                                 </Button>
                             </Link>

@@ -70,7 +70,7 @@ export default function Gift() {
                 <BookReader book={book} onIndexChange={(i, n, label) => setProgress([i, n, label])} />
             </div>
             <div className="border-t border-white/10 px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
-                <p className="text-sm text-white/80">Made with Stories We Wrote — personalized Christian storybooks.</p>
+                <p className="text-sm text-white/80">Made with Stories We Wrote — {book.tradition === "Christian" ? "personalized Christian storybooks" : "personalized storybooks"}.</p>
                 <Link to="/">
                     <Button className="rounded-full bg-brand-gold text-brand-ink hover:bg-brand-gold/90 h-10 px-5 gap-2" data-testid="gift-cta">
                         <Sparkles className="w-4 h-4" /> Create one for someone you love

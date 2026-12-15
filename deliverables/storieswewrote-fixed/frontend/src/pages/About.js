@@ -22,8 +22,8 @@ export default function About() {
             <div className="prose-like space-y-5 text-base md:text-lg text-brand-ink2 leading-relaxed">
                 <p>
                     We're a small team of believers, parents, and storytellers. We watched families search for gifts that
-                    were both personal and faithful — and found very little. So we built a way to write a one-of-a-kind
-                    story for the people you love, illustrated page by page, and grounded in Christian values like love,
+                    were both personal and meaningful — and found very little. So we built a way to write a one-of-a-kind
+                    story for the people you love, illustrated page by page, and grounded in values like love,
                     kindness, forgiveness, hope, and gratitude.
                 </p>
                 <p>

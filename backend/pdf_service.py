@@ -45,11 +45,12 @@ def _img(data_url: str, max_w: float, max_h: float):
     return img
 
 
-def _footer(canvas, doc):
+def _footer(canvas, doc, tradition=""):
     canvas.saveState()
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(INK2)
-    canvas.drawCentredString(letter[0] / 2, 0.5 * inch, "Stories We Wrote  ·  a personalized Christian storybook")
+    edition = "a personalized Christian storybook" if tradition == "Christian" else "a personalized storybook"
+    canvas.drawCentredString(letter[0] / 2, 0.5 * inch, f"Stories We Wrote  ·  {edition}")
     canvas.restoreState()
 
 
@@ -62,6 +63,7 @@ def build_pdf(book: dict) -> bytes:
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.9 * inch, rightMargin=0.9 * inch,
                             topMargin=0.8 * inch, bottomMargin=0.9 * inch,
                             title=book.get("title", "Storybook"), author="Stories We Wrote")
+    tradition = (book.get("tradition") or "Christian").strip()
     w = letter[0] - 1.8 * inch
     story = []
 
@@ -109,7 +111,9 @@ def build_pdf(book: dict) -> bytes:
             story.append(Spacer(1, 6))
             story.append(Paragraph(_esc(book["bible_reference"]).upper(), LABEL))
 
-    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    def _footer_with_tradition(canvas, doc_):
+        _footer(canvas, doc_, tradition)
+    doc.build(story, onFirstPage=_footer_with_tradition, onLaterPages=_footer_with_tradition)
     return buf.getvalue()
 
 

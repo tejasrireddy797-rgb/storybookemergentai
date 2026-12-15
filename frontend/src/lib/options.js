@@ -28,10 +28,13 @@ export const VALUES = [
     "Family",
     "Faith in God",
     "Joy",
+    "Patience",
     "Compassion",
     "Courage",
     "Generosity",
 ];
+
+
 
 export const TONES = ["Warm & Heartfelt", "Playful & Joyful", "Reverent & Gentle", "Celebratory"];
 
@@ -40,6 +43,13 @@ export const ART_STYLES = [
     "Classic Storybook Illustration",
     "Gentle Cartoon",
     "Bible-Inspired Fresco",
+    "Elegant Family Portrait",
+];
+
+export const ART_STYLES_CLASSIC = [
+    "Soft Watercolor",
+    "Classic Storybook Illustration",
+    "Gentle Cartoon",
     "Elegant Family Portrait",
 ];
 

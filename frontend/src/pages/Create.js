@@ -25,11 +25,12 @@ export default function Create() {
     const [params] = useSearchParams();
     const [loading, setLoading] = useState(false);
     const initialOccasion = OCCASIONS.includes(params.get("occasion")) ? params.get("occasion") : OCCASIONS[0];
+    const initialTradition = TRADITIONS.includes(params.get("tradition")) ? params.get("tradition") : TRADITIONS[0];
     const [form, setForm] = useState({
         recipient_name: "",
         relationship: "",
         occasion: initialOccasion,
-        tradition: TRADITIONS[0],
+        tradition: initialTradition,
         no_forehead_marks: false,
         tone: TONES[0],
         art_style: ART_STYLES[0],
@@ -37,7 +38,7 @@ export default function Create() {
         bible_verse: "",
         bible_reference: "",
     });
-    const [values, setValues] = useState(["Love", "Faith in God", "Gratitude"]);
+    const [values, setValues] = useState(["Love", "Family", "Gratitude"]);
     const [photos, setPhotos] = useState([]);
     const [photoMetadataById, setPhotoMetadataById] = useState({});
     const [photoNotes, setPhotoNotes] = useState("");
@@ -138,19 +139,17 @@ export default function Create() {
                                         {TRADITIONS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
-                                {form.tradition === "Non-Christian" && (
-                                    <label className="flex items-start gap-2.5 pt-1.5 cursor-pointer" data-testid="no-forehead-marks-label">
-                                        <Checkbox
-                                            checked={form.no_forehead_marks}
-                                            onCheckedChange={(v) => set("no_forehead_marks", v === true)}
-                                            className="mt-0.5"
-                                            data-testid="no-forehead-marks-checkbox"
-                                        />
-                                        <span className="text-sm text-brand-ink2 leading-snug">
-                                            Never draw forehead marks (like a bindi), even if our photos show them
-                                        </span>
-                                    </label>
-                                )}
+                                <label className="flex items-start gap-2.5 pt-1.5 cursor-pointer" data-testid="no-forehead-marks-label">
+                                    <Checkbox
+                                        checked={form.no_forehead_marks}
+                                        onCheckedChange={(v) => set("no_forehead_marks", v === true)}
+                                        className="mt-0.5"
+                                        data-testid="no-forehead-marks-checkbox"
+                                    />
+                                    <span className="text-sm text-brand-ink2 leading-snug">
+                                        Never draw forehead marks (like a bindi), even if our photos show them
+                                    </span>
+                                </label>
                             </div>
                         </div>
                     </div>
@@ -160,7 +159,7 @@ export default function Create() {
                         <Label className="text-base">Values & themes to celebrate</Label>
                         <p className="text-sm text-brand-ink2 mt-1 mb-4">Choose the ones that matter most.</p>
                         <div className="flex flex-wrap gap-2.5" data-testid="values-group">
-                            {VALUES.map((v) => {
+                            {(form.tradition === "Non-Christian" ? VALUES.filter((v) => v !== "Prayer" && v !== "Faith in God") : VALUES).map((v) => {
                                 const active = values.includes(v);
                                 return (
                                     <button key={v} type="button" onClick={() => toggleValue(v)}
@@ -190,7 +189,9 @@ export default function Create() {
                             <Label>Art style</Label>
                             <Select value={form.art_style} onValueChange={(v) => set("art_style", v)}>
                                 <SelectTrigger className="h-11 bg-brand-bg" data-testid="select-artstyle"><SelectValue /></SelectTrigger>
-                                <SelectContent>{ART_STYLES.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}</SelectContent>
+                                <SelectContent>
+                                    {(form.tradition === "Non-Christian" ? ART_STYLES.filter((s) => s !== "Bible-Inspired Fresco") : ART_STYLES).map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                                </SelectContent>
                             </Select>
                             {ART_STYLE_SAMPLES[form.art_style] && (
                                 <div className="pt-2" data-testid="artstyle-preview">
@@ -223,19 +224,21 @@ export default function Create() {
                                 onChange={(e) => set("details", e.target.value)}
                                 className="bg-brand-bg resize-none" data-testid="input-details" />
                         </div>
-                        <div className="rounded-xl bg-brand-bgAlt p-5 border border-black/5">
-                            <Label className="text-base">Bible verse (optional)</Label>
-                            <p className="text-sm text-brand-ink2 mt-1 mb-3">
-                                We never invent scripture. Paste the exact verse text you'd like included.
-                            </p>
-                            <Textarea value={form.bible_verse} rows={2}
-                                placeholder='"For I know the plans I have for you," declares the Lord…'
-                                onChange={(e) => set("bible_verse", e.target.value)}
-                                className="bg-white resize-none" data-testid="input-verse" />
-                            <Input value={form.bible_reference} placeholder="Reference — e.g. Jeremiah 29:11 (NIV)"
-                                onChange={(e) => set("bible_reference", e.target.value)}
-                                className="h-11 bg-white mt-3" data-testid="input-verse-ref" />
-                        </div>
+                        {form.tradition === "Christian" && (
+                            <div className="rounded-xl bg-brand-bgAlt p-5 border border-black/5">
+                                <Label className="text-base">Bible verse (optional)</Label>
+                                <p className="text-sm text-brand-ink2 mt-1 mb-3">
+                                    We never invent scripture. Paste the exact verse text you'd like included.
+                                </p>
+                                <Textarea value={form.bible_verse} rows={2}
+                                    placeholder='"For I know the plans I have for you," declares the Lord…'
+                                    onChange={(e) => set("bible_verse", e.target.value)}
+                                    className="bg-white resize-none" data-testid="input-verse" />
+                                <Input value={form.bible_reference} placeholder="Reference — e.g. Jeremiah 29:11 (NIV)"
+                                    onChange={(e) => set("bible_reference", e.target.value)}
+                                    className="h-11 bg-white mt-3" data-testid="input-verse-ref" />
+                            </div>
+                        )}
                     </div>
 
                     <PhotoUploader

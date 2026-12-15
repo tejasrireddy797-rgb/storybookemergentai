@@ -78,7 +78,7 @@ export default function Dashboard() {
                     <div className="text-center py-24 border border-dashed border-brand-sandLight rounded-3xl bg-white/50" data-testid="empty-state">
                         <BookOpen className="w-10 h-10 text-brand-sandLight mx-auto mb-5" strokeWidth={1.5} />
                         <h2 className="font-serif text-3xl font-medium">No storybooks yet</h2>
-                        <p className="text-brand-ink2 mt-2 mb-6">Create your first faith-filled keepsake.</p>
+                        <p className="text-brand-ink2 mt-2 mb-6">Create your first personalized storybook.</p>
                         <Link to="/create">
                             <Button className="bg-brand-sage hover:bg-brand-sageDark text-white rounded-full h-11 px-7" data-testid="empty-create">
                                 Create a Storybook

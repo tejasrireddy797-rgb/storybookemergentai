@@ -45,6 +45,12 @@
 - Image model: story_service now uses EMERGENT_LLM_KEY via the Emergent proxy (gpt-image-2) for image generation since OPENAI_API_KEY was invalid in preview. OPENAI_IMAGE_MODEL is still set to vertex_ai/gemini-2.5-flash-image in .env — confirm intended production model.
 - Updated zip: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
 
+## Two-edition setup + lifespan/gitignore fixes (2026-12-15)
+- Fixed lifespan startup: wrapped init_storage() in try/except so startup doesn't fail in test/dev without real credentials, and initialized app.state.database_available=False at app creation so TestClient tests pass. Verified tests/test_preview_lifecycle_unit.py and tests/test_config_and_payments_unit.py pass.
+- Added .env and .env.* to .gitignore and frontend/.gitignore so backend/.env and frontend/.env are never tracked.
+- Two-edition setup: added Faith-Based Edition (/create?tradition=Christian) and Classic Family Edition (/create?tradition=Non-Christian) buttons on Landing.js; Create.js reads ?tradition=, hides Bible verse and "Bible-Inspired Fresco" style for Non-Christian, defaults values to ["Love","Family","Gratitude"], and shows the no_forehead_marks checkbox for all traditions. Made index.html, About.js, Dashboard.js, Contact.js welcoming to both editions. pdf_service.py and Gift.js now say "personalized Christian storybook" only when tradition=="Christian".
+- Updated zip: /app/deliverables/storieswewrote-fixed.zip and /app/frontend/public/downloads/storieswewrote-fixed.zip.
+
 ## Backlog
 - P0: User pushes storieswewrote-fixed to GitHub → redeploy Render services. Existing RPI_PRINT_SKU_PAGE_COUNT=20 stays valid. Note: live DB keeps old 20-interior-page books (they'll show as "earlier format" for print ordering; only new books get the 20-page total layout).
 - P0 (from earlier, unverified): Face-consistency across interior pages (cover-first reference approach in story_service.py) — not user-confirmed; gpt-image-1 availability on the user's OpenAI account still unverified.
